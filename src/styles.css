@@ -50,13 +50,39 @@ button:disabled { opacity: .55; cursor: not-allowed; }
 
 .sheet-workspace {
   display: grid;
-  grid-template-columns: minmax(0, 36fr) minmax(0, 64fr);
-  align-items: start;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 24px;
   width: 100%;
   max-width: 1600px;
 }
 
 .sheet-workspace > section { min-width: 0; }
-.sheet-workspace .sheet-skills { padding: 16px; }
-.sheet-workspace .sheet-skills-table :is(th, td) { padding: 8px !important; }
+/* The Bio-Monitor determines the row height. The skills list scrolls inside it. */
+.sheet-workspace-skills { contain: size; }
+.sheet-workspace-skills > fieldset,
+.sheet-workspace-skills .sheet-skills-panel { height: 100%; min-height: 0; }
+
+.sheet-workspace-skills .sheet-skills {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  padding: 16px;
+}
+
+.sheet-workspace-skills .sheet-skills-summary {
+  grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  gap: 8px !important;
+}
+
+.sheet-workspace-skills .sheet-skills-summary > div {
+  padding: 10px !important;
+  overflow-wrap: anywhere;
+}
+
+.sheet-workspace-skills .sheet-skills-scroll { flex: 1; min-height: 0; overflow: auto; }
+.sheet-workspace-skills .sheet-skills-table { font-size: 12px; }
+.sheet-workspace-skills .sheet-skills-table :is(th, td) { padding: 6px !important; }
+.sheet-workspace-skills .sheet-skills-table th { position: sticky; top: 0; z-index: 1; background: #141820; }
+.sheet-workspace-skills .sheet-skills-table input { width: 38px !important; }
+.sheet-workspace-skills .sheet-skills-table select { padding: 4px !important; }

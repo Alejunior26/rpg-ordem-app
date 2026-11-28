@@ -2409,7 +2409,7 @@ export default function AppContent() {
 
   function renderCharacterPanel(actionTab, compact = false) {
     const mandalaSize = compact
-      ? Math.min(470, Math.floor((viewportWidth - 150) * 0.36))
+      ? Math.min(520, Math.floor((viewportWidth - 150) / 2))
       : isSmallMobile ? 320 : isMobile ? 390 : 520;
     const nodeSize = compact ? Math.round(mandalaSize * 76 / 520) : isSmallMobile ? 58 : isMobile ? 66 : 76;
     const attrRadius = compact ? mandalaSize * 200 / 520 : isSmallMobile ? 120 : isMobile ? 150 : 200;
@@ -3351,7 +3351,7 @@ export default function AppContent() {
         )}
 
         {actionTab === "pericias" && (
-          <div style={styles.container}>
+          <div className="sheet-skills-panel" style={styles.container}>
             <div className="sheet-skills" style={styles.statusBox}>
               <h2 style={styles.sectionTitle}>MÓDULO_DE_PERÍCIAS</h2>
               {skillsError && (
@@ -3371,7 +3371,7 @@ export default function AppContent() {
                   [ ALERTA DE TREINAMENTO: {skillsError} ]
                 </div>
               )}
-              <div style={{ ...styles.tabGrid, marginBottom: "18px" }}>
+              <div className="sheet-skills-summary" style={{ ...styles.tabGrid, marginBottom: "18px" }}>
                 <div style={styles.summaryCard}>
                   <div style={{ ...styles.attrLabel, marginBottom: "8px" }}>
                     Origem
@@ -3457,6 +3457,9 @@ export default function AppContent() {
                 </div>
               </div>
               <div
+                className="sheet-skills-scroll"
+                tabIndex={compact ? 0 : undefined}
+                aria-label={compact ? "Lista rolável de perícias" : undefined}
                 style={{
                   overflowX: "auto",
                   background: "rgba(0,0,0,0.4)",
@@ -3470,7 +3473,7 @@ export default function AppContent() {
                   style={{
                     width: "100%",
                     borderCollapse: "collapse",
-                    minWidth: compact || isMobile ? "610px" : "760px",
+                    minWidth: compact ? "475px" : isMobile ? "610px" : "760px",
                   }}
                 >
                   <thead>
@@ -5781,7 +5784,7 @@ export default function AppContent() {
         {activeTab === "status" && (showDesktopWorkspace ? (
           <div className="sheet-workspace">
             <section aria-label="Bio-Monitor">{renderCharacterPanel("status", true)}</section>
-            <section aria-label="Perícias da ficha">{renderCharacterPanel("pericias", true)}</section>
+            <section className="sheet-workspace-skills" aria-label="Perícias da ficha">{renderCharacterPanel("pericias", true)}</section>
           </div>
         ) : renderCharacterPanel("status"))}
         {activeTab === "classe" && renderCharacterPanel("classe")}
