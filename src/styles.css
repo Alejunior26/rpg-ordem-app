@@ -48,16 +48,21 @@ button:disabled { opacity: .55; cursor: not-allowed; }
   .sheet-resource-value { min-width: 3.4rem; font-size: 12px; }
 }
 
+.sheet-workspace-main { height: 100dvh; overflow: hidden; }
+
 .sheet-workspace {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 24px;
   width: 100%;
   max-width: 1600px;
+  flex: 1;
+  min-height: 0;
 }
 
-.sheet-workspace > section { min-width: 0; }
-/* The Bio-Monitor determines the row height. The skills list scrolls inside it. */
+/* Scroll within each panel when the combined view exceeds the viewport. */
+.sheet-workspace > section { min-width: 0; min-height: 0; }
+.sheet-workspace > section:first-child { overflow: auto; }
 .sheet-workspace-skills { contain: size; }
 .sheet-workspace-skills > fieldset,
 .sheet-workspace-skills .sheet-skills-panel { height: 100%; min-height: 0; }
@@ -70,9 +75,24 @@ button:disabled { opacity: .55; cursor: not-allowed; }
   padding: 16px;
 }
 
+.sheet-workspace-skills .sheet-skills-title {
+  font-size: 16px !important;
+  margin-bottom: 6px !important;
+  padding-bottom: 5px !important;
+}
+
+.sheet-workspace-skills .sheet-skills-settings {
+  margin-bottom: 8px;
+  color: #cad5dc;
+  font-size: 12px;
+}
+
+.sheet-workspace-skills .sheet-skills-settings summary { cursor: pointer; padding: 3px 0; }
+.sheet-workspace-skills .sheet-skills-settings summary span { margin-left: 8px; color: #a9bac4; }
 .sheet-workspace-skills .sheet-skills-summary {
   grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
   gap: 8px !important;
+  margin: 6px 0 0 !important;
 }
 
 .sheet-workspace-skills .sheet-skills-summary > div {
@@ -82,7 +102,7 @@ button:disabled { opacity: .55; cursor: not-allowed; }
 
 .sheet-workspace-skills .sheet-skills-scroll { flex: 1; min-height: 0; overflow: auto; }
 .sheet-workspace-skills .sheet-skills-table { font-size: 12px; }
-.sheet-workspace-skills .sheet-skills-table :is(th, td) { padding: 6px !important; }
+.sheet-workspace-skills .sheet-skills-table :is(th, td) { padding: 3px 6px !important; line-height: 1.2; }
 .sheet-workspace-skills .sheet-skills-table th { position: sticky; top: 0; z-index: 1; background: #141820; }
 .sheet-workspace-skills .sheet-skills-table input { width: 38px !important; }
-.sheet-workspace-skills .sheet-skills-table select { padding: 4px !important; }
+.sheet-workspace-skills .sheet-skills-table select { padding: 1px 4px !important; }

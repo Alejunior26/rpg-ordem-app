@@ -2414,6 +2414,7 @@ export default function AppContent() {
     const nodeSize = compact ? Math.round(mandalaSize * 76 / 520) : isSmallMobile ? 58 : isMobile ? 66 : 76;
     const attrRadius = compact ? mandalaSize * 200 / 520 : isSmallMobile ? 120 : isMobile ? 150 : 200;
     const offsetScale = compact ? mandalaSize / 520 : 1;
+    const SkillsSettings = compact ? "details" : "div";
     return <fieldset disabled={missionCombat.busy || missionCombat.logBusy} style={{border: 0, padding: 0, margin: 0, minWidth: 0}}>
         {actionTab === "status" && (
           <div style={styles.container}>
@@ -3353,7 +3354,7 @@ export default function AppContent() {
         {actionTab === "pericias" && (
           <div className="sheet-skills-panel" style={styles.container}>
             <div className="sheet-skills" style={styles.statusBox}>
-              <h2 style={styles.sectionTitle}>MÓDULO_DE_PERÍCIAS</h2>
+              <h2 className="sheet-skills-title" style={styles.sectionTitle}>{compact ? "Perícias" : "MÓDULO_DE_PERÍCIAS"}</h2>
               {skillsError && (
                 <div
                   style={{
@@ -3371,91 +3372,99 @@ export default function AppContent() {
                   [ ALERTA DE TREINAMENTO: {skillsError} ]
                 </div>
               )}
-              <div className="sheet-skills-summary" style={{ ...styles.tabGrid, marginBottom: "18px" }}>
-                <div style={styles.summaryCard}>
-                  <div style={{ ...styles.attrLabel, marginBottom: "8px" }}>
-                    Origem
-                  </div>
-                  <div style={{ fontSize: "14px" }}>{origin}</div>
-                  <div
-                    style={{
-                      color: originLocked
-                        ? TRAINING_THEME.auto.text
-                        : colors.muted,
-                      fontSize: "12px",
-                      marginTop: "8px",
-                    }}
-                  >
-                    {originLocked
-                      ? originSkills.length
-                        ? originSkills.join(" • ")
-                        : "sem treino automático"
-                      : "Origem ainda não confirmada no profiler."}
-                  </div>
-                </div>
-                <div style={styles.summaryCard}>
-                  <div style={{ ...styles.attrLabel, marginBottom: "8px" }}>
-                    Treinos automáticos da classe
-                  </div>
-                  <div
-                    style={{
-                      color: fixedClassSkills.length
-                        ? TRAINING_THEME.auto.text
-                        : colors.muted,
-                      fontSize: "12px",
-                      lineHeight: 1.7,
-                    }}
-                  >
-                    {fixedClassSkills.length
-                      ? fixedClassSkills.join(" • ")
-                      : "Nenhum definido ainda."}
-                  </div>
-                  <div
-                    style={{
-                      color: colors.muted,
-                      fontSize: "11px",
-                      marginTop: "8px",
-                    }}
-                  >
-                    {originLocked
-                      ? "Essas perícias recebem destaque especial e não podem ser removidas por engano."
-                      : "Confirme origem e classe na aba PROFILER_ARQUÉTIPO."}
-                  </div>
-                </div>
-                <div style={styles.summaryCard}>
-                  <div style={{ ...styles.attrLabel, marginBottom: "8px" }}>
-                    Controle
-                  </div>
-                  <div style={{ fontSize: "14px", lineHeight: 1.7 }}>
-                    <div>
-                      <strong>Grau máximo:</strong> {trainingCap}
+              <SkillsSettings className="sheet-skills-settings">
+                {compact && (
+                  <summary>
+                    Treinamento
+                    <span>{freeChoicesUsed}/{freeChoicesAllowed} livres · {totalChosenTrained}/{expectedTrainedCount} treinadas</span>
+                  </summary>
+                )}
+                <div className="sheet-skills-summary" style={{ ...styles.tabGrid, marginBottom: "18px" }}>
+                  <div style={styles.summaryCard}>
+                    <div style={{ ...styles.attrLabel, marginBottom: "8px" }}>
+                      Origem
                     </div>
-                    <div>
-                      <strong>Perícias livres:</strong> {freeChoicesUsed} /{" "}
-                      {freeChoicesAllowed}
-                    </div>
-                    <div>
-                      <strong>Total treinadas:</strong> {totalChosenTrained} /{" "}
-                      {expectedTrainedCount}
+                    <div style={{ fontSize: "14px" }}>{origin}</div>
+                    <div
+                      style={{
+                        color: originLocked
+                          ? TRAINING_THEME.auto.text
+                          : colors.muted,
+                        fontSize: "12px",
+                        marginTop: "8px",
+                      }}
+                    >
+                      {originLocked
+                        ? originSkills.length
+                          ? originSkills.join(" • ")
+                          : "sem treino automático"
+                        : "Origem ainda não confirmada no profiler."}
                     </div>
                   </div>
-                  <button
-                    onClick={resetSkills}
-                    style={{
-                      ...styles.btnStep,
-                      marginTop: "10px",
-                      padding: "10px 14px",
-                      borderColor: colors.pv,
-                      color: colors.pv,
-                      width: "100%",
-                      display: "block",
-                      fontWeight: "bold",
-                    }}
-                  >
-                    Resetar perícias
-                  </button>
+                  <div style={styles.summaryCard}>
+                    <div style={{ ...styles.attrLabel, marginBottom: "8px" }}>
+                      Treinos automáticos da classe
+                    </div>
+                    <div
+                      style={{
+                        color: fixedClassSkills.length
+                          ? TRAINING_THEME.auto.text
+                          : colors.muted,
+                        fontSize: "12px",
+                        lineHeight: 1.7,
+                      }}
+                    >
+                      {fixedClassSkills.length
+                        ? fixedClassSkills.join(" • ")
+                        : "Nenhum definido ainda."}
+                    </div>
+                    <div
+                      style={{
+                        color: colors.muted,
+                        fontSize: "11px",
+                        marginTop: "8px",
+                      }}
+                    >
+                      {originLocked
+                        ? "Essas perícias recebem destaque especial e não podem ser removidas por engano."
+                        : "Confirme origem e classe na aba PROFILER_ARQUÉTIPO."}
+                    </div>
+                  </div>
+                  <div style={styles.summaryCard}>
+                    <div style={{ ...styles.attrLabel, marginBottom: "8px" }}>
+                      Controle
+                    </div>
+                    <div style={{ fontSize: "14px", lineHeight: 1.7 }}>
+                      <div>
+                        <strong>Grau máximo:</strong> {trainingCap}
+                      </div>
+                      <div>
+                        <strong>Perícias livres:</strong> {freeChoicesUsed} /{" "}
+                        {freeChoicesAllowed}
+                      </div>
+                      <div>
+                        <strong>Total treinadas:</strong> {totalChosenTrained} /{" "}
+                        {expectedTrainedCount}
+                      </div>
+                    </div>
+                    <button
+                      onClick={resetSkills}
+                      style={{
+                        ...styles.btnStep,
+                        marginTop: "10px",
+                        padding: "10px 14px",
+                        borderColor: colors.pv,
+                        color: colors.pv,
+                        width: "100%",
+                        display: "block",
+                        fontWeight: "bold",
+                      }}
+                    >
+                      Resetar perícias
+                    </button>
+                  </div>
                 </div>
-              </div>
+              </SkillsSettings>
               <div
                 className="sheet-skills-scroll"
                 tabIndex={compact ? 0 : undefined}
@@ -5768,6 +5777,7 @@ export default function AppContent() {
       </nav>
 
       <main
+        className={showDesktopWorkspace ? "sheet-workspace-main" : undefined}
         style={{
           ...styles.mainContent,
           marginLeft: isMobile ? "58px" : "74px",
