@@ -185,6 +185,8 @@ it('opens Archetype and Rituals from a single character navigation entry', async
   fireEvent.click(screen.getByText('Confirmar missão e personagem'));
   fireEvent.click(await screen.findByRole('button', { name: 'Arquétipo e Rituais' }));
   expect(screen.getByRole('region', { name: 'Arquétipo' })).toBeTruthy();
+  expect(screen.getByText('HABILIDADES DESBLOQUEADAS')).toBeTruthy();
+  expect(screen.queryByText(/TRILHAS DA CLASSE/)).toBeNull();
   expect(screen.getByRole('region', { name: 'Rituais' })).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: /explorar biblioteca/i }));
   expect(screen.getByRole('dialog')).toBeTruthy();

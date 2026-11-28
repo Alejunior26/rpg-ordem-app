@@ -2894,64 +2894,6 @@ export default function AppContent() {
                 }}
               >
                 <div style={{ ...styles.attrLabel, marginBottom: "10px" }}>
-                  TRILHAS DA CLASSE ({classe.toUpperCase()})
-                </div>
-                <div
-                  style={{
-                    display: "grid",
-                    gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))",
-                    gap: "12px",
-                  }}
-                >
-                  {Object.entries(trilhasData[classe] || {}).map(
-                    ([nomeTrilha, habilidades]) => (
-                      <div
-                        key={nomeTrilha}
-                        style={{
-                          ...styles.summaryCard,
-                          borderColor:
-                            trilha === nomeTrilha ? `${colors.brand}66` : "#262a30",
-                        }}
-                      >
-                        <div
-                          style={{
-                            color: trilha === nomeTrilha ? colors.brand : "#d7dde5",
-                            fontWeight: "bold",
-                            fontSize: "12px",
-                            letterSpacing: "1px",
-                            marginBottom: "8px",
-                          }}
-                        >
-                          {nomeTrilha}
-                        </div>
-                        <div
-                          style={{
-                            fontSize: "11px",
-                            color: "#cfd8dc",
-                            lineHeight: 1.5,
-                            whiteSpace: "pre-line",
-                          }}
-                        >
-                          {habilidades
-                            .map((h) => `NEX ${h.nex}% - ${h.nome}\n${h.desc}`)
-                            .join("\n\n")}
-                        </div>
-                      </div>
-                    )
-                  )}
-                </div>
-              </div>
-              <div
-                style={{
-                  marginTop: "18px",
-                  marginBottom: "20px",
-                  background: "rgba(0,0,0,0.35)",
-                  border: `1px solid ${colors.border}`,
-                  borderRadius: "12px",
-                  padding: "14px",
-                }}
-              >
-                <div style={{ ...styles.attrLabel, marginBottom: "10px" }}>
                   SELEÇÃO DE PERÍCIAS AUTOMÁTICAS
                 </div>
                 {regra.fixedChoices.length === 0 ? (
