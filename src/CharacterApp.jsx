@@ -650,6 +650,7 @@ export default function AppContent() {
   const prevCharacterIdRef = useRef("");
   const isMobile = viewportWidth <= 900;
   const isSmallMobile = viewportWidth <= 520;
+  const showDesktopWorkspace = activeTab === "status" && viewportWidth >= 1200;
   const bestiaryEntries = useMemo(
     () => [...missionBestiary.entries, ...(customBestiaryReady === bestiaryStorageKey ? customBestiary : [])],
     [missionBestiary.entries, customBestiary, customBestiaryReady, bestiaryStorageKey]
@@ -1233,9 +1234,6 @@ export default function AppContent() {
       ? limitePE + attrs.PRE
       : limitePE;
   const defesaTotal = 10 + attrs.AGI + defArmadura + defOutros;
-  const mandalaSize = isSmallMobile ? 320 : isMobile ? 390 : 520;
-  const nodeSize = isSmallMobile ? 58 : isMobile ? 66 : 76;
-  const attrRadius = isSmallMobile ? 120 : isMobile ? 150 : 200;
 
   // 👇 NOVA MATEMÁTICA: LENDO OS PODERES PASSIVOS 👇
   const temSangueDeFerro = selectedParanormalPowers.includes("Sangue de Ferro");
@@ -2409,7 +2407,13 @@ export default function AppContent() {
     );
   }
 
-  function renderCharacterPanel(actionTab) {
+  function renderCharacterPanel(actionTab, compact = false) {
+    const mandalaSize = compact
+      ? Math.min(470, Math.floor((viewportWidth - 150) * 0.36))
+      : isSmallMobile ? 320 : isMobile ? 390 : 520;
+    const nodeSize = compact ? Math.round(mandalaSize * 76 / 520) : isSmallMobile ? 58 : isMobile ? 66 : 76;
+    const attrRadius = compact ? mandalaSize * 200 / 520 : isSmallMobile ? 120 : isMobile ? 150 : 200;
+    const offsetScale = compact ? mandalaSize / 520 : 1;
     return <fieldset disabled={missionCombat.busy || missionCombat.logBusy} style={{border: 0, padding: 0, margin: 0, minWidth: 0}}>
         {actionTab === "status" && (
           <div style={styles.container}>
@@ -2551,8 +2555,8 @@ export default function AppContent() {
                   PRE: { x: 5, y: 15 },
                 };
                 const offset = individualOffsets[key] || { x: 0, y: 0 };
-                const x = Math.cos(angle) * radius + offset.x;
-                const y = Math.sin(angle) * radius + offset.y;
+                const x = Math.cos(angle) * radius + offset.x * offsetScale;
+                const y = Math.sin(angle) * radius + offset.y * offsetScale;
                 return (
                   <div
                     key={key}
@@ -3348,7 +3352,7 @@ export default function AppContent() {
 
         {actionTab === "pericias" && (
           <div style={styles.container}>
-            <div style={styles.statusBox}>
+            <div className="sheet-skills" style={styles.statusBox}>
               <h2 style={styles.sectionTitle}>MÓDULO_DE_PERÍCIAS</h2>
               {skillsError && (
                 <div
@@ -3461,10 +3465,12 @@ export default function AppContent() {
                 }}
               >
                 <table
+                  aria-label="Tabela de perícias"
+                  className="sheet-skills-table"
                   style={{
                     width: "100%",
                     borderCollapse: "collapse",
-                    minWidth: isMobile ? "620px" : "760px",
+                    minWidth: compact || isMobile ? "610px" : "760px",
                   }}
                 >
                   <thead>
@@ -5763,14 +5769,21 @@ export default function AppContent() {
           ...styles.mainContent,
           marginLeft: isMobile ? "58px" : "74px",
           width: isMobile ? "calc(100% - 58px)" : "calc(100% - 74px)",
-          padding: activeTab === 'mesa' ? (isMobile ? '62px 12px 12px' : '70px 20px 20px') : (isMobile ? "12px" : "20px"),
+          padding: activeTab === "mesa" || showDesktopWorkspace
+            ? (isMobile ? "62px 12px 12px" : "70px 20px 20px")
+            : (isMobile ? "12px" : "20px"),
         }}
       >
         {syncIndicator}
         {/* ABA 1: STATUS (BIO-MONITOR) */}
         {activeTab==='mesa' && <React.Suspense fallback={<p role="status">Abrindo a mesa virtual…</p>}><VirtualTabletop key={selectedMission} missionId={isUuid(selectedMission)?selectedMission:null} missionName={missions.find(m=>m.id===selectedMission)?.name} contentPack={contentPack} userId={user.id} manager={isDM} character={selectedCharacterId?{id:selectedCharacterId,name:nomePersonagem}:null} combat={missionCombat} onJoinCombat={joinCombat} onFinishOwnTurn={finishOwnTurn} onFinishCurrentTurn={finishCurrentTurn} onAdvanceRound={avancarRodada} renderCharacterPanel={renderCharacterPanel} renderCombatDirection={renderCombatDirection}/></React.Suspense>}
         {activeTab === "materiais" && <MissionLibrary key={`${selectedMission}:${isDM}`} missionId={selectedMission} missionName={missions.find(m=>m.id===selectedMission)?.name} manager={isDM} contentPack={contentPack}/>}
-        {activeTab === "status" && renderCharacterPanel("status")}
+        {activeTab === "status" && (showDesktopWorkspace ? (
+          <div className="sheet-workspace">
+            <section aria-label="Bio-Monitor">{renderCharacterPanel("status", true)}</section>
+            <section aria-label="Perícias da ficha">{renderCharacterPanel("pericias", true)}</section>
+          </div>
+        ) : renderCharacterPanel("status"))}
         {activeTab === "classe" && renderCharacterPanel("classe")}
         {/* ABA 3: PERÍCIAS */}
         {activeTab === "pericias" && renderCharacterPanel("pericias")}

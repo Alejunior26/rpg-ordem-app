@@ -156,3 +156,26 @@ it('shows revised monster actions and their conditions for an old saved encounte
   expect(JSON.stringify(fake.state.participants)).toBe(before);
   expect(fake.rpc.mock.calls.some(([name, args]) => name === 'asa_combat_action' && args.p_event !== 'READ')).toBe(false);
 });
+it('shares the Bio-Monitor and skills on desktop while keeping a dedicated skills tab', async () => {
+  const originalWidth = window.innerWidth;
+  window.innerWidth = 1440;
+  try {
+    render(<App/>);
+    await screen.findByDisplayValue('Agent A');
+    fireEvent.click(screen.getByText('Confirmar missão e personagem'));
+    const skills = await screen.findByRole('region', { name: 'Perícias da ficha' });
+    const monitor = screen.getByRole('region', { name: 'Bio-Monitor' });
+    expect(skills.parentElement).toBe(monitor.parentElement);
+    expect(screen.getByRole('group', { name: 'Sanidade (SAN)' })).toBeTruthy();
+    fireEvent.click(screen.getByTitle('Perícias'));
+    expect(screen.queryByRole('region', { name: 'Bio-Monitor' })).toBeNull();
+    expect(screen.getByRole('table', { name: 'Tabela de perícias' })).toBeTruthy();
+    fireEvent.click(screen.getByTitle('Bio-Monitor'));
+    window.innerWidth = 820;
+    fireEvent(window, new Event('resize'));
+    await waitFor(() => expect(screen.queryByRole('table', { name: 'Tabela de perícias' })).toBeNull());
+    expect(screen.getByText('A.S.A. BIO-MONITOR')).toBeTruthy();
+  } finally {
+    window.innerWidth = originalWidth;
+  }
+});

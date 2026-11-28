@@ -47,3 +47,16 @@ button:disabled { opacity: .55; cursor: not-allowed; }
   .sheet-resource-label { width: 4.1rem; }
   .sheet-resource-value { min-width: 3.4rem; font-size: 12px; }
 }
+
+.sheet-workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 36fr) minmax(0, 64fr);
+  align-items: start;
+  gap: 24px;
+  width: 100%;
+  max-width: 1600px;
+}
+
+.sheet-workspace > section { min-width: 0; }
+.sheet-workspace .sheet-skills { padding: 16px; }
+.sheet-workspace .sheet-skills-table :is(th, td) { padding: 8px !important; }
