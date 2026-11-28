@@ -1277,6 +1277,17 @@ export default function AppContent() {
 
   const asaSheet = contentPack === "asa_tower_2077";
   const maxSANCalculado = asaSheet ? Math.max(1,baseSAN - 4 * chromeLoad(gear.installed)) : baseSAN;
+  function advanceWithVeil(nextNex) {
+    const steps = (nextNex - nex) / 5;
+    const nextPVBonus = (temSangueDeFerro ? 2 * (nivel + steps) : 0)
+      + (classe === "Combatente" && trilha === "Tropa de Choque" && nextNex >= 10 ? nivel + steps : 0);
+    setPvAtual(current => current + steps * (regra.pvNivel + attrs.VIG) + nextPVBonus - bonusPV);
+    setPeAtual(current => current + steps * (regra.peNivel + attrs.PRE + (temPotencialAprimorado ? 1 : 0)));
+    const newSanCap = Math.max(1, baseSAN + steps * regra.sanNivel - 4 * chromeLoad(gear.installed));
+    setSanAtual(current => Math.min(current,maxSANCalculado) + newSanCap - maxSANCalculado);
+    setNex(nextNex);
+  }
+
   let maxSingleAttr = 3;
   if (nex >= 50) maxSingleAttr = 5;
   else if (nex >= 20) maxSingleAttr = 4;
@@ -2739,7 +2750,7 @@ export default function AppContent() {
                 setCurrent={asaSheet ? fn => setSanAtual(prev => Math.min(maxSANCalculado,fn(Math.min(prev,maxSANCalculado)))) : setSanAtual}
                 color={colors.san}
               />
-              {asaSheet && <ChromePanel gear={gear} setGear={setGear} base={baseSAN} san={Math.min(sanAtual,maxSANCalculado)} setSan={setSanAtual} nex={nex} setNex={setNex} />}
+              {asaSheet && <ChromePanel key={selectedCharacterId} gear={gear} setGear={setGear} base={baseSAN} san={Math.min(sanAtual,maxSANCalculado)} setSan={setSanAtual} nex={nex} setNex={advanceWithVeil} />}
             </div>
           </div>
         )}

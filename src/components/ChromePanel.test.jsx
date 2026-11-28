@@ -13,6 +13,8 @@ it("limita a SAN ao teto antes da cirurgia e remover não cura", () => {
   render(<Sheet/>);
   fireEvent.click(screen.getByText("Cromo e Véus"));
   fireEvent.click(screen.getAllByText("Instalar")[2]);
+  expect(screen.getByLabelText("saldo").textContent).toBe("20");
+  fireEvent.click(screen.getByText("Confirmar cirurgia"));
   expect(screen.getByLabelText("saldo").textContent).toBe("0");
   expect(screen.getByRole("alert").textContent).toContain("DT 18");
   expect(screen.getByText(/Consumir Véu/).disabled).toBe(true);
