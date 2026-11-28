@@ -156,10 +156,6 @@ const styles = {
     minHeight: "100vh",
     display: "flex",
     backgroundColor: colors.background,
-    backgroundImage: "url('https://i.imgur.com/TCzZgPn.jpeg')",
-    backgroundSize: "cover",
-    backgroundPosition: "center center",
-    backgroundAttachment: "fixed",
   },
   sidebar: {
     width: "74px",
@@ -1579,7 +1575,7 @@ export default function AppContent() {
   if (!preMissionReady) {
     const selectedChar = playerCharacters.find((c) => c.id === selectedCharacterId);
     return (
-      <div className="with-sync" style={styles.body}>
+      <div className="with-sync campaign-background" style={styles.body}>
         <button
           onClick={signOut}
           style={{
@@ -1806,7 +1802,7 @@ export default function AppContent() {
 
   if (!setupComplete && !(isDM && activeTab === 'mesa')) {
     return (
-      <div className="with-sync" style={styles.body}>
+      <div className="with-sync campaign-background" style={styles.body}>
         <button
           onClick={signOut}
           style={{
@@ -5204,7 +5200,7 @@ export default function AppContent() {
   }
 
   return (
-    <div className="with-sync" style={styles.body}>
+    <div className="with-sync campaign-background" style={styles.body}>
       <button
         onClick={signOut}
         style={{

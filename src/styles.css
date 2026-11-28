@@ -18,3 +18,19 @@ button:disabled { opacity: .55; cursor: not-allowed; }
 .chrome-panel small { display: block; margin: 6px 0; line-height: 1.5; }
 .chrome-panel button,.chrome-panel select { color: inherit; background: #25262d; border: 1px solid #666; padding: 7px 10px; border-radius: 5px; margin: 3px; }
 .chrome-panel button:disabled { opacity: .45; }
+
+.auth-background,
+.campaign-background {
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+}
+
+.auth-background {
+  background-image: linear-gradient(rgba(7, 7, 15, .45), rgba(7, 7, 15, .77)), url("/backgrounds/atrio-asa.webp");
+}
+
+.campaign-background {
+  background-image: linear-gradient(rgba(6, 8, 18, .48), rgba(6, 8, 18, .65)), url("/backgrounds/santa-iris.webp");
+  background-attachment: fixed;
+}

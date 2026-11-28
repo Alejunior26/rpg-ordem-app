@@ -38,7 +38,7 @@ export default function PasswordResetPage() {
   }
 
   return (
-    <div style={styles.container}>
+    <div className="auth-background" style={styles.container}>
       <form onSubmit={handleSubmit} style={styles.card} aria-label="Atualizar senha">
         <div style={styles.glowLine} />
         <h1 style={styles.title}>NOVA SENHA</h1>
@@ -99,10 +99,6 @@ const styles = {
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: "#050507",
-    backgroundImage:
-      "linear-gradient(rgba(0, 0, 0, 0.62), rgba(0, 0, 0, 0.82)), url(https://i.imgur.com/gGOViSt.png)",
-    backgroundSize: "cover",
-    backgroundPosition: "center center",
     backgroundRepeat: "no-repeat",
     fontFamily: "'Orbitron', sans-serif",
     color: "#fff",
