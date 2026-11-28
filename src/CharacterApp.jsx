@@ -2502,7 +2502,7 @@ export default function AppContent() {
                 }}
               >
                 <img
-                  src="https://i.imgur.com/kbm8h0V.png"
+                  src="/backgrounds/simbolo-atributos.png"
                   alt="Símbolo de atributos"
                   style={{
                     width: "100%",

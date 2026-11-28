@@ -31,6 +31,6 @@ button:disabled { opacity: .55; cursor: not-allowed; }
 }
 
 .campaign-background {
-  background-image: linear-gradient(rgba(6, 8, 18, .48), rgba(6, 8, 18, .65)), url("/backgrounds/santa-iris.webp");
+  background-image: linear-gradient(rgba(6, 8, 18, .48), rgba(6, 8, 18, .65)), url("/backgrounds/arquivo-paranormal.webp");
   background-attachment: fixed;
 }
