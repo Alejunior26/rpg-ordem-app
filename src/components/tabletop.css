@@ -636,3 +636,73 @@
   .vt-combat-window-body { padding: 14px; }
   .vt-combat-grid { grid-template-columns: minmax(0, 1fr); gap: 14px; }
 }
+
+.asa-tabletop-active {
+  height: 100dvh;
+  min-height: 0 !important;
+  overflow: hidden;
+}
+
+.asa-tabletop-main { min-width: 0; min-height: 0; }
+
+.vt-map-workspace {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: none;
+  flex: 1;
+  min-height: 0;
+  padding: 0;
+  margin: 0;
+  background: #0a0c16;
+}
+
+.vt-map-workspace .vt-header {
+  flex-direction: row;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  margin: 0;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--vt-line);
+  background: #10131d;
+}
+.vt-map-workspace .vt-header h2 { margin: 0; font-size: clamp(15px, 1.7vw, 21px); }
+.vt-map-workspace .vt-live { padding: 4px 8px; }
+.vt-map-workspace .vt-layout,
+.vt-map-workspace .vt-map-column,
+.vt-map-workspace .vt-map-panel {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  flex: 1;
+  min-height: 0;
+  gap: 0;
+}
+.vt-map-workspace .vt-map-panel { border: 0; border-radius: 0; }
+.vt-map-workspace .vt-toolbar { padding: 7px 14px; flex-shrink: 0; overflow: visible; z-index: 2; }
+.vt-map-workspace .vt-map-panel { overflow: visible; }
+.vt-map-workspace .vt-stage { flex: 1; height: auto; min-height: 0; }
+.vt-map-workspace .vt-map-tools, .vt-map-workspace .vt-map-footer { flex-shrink: 0; padding: 6px 14px; }
+.vt-workspace-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.vt-workspace-menu { position: relative; }
+.vt-workspace-menu summary { cursor: pointer; border: 1px solid #393d55; border-radius: 7px; background: #1a1d2d; padding: 8px 10px; font-size: 12px; }
+.vt-workspace-menu-items {
+  position: absolute;
+  z-index: 3;
+  inset-inline-end: 0;
+  top: calc(100% + 5px);
+  display: grid;
+  min-width: 175px;
+  padding: 5px;
+  gap: 4px;
+  background: #111721;
+  border: 1px solid #393d55;
+  border-radius: 8px;
+}
+.vt-workspace-menu-items button { text-align: left; }
+
+@media (max-width: 640px) {
+  .vt-map-workspace .vt-map-footer span:nth-child(2) { display: none; }
+  .vt-workspace-menu-items { inset-inline-end: auto; inset-inline-start: 0; }
+}

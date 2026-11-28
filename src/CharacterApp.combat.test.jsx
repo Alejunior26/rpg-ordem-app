@@ -41,13 +41,12 @@ async function openTable() {
   render(<App/>);
   await screen.findByDisplayValue('Agent A');
   fireEvent.click(screen.getByText('Confirmar missão e personagem'));
-  fireEvent.click(await screen.findByTitle('Mesa virtual'));
   // The first visit loads the tabletop chunk; wait for the route to be ready on CI.
   fireEvent.click(await screen.findByRole('button',{name:'Abrir combate'},{timeout:5000}));
   await screen.findByRole('dialog',{name:'Combate'});
   await screen.findByText('Combate · Rodada 3');
 }
-it('shares the real app combat state between table and combat tab; JOIN forwards the owned character', async () => {
+it('keeps combat state when returning to the map; JOIN forwards the owned character', async () => {
   await openTable();
   fireEvent.click(screen.getByRole('button',{name:'Entrar no combate'}));
   await waitFor(()=>expect(fake.rpc.mock.calls.some(([n,p])=>n==='asa_combat_action'&&p.p_event==='JOIN')).toBe(true));
@@ -56,10 +55,9 @@ it('shares the real app combat state between table and combat tab; JOIN forwards
   fireEvent.click(await screen.findByRole('button',{name:'Finalizar meu turno'}));
   await screen.findByRole('button',{name:'Turno já finalizado'});
   fireEvent.click(screen.getByRole('button',{name:'Fechar combate'}));
-  fireEvent.click(screen.getByTitle('Mesa de Combate'));
-  expect(await screen.findByText('Finalizou o turno.')).toBeTruthy();
-  fireEvent.click(screen.getByTitle('Mesa virtual'));
+  expect(screen.getByRole('region',{name:'Mesa virtual'})).toBeTruthy();
   fireEvent.click(await screen.findByRole('button',{name:'Abrir combate'}));
+  expect(await screen.findByText('Finalizou o turno.')).toBeTruthy();
   await screen.findByRole('button',{name:'Turno já finalizado'});
   expect(fake.channels.filter(ch=>ch.name===`combat:${missionId}`)).toHaveLength(1);
 });
@@ -156,40 +154,50 @@ it('shows revised monster actions and their conditions for an old saved encounte
   expect(JSON.stringify(fake.state.participants)).toBe(before);
   expect(fake.rpc.mock.calls.some(([name, args]) => name === 'asa_combat_action' && args.p_event !== 'READ')).toBe(false);
 });
-it('shares the Bio-Monitor and skills on desktop while keeping a dedicated skills tab', async () => {
+it('opens the sheet and map options over the same desktop map', async () => {
   const originalWidth = window.innerWidth;
   window.innerWidth = 1440;
   try {
     render(<App/>);
     await screen.findByDisplayValue('Agent A');
     fireEvent.click(screen.getByText('Confirmar missão e personagem'));
-    const skills = await screen.findByRole('region', { name: 'Perícias da ficha' });
-    const monitor = screen.getByRole('region', { name: 'Bio-Monitor' });
+    const map = await screen.findByRole('region', { name: 'Mesa virtual' });
+    fireEvent.click(within(map).getByRole('button', { name: 'Ficha' }));
+    const sheet = await screen.findByRole('dialog', { name: 'Ficha' });
+    const skills = within(sheet).getByRole('region', { name: 'Perícias da ficha' });
+    const monitor = within(sheet).getByRole('region', { name: 'Bio-Monitor' });
     expect(skills.parentElement).toBe(monitor.parentElement);
-    expect(screen.getByRole('group', { name: 'Sanidade (SAN)' })).toBeTruthy();
-    fireEvent.click(screen.getByTitle('Perícias'));
-    expect(screen.queryByRole('region', { name: 'Bio-Monitor' })).toBeNull();
-    expect(screen.getByRole('table', { name: 'Tabela de perícias' })).toBeTruthy();
-    fireEvent.click(screen.getByTitle('Bio-Monitor'));
-    window.innerWidth = 820;
-    fireEvent(window, new Event('resize'));
-    await waitFor(() => expect(screen.queryByRole('table', { name: 'Tabela de perícias' })).toBeNull());
-    expect(screen.getByText('A.S.A. BIO-MONITOR')).toBeTruthy();
+    expect(within(sheet).getByRole('group', { name: 'Sanidade (SAN)' })).toBeTruthy();
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Fechar ficha' }));
+    expect(screen.getByRole('region', {name: 'Mesa virtual'})).toBe(map);
+
+    expect(screen.queryByRole('button', { name: 'Colocar meu personagem' })).toBeNull();
+    fireEvent.click(within(map).getByRole('button', { name: 'Opções do mapa' }));
+    const options = screen.getByRole('dialog', { name: 'Opções do mapa' });
+    expect(within(options).getByRole('button', { name: 'Colocar meu personagem' })).toBeTruthy();
+    fireEvent.click(within(options).getByRole('button', { name: 'Fechar opções do mapa' }));
+    expect(screen.getByRole('region', {name: 'Mesa virtual'})).toBe(map);
   } finally {
     window.innerWidth = originalWidth;
   }
 });
+
+async function openArchetypeFromMap() {
+  fireEvent.click(await screen.findByText('Painéis'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Arquétipo e Rituais' }));
+}
+
 it('opens Archetype and Rituals from a single character navigation entry', async () => {
   render(<App/>);
   await screen.findByDisplayValue('Agent A');
   fireEvent.click(screen.getByText('Confirmar missão e personagem'));
-  fireEvent.click(await screen.findByRole('button', { name: 'Arquétipo e Rituais' }));
+  await openArchetypeFromMap();
   expect(screen.getByRole('region', { name: 'Arquétipo' })).toBeTruthy();
   expect(screen.getByText('HABILIDADES DESBLOQUEADAS')).toBeTruthy();
   expect(screen.queryByText(/TRILHAS DA CLASSE/)).toBeNull();
   expect(screen.getByRole('region', { name: 'Rituais' })).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: /explorar biblioteca/i }));
-  expect(screen.getByRole('dialog')).toBeTruthy();
+  expect(screen.getByRole('dialog', { name: 'Biblioteca arcana' })).toBeTruthy();
 });
 
 it('chooses Versatilidade without replacing the current trail and opens the paranormal library after Transcender', async () => {
@@ -197,7 +205,7 @@ it('chooses Versatilidade without replacing the current trail and opens the para
   render(<App/>);
   await screen.findByDisplayValue('Agent A');
   fireEvent.click(screen.getByText('Confirmar missão e personagem'));
-  fireEvent.click(await screen.findByRole('button', { name: 'Arquétipo e Rituais' }));
+  await openArchetypeFromMap();
   fireEvent.click(screen.getByRole('button', { name: 'Escolher Versatilidade' }));
   const versatility = screen.getByRole('dialog', { name: 'Biblioteca de Versatilidade' });
   expect(within(versatility).getByText('Primeira habilidade de Aniquilador')).toBeTruthy();
@@ -213,7 +221,7 @@ it('chooses Versatilidade without replacing the current trail and opens the para
   const paranormal = screen.getByRole('dialog', { name: 'Biblioteca de poderes paranormais' });
   expect(within(paranormal).getByRole('heading', { name: 'Aprender Ritual' })).toBeTruthy();
   fireEvent.keyDown(within(paranormal).getByRole('searchbox'), { key: 'Escape' });
-  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(screen.queryByRole('dialog', { name: 'Biblioteca de poderes paranormais' })).toBeNull();
   expect(screen.getAllByRole('button', { name: 'Abrir biblioteca de poderes' })).toHaveLength(3);
 
   fireEvent.click(screen.getAllByRole('button', { name: 'Abrir biblioteca de poderes' })[0]);
