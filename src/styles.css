@@ -12,3 +12,9 @@ button:disabled { opacity: .55; cursor: not-allowed; }
 .sync-status-quiet { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
 .sync-status span { flex: 1; min-width: 160px; }
 .sync-status button { background: #1b3440; border: 1px solid #678; color: #fff; padding: 6px 10px; border-radius: 5px; cursor: pointer; }
+.chrome-panel { border-top: 1px solid #444; margin-top: 12px; padding: 12px 0; font-size: 14px; }
+.chrome-panel summary { cursor: pointer; font-weight: bold; }
+.chrome-module { padding: 10px 0; border-bottom: 1px solid #333; }
+.chrome-panel small { display: block; margin: 6px 0; line-height: 1.5; }
+.chrome-panel button,.chrome-panel select { color: inherit; background: #25262d; border: 1px solid #666; padding: 7px 10px; border-radius: 5px; margin: 3px; }
+.chrome-panel button:disabled { opacity: .45; }
