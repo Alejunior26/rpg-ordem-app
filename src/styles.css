@@ -34,3 +34,16 @@ button:disabled { opacity: .55; cursor: not-allowed; }
   background-image: linear-gradient(rgba(6, 8, 18, .48), rgba(6, 8, 18, .65)), url("/backgrounds/arquivo-paranormal.webp");
   background-attachment: fixed;
 }
+
+.sheet-resource {
+  display: flex;
+  align-items: center;
+  gap: clamp(3px, 1vw, 10px);
+  margin-bottom: 12px;
+}
+.sheet-resource-label { width: 7.5rem; font-size: 11px; }
+.sheet-resource-value { min-width: 4.3rem; text-align: right; font-size: 14px; white-space: nowrap; }
+@media (max-width: 520px) {
+  .sheet-resource-label { width: 4.1rem; }
+  .sheet-resource-value { min-width: 3.4rem; font-size: 12px; }
+}

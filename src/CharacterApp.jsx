@@ -1,3 +1,4 @@
+import { categoryLabels, maxRitualCircle, requisitionError, ritualLearningError } from "./domain/sheetLimits";
 import ChromePanel, { chromeLoad } from "./components/ChromePanel";
 import { useAuth } from "./auth/AuthProvider";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -337,23 +338,20 @@ function StatusControl({ label, current, max, setCurrent, color }) {
 
   return (
     <div
-      style={{
-        display: "flex",
-        alignItems: "center",
-        gap: "10px",
-        color,
-        marginBottom: "15px",
-      }}
+      role="group"
+      aria-label={label}
+      className="sheet-resource"
+      style={{ color }}
     >
       <div
-        style={{ width: "130px", fontSize: "11px", textTransform: "uppercase" }}
+        className="sheet-resource-label"
       >
         {label}
       </div>
-      <button style={styles.btnStep} onClick={() => updateCur(-5)}>
+      <button style={styles.btnStep} aria-label={`Reduzir 5 de ${label}`} onClick={() => updateCur(-5)}>
         {"<<"}
       </button>
-      <button style={styles.btnStep} onClick={() => updateCur(-1)}>
+      <button style={styles.btnStep} aria-label={`Reduzir 1 de ${label}`} onClick={() => updateCur(-1)}>
         {"<"}
       </button>
       <div
@@ -377,13 +375,13 @@ function StatusControl({ label, current, max, setCurrent, color }) {
           }}
         />
       </div>
-      <button style={styles.btnStep} onClick={() => updateCur(1)}>
+      <button style={styles.btnStep} aria-label={`Aumentar 1 de ${label}`} onClick={() => updateCur(1)}>
         {">"}
       </button>
-      <button style={styles.btnStep} onClick={() => updateCur(5)}>
+      <button style={styles.btnStep} aria-label={`Aumentar 5 de ${label}`} onClick={() => updateCur(5)}>
         {">>"}
       </button>
-      <div style={{ width: "110px", textAlign: "right", fontSize: "14px" }}>
+      <div className="sheet-resource-value">
         <span>{current}</span> <span style={{ color: "#444" }}>/</span>{" "}
         <span style={{ color: "#fff", fontWeight: "bold" }}>{max}</span>
       </div>
@@ -588,6 +586,7 @@ export default function AppContent() {
 
   const [prestigio, setPrestigio] = useState(0);
   const [inventario, setInventario] = useState([]);
+  const [itemAcquisition, setItemAcquisition] = useState("ordem");
 
   const [itemBaseSelecionado, setItemBaseSelecionado] = useState(null);
   const [modsSelecionadas, setModsSelecionadas] = useState([]);
@@ -773,6 +772,7 @@ export default function AppContent() {
     if (!data) return;
     data = { ...createInitialCharacterSnapshot(""), ...data };
     setNomePersonagem(data.nomePersonagem || "");
+    setItemAcquisition("ordem");
     if (data.nex) {
       prevNexRef.current = data.nex;
       setNex(data.nex);
@@ -1128,37 +1128,29 @@ export default function AppContent() {
 
   const categoriasUsadas = useMemo(() => {
     const contagem = { I: 0, II: 0, III: 0, IV: 0 };
-    inventario.forEach((item) => {
-      if (item.cat === 1) contagem.I++;
-      if (item.cat === 2) contagem.II++;
-      if (item.cat === 3) contagem.III++;
-      if (item.cat >= 4) contagem.IV++;
-    });
+    for (const item of inventario) {
+      if (item.acquisition === "campo") continue;
+      const category = categoryLabels[item.cat];
+      if (category && category !== "0") contagem[category]++;
+    }
     return contagem;
   }, [inventario]);
-
-  const limiteRituais = useMemo(() => {
-    let total = 0;
-    if (classe === "Ocultista") {
-      total += 2 + Math.floor(nex / 5);
-      if (trilha === "Graduado" && nex >= 10) {
-        total += 1;
-        if (nex >= 25) total += 1;
-        if (nex >= 55) total += 1;
-        if (nex >= 85) total += 1;
-      }
-      if (trilha === "Graduado" && nex >= 40) {
-        total += attrs.INT;
-        if (nex >= 55) total += 1;
-        if (nex >= 85) total += 1;
-      }
-    }
-    const aprenderRitualCount = selectedParanormalPowers.filter(
-      (p) => p === "Aprender Ritual"
-    ).length;
-    total += aprenderRitualCount;
-    return total;
-  }, [classe, trilha, nex, attrs.INT, selectedParanormalPowers]);
+  const itemLimitError = previewItem && itemAcquisition === "ordem"
+    ? requisitionError(previewItem.cat, categoriasUsadas, patenteInfo.limite)
+    : "";
+  const occultist = classe === "Ocultista";
+  const learnRitualSlots = Math.min(attrs.INT, selectedParanormalPowers.filter(p => p === "Aprender Ritual").length);
+  let classSlots = occultist ? 2 + Math.floor(nex / 5) : 0;
+  if (occultist && trilha === "Graduado" && nex >= 10) {
+    classSlots += maxRitualCircle(nex, true);
+    if (nex >= 40) classSlots += attrs.INT + Number(nex >= 55) + Number(nex >= 85);
+  }
+  const limiteRituais = classSlots + learnRitualSlots;
+  const currentRitualCircles = rituaisSelecionados
+    .map(nome => rituaisCatalog.find(ritual => ritual.nome === nome)?.circulo)
+    .filter(Number.isInteger);
+  const ritualLimits = { nex, occultist, classSlots, powerSlots: learnRitualSlots };
+  const ritualLimit = occultist ? maxRitualCircle(nex, true) : learnRitualSlots ? maxRitualCircle(nex, false) : 0;
 
   useEffect(() => {
     if (turnOrder.length > 0) {
@@ -1277,7 +1269,8 @@ export default function AppContent() {
     (nivel - 1) * regra.sanNivel -
     transcendCount * regra.sanNivel;
 
-  const asaSheet = contentPack === "asa_tower_2077";
+  const asaSheet = contentPack === "asa_tower_2077" &&
+    playerCharacters.some(character => character.id === selectedCharacterId && character.missionId === selectedMission);
   const maxSANCalculado = asaSheet ? Math.max(1,baseSAN - 4 * chromeLoad(gear.installed)) : baseSAN;
   function advanceWithVeil(nextNex) {
     const steps = (nextNex - nex) / 5;
@@ -2404,6 +2397,18 @@ export default function AppContent() {
     </div>;
   }
 
+  function renderSanity() {
+    return (
+      <StatusControl
+        label="Sanidade (SAN)"
+        current={asaSheet ? Math.min(sanAtual,maxSANCalculado) : sanAtual}
+        max={maxSANCalculado}
+        setCurrent={asaSheet ? fn => setSanAtual(prev => Math.min(maxSANCalculado,fn(Math.min(prev,maxSANCalculado)))) : setSanAtual}
+        color={colors.san}
+      />
+    );
+  }
+
   function renderCharacterPanel(actionTab) {
     return <fieldset disabled={missionCombat.busy || missionCombat.logBusy} style={{border: 0, padding: 0, margin: 0, minWidth: 0}}>
         {actionTab === "status" && (
@@ -2490,6 +2495,24 @@ export default function AppContent() {
                 {currentTotalPoints} / {maxTotalPoints}
               </span>
             </div>
+
+            <section aria-label="Recursos da ficha" style={styles.statusBox}>
+              <StatusControl
+                label="PV"
+                current={pvAtual}
+                max={maxPVCalculado}
+                setCurrent={setPvAtual}
+                color={colors.pv}
+              />
+              <StatusControl
+                label="PE"
+                current={peAtual}
+                max={maxPECalculado}
+                setCurrent={setPeAtual}
+                color={colors.pe}
+              />
+              {renderSanity()}
+            </section>
 
             <div
               className="asa-attributes"
@@ -2731,27 +2754,6 @@ export default function AppContent() {
                 </div>
               </div>
 
-              <StatusControl
-                label="PV"
-                current={pvAtual}
-                max={maxPVCalculado}
-                setCurrent={setPvAtual}
-                color={colors.pv}
-              />
-              <StatusControl
-                label="PE"
-                current={peAtual}
-                max={maxPECalculado}
-                setCurrent={setPeAtual}
-                color={colors.pe}
-              />
-              <StatusControl
-                label="SAN"
-                current={asaSheet ? Math.min(sanAtual,maxSANCalculado) : sanAtual}
-                max={maxSANCalculado}
-                setCurrent={asaSheet ? fn => setSanAtual(prev => Math.min(maxSANCalculado,fn(Math.min(prev,maxSANCalculado)))) : setSanAtual}
-                color={colors.san}
-              />
               {asaSheet && <ChromePanel key={selectedCharacterId} gear={gear} setGear={setGear} base={baseSAN} san={Math.min(sanAtual,maxSANCalculado)} setSan={setSanAtual} nex={nex} setNex={advanceWithVeil} />}
             </div>
           </div>
@@ -3674,6 +3676,8 @@ export default function AppContent() {
           <div style={styles.container}>
             <div style={styles.statusBox}>
               <h2 style={styles.sectionTitle}>MÓDULO_DE_RITUAIS</h2>
+              {renderSanity()}
+              <p>{ritualLimit ? `Círculo disponível até o ${ritualLimit}º` : "A ficha ainda não pode aprender rituais."}</p>
 
               {/* BARRA DE APRENDER NOVO RITUAL & LIMITE */}
               <div
@@ -3796,6 +3800,7 @@ export default function AppContent() {
                     (r) => r.nome === nomeRitual
                   );
                   if (!ritual) return null;
+                  const circleLocked = ritual.circulo > ritualLimit;
 
                   const alvoSelecionado = alvosRituais[ritual.nome] || "self";
                   const versaoSelecionada =
@@ -3973,8 +3978,11 @@ export default function AppContent() {
                           ))}
                         </select>
 
+                        {circleLocked && <small>Este círculo ainda não está disponível para a ficha.</small>}
                         <button
+                          disabled={circleLocked}
                           onClick={async () => {
+                            if (circleLocked) return;
                             if (peAtual >= custoFinal) {
                               const identity = actionIdentity.current;
                               const nomeAlvo =
@@ -4941,9 +4949,17 @@ export default function AppContent() {
                   </div>
                 )}
 
+                <label>Origem do item{" "}
+                  <select style={styles.selectField} value={itemAcquisition} onChange={event => setItemAcquisition(event.target.value)}>
+                    <option value="ordem">Requisição da Ordem</option>
+                    <option value="campo">Achado ou autorizado pelo mestre</option>
+                  </select>
+                </label>
+                {itemLimitError && <p role="status">{itemLimitError}</p>}
                 <button
-                  disabled={!itemBaseSelecionado}
+                  disabled={!previewItem || Boolean(itemLimitError)}
                   onClick={() => {
+                    if (itemLimitError) return;
                     if (!itemBaseSelecionado || !previewItem) {
                       alert("Selecione um item do livro para adicionar.");
                       return;
@@ -4951,13 +4967,14 @@ export default function AppContent() {
                     const itemFinal = {
                       id: Date.now(),
                       ...previewItem,
+                      acquisition: itemAcquisition,
                     };
 
                     setInventario([
                       itemFinal,
                       ...inventario,
                     ]);
-                    // Limpar campos após adicionar
+                    setItemAcquisition("ordem");
                     setItemBaseSelecionado(null);
                     setModsSelecionadas([]);
                     setMaldicoesSelecionadas([]);
@@ -5027,6 +5044,7 @@ export default function AppContent() {
                         }}
                       >
                         {item.nome.toUpperCase()}
+                        {item.acquisition === "campo" && <small style={{ display: "block", color: "#aaa" }}>Achado ou autorizado pelo mestre</small>}
                       </strong>
                       <div
                         style={{
@@ -5499,6 +5517,7 @@ export default function AppContent() {
                     a.elemento.localeCompare(b.elemento)
                 )
                 .map((r) => {
+                  const learningError = ritualLearningError([...currentRitualCircles, r.circulo], ritualLimits);
                   let corRitual = colors.pe;
                   if (r.elemento === "Morte") corRitual = "#9e9e9e";
                   if (r.elemento === "Sangue") corRitual = "#ff1744";
@@ -5578,13 +5597,13 @@ export default function AppContent() {
                         </p>
                       </div>
 
+                      {learningError && <p>{learningError}</p>}
                       <button
-                        onClick={() =>
-                          setRituaisSelecionados([
-                            ...rituaisSelecionados,
-                            r.nome,
-                          ])
-                        }
+                        disabled={Boolean(learningError)}
+                        onClick={() => {
+                          if (learningError) return;
+                          setRituaisSelecionados(previous => previous.includes(r.nome) ? previous : [...previous, r.nome]);
+                        }}
                         style={{
                           ...styles.btnStep,
                           width: "100%",
