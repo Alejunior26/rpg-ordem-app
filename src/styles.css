@@ -57,7 +57,23 @@ button:disabled { opacity: .55; cursor: not-allowed; }
 }
 
 .sheet-workspace > section { min-width: 0; }
+.sheet-workspace-skills,
+.sheet-workspace-skills > fieldset,
+.sheet-workspace-skills .sheet-skills {
+  display: flex;
+  flex-direction: column;
+}
+
+.sheet-workspace-skills > fieldset,
+.sheet-workspace-skills .sheet-skills-panel,
+.sheet-workspace-skills .sheet-skills,
+.sheet-workspace-skills .sheet-skills-table-frame {
+  flex: 1;
+}
+
 .sheet-workspace-skills .sheet-skills { padding: 16px; }
+.sheet-workspace-skills .sheet-skills-table-frame { display: grid; }
+.sheet-workspace-skills .sheet-skills-table { height: 100%; }
 
 .sheet-skills-header { margin-bottom: 10px; }
 .sheet-skills-heading-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }

@@ -3487,6 +3487,7 @@ export default function AppContent() {
                 </div>
               )}
               <div
+                className="sheet-skills-table-frame"
                 style={{
                   overflowX: compact ? undefined : "auto",
                   background: "rgba(0,0,0,0.4)",
