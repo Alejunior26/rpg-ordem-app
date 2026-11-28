@@ -2414,7 +2414,6 @@ export default function AppContent() {
     const nodeSize = compact ? Math.round(mandalaSize * 76 / 520) : isSmallMobile ? 58 : isMobile ? 66 : 76;
     const attrRadius = compact ? mandalaSize * 200 / 520 : isSmallMobile ? 120 : isMobile ? 150 : 200;
     const offsetScale = compact ? mandalaSize / 520 : 1;
-    const SkillsSettings = compact ? "details" : "div";
     return <fieldset disabled={missionCombat.busy || missionCombat.logBusy} style={{border: 0, padding: 0, margin: 0, minWidth: 0}}>
         {actionTab === "status" && (
           <div style={styles.container}>
@@ -3354,7 +3353,35 @@ export default function AppContent() {
         {actionTab === "pericias" && (
           <div className="sheet-skills-panel" style={styles.container}>
             <div className="sheet-skills" style={styles.statusBox}>
-              <h2 className="sheet-skills-title" style={styles.sectionTitle}>{compact ? "Perícias" : "MÓDULO_DE_PERÍCIAS"}</h2>
+              {compact ? (
+                <header className="sheet-skills-header">
+                  <div className="sheet-skills-heading-row">
+                    <h2>Perícias</h2>
+                    <button
+                      type="button"
+                      onClick={resetSkills}
+                      style={{ ...styles.btnStep, borderColor: colors.pv, color: colors.pv }}
+                    >
+                      Resetar perícias
+                    </button>
+                  </div>
+                  <p className="sheet-skills-metrics">
+                    <span><strong>Grau máximo</strong> {TRAINING_LABEL[trainingCap]}</span>
+                    <span><strong>Livres</strong> {freeChoicesUsed}/{freeChoicesAllowed}</span>
+                    <span><strong>Treinadas</strong> {totalChosenTrained}/{expectedTrainedCount}</span>
+                  </p>
+                  <dl className="sheet-skills-sources">
+                    <div>
+                      <dt>Origem</dt>
+                      <dd>{origin || "Não definida"}{originLocked && originSkills.length > 0 && ` · ${originSkills.join(", ")}`}{!originLocked && " · A confirmar"}</dd>
+                    </div>
+                    <div>
+                      <dt>Treinos automáticos da classe</dt>
+                      <dd>{fixedClassSkills.length ? fixedClassSkills.join(", ") : "Nenhum definido"}</dd>
+                    </div>
+                  </dl>
+                </header>
+              ) : <h2 style={styles.sectionTitle}>MÓDULO_DE_PERÍCIAS</h2>}
               {skillsError && (
                 <div
                   style={{
@@ -3372,13 +3399,7 @@ export default function AppContent() {
                   [ ALERTA DE TREINAMENTO: {skillsError} ]
                 </div>
               )}
-              <SkillsSettings className="sheet-skills-settings">
-                {compact && (
-                  <summary>
-                    Treinamento
-                    <span>{freeChoicesUsed}/{freeChoicesAllowed} livres · {totalChosenTrained}/{expectedTrainedCount} treinadas</span>
-                  </summary>
-                )}
+              {!compact && (
                 <div className="sheet-skills-summary" style={{ ...styles.tabGrid, marginBottom: "18px" }}>
                   <div style={styles.summaryCard}>
                     <div style={{ ...styles.attrLabel, marginBottom: "8px" }}>
@@ -3464,13 +3485,10 @@ export default function AppContent() {
                     </button>
                   </div>
                 </div>
-              </SkillsSettings>
+              )}
               <div
-                className="sheet-skills-scroll"
-                tabIndex={compact ? 0 : undefined}
-                aria-label={compact ? "Lista rolável de perícias" : undefined}
                 style={{
-                  overflowX: "auto",
+                  overflowX: compact ? undefined : "auto",
                   background: "rgba(0,0,0,0.4)",
                   borderRadius: "12px",
                   border: `1px solid ${colors.border}`,
@@ -5777,7 +5795,6 @@ export default function AppContent() {
       </nav>
 
       <main
-        className={showDesktopWorkspace ? "sheet-workspace-main" : undefined}
         style={{
           ...styles.mainContent,
           marginLeft: isMobile ? "58px" : "74px",
