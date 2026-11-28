@@ -107,3 +107,23 @@ button:disabled { opacity: .55; cursor: not-allowed; }
   .sheet-rituals-jump { display: inline; justify-self: start; color: #00e5ff; }
   .sheet-archetype-rituals #ficha-rituais { scroll-margin-top: 62px; }
 }
+
+.power-library { display: flex; flex-direction: column; gap: 12px; max-height: 90dvh; color: #eee; }
+.power-library-header { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.power-library-header:empty { display: none; }
+.power-library h2, .power-library h3 { margin: 0; color: #7cefff; }
+.power-library h2 { font-size: 19px; }
+.power-library h3 { font-size: 15px; }
+.power-library small { display: block; margin-top: 4px; color: #c8a7ec; }
+.power-library-search { display: grid; gap: 5px; font-size: 13px; }
+.power-library-options { overflow: auto; min-height: 0; display: grid; gap: 10px; padding: 3px; }
+.power-library article { padding: 12px; border: 1px solid #304652; border-radius: 8px; background: #11141d; }
+.power-library article p { margin: 7px 0; font-size: 13px; line-height: 1.55; white-space: pre-line; }
+.power-library button, .power-library input {
+  padding: 7px 10px;
+  border: 1px solid #446674;
+  border-radius: 6px;
+  background: #0c1720;
+  color: #ecf8fa;
+}
+.power-library button { cursor: pointer; }

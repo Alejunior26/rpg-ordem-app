@@ -1,3 +1,4 @@
+import PowerLibrary from "./components/PowerLibrary";
 import { categoryLabels, maxRitualCircle, requisitionError, ritualLearningError } from "./domain/sheetLimits";
 import ChromePanel, { chromeLoad } from "./components/ChromePanel";
 import { useAuth } from "./auth/AuthProvider";
@@ -496,6 +497,8 @@ export default function AppContent() {
   const [skillStates, setSkillStates] = useState(createDefaultSkillState);
 
   const [selectedPowers, setSelectedPowers] = useState([]);
+  const [versatility, setVersatility] = useState(null);
+  const [powerPicker, setPowerPicker] = useState(null);
   const [selectedParanormalPowers, setSelectedParanormalPowers] = useState([]);
   const [nexPopup, setNexPopup] = useState(null);
 
@@ -627,8 +630,8 @@ export default function AppContent() {
     typeof window !== "undefined" ? window.innerWidth : 1280
   );
 
-  const closeDialogs = useCallback(() => { setInfoModal(null); setIsRitualModalOpen(false); setNexPopup(null); }, []);
-  useDialogFocus(infoModal ? "info" : isRitualModalOpen ? "ritual" : nexPopup ? "nex" : null, closeDialogs);
+  const closeDialogs = useCallback(() => { setInfoModal(null); setIsRitualModalOpen(false); setNexPopup(null); setPowerPicker(null); }, []);
+  useDialogFocus(powerPicker ? "power-library" : infoModal ? "info" : isRitualModalOpen ? "ritual" : nexPopup ? "nex" : null, closeDialogs);
   const [activeTab, setActiveTab] = useState("status");
   const [editingAttr, setEditingAttr] = useState(null);
   const [attrError, setAttrError] = useState("");
@@ -727,6 +730,7 @@ export default function AppContent() {
       classSkillChoices: ["", ""],
       skillStates: createDefaultSkillState(),
       selectedPowers: [],
+      versatility: null,
       selectedParanormalPowers: [],
       rituaisSelecionados: [],
       prestigio: 0,
@@ -755,6 +759,7 @@ export default function AppContent() {
       skillStates,
       selectedPowers,
       selectedParanormalPowers,
+      versatility,
       rituaisSelecionados,
       prestigio,
       inventario,
@@ -765,6 +770,8 @@ export default function AppContent() {
     if (!data) return;
     data = { ...createInitialCharacterSnapshot(""), ...data };
     setNomePersonagem(data.nomePersonagem || "");
+    setVersatility(data.versatility);
+    setPowerPicker(null);
     setItemAcquisition("ordem");
     if (data.nex) {
       prevNexRef.current = data.nex;
@@ -1106,6 +1113,7 @@ export default function AppContent() {
     skillStates,
     selectedPowers,
     selectedParanormalPowers,
+    versatility,
     rituaisSelecionados,
     prestigio,
     inventario,
@@ -1132,7 +1140,25 @@ export default function AppContent() {
     ? requisitionError(previewItem.cat, categoriasUsadas, patenteInfo.limite)
     : "";
   const occultist = classe === "Ocultista";
-  const learnRitualSlots = Math.min(attrs.INT, selectedParanormalPowers.filter(p => p === "Aprender Ritual").length);
+  const powerSlots = getPowerSlots(nex);
+  const classPowerList = classPowers[classe] || [];
+  const classTrails = trilhasData[classe] || {};
+  const versatilePower = nex >= 50 && versatility?.kind === "class"
+    ? classPowerList.find(power => power.nome === versatility.name)
+    : undefined;
+  const versatileTrail = nex >= 50 && versatility?.kind === "trail" && versatility.name !== trilha
+    ? classTrails[versatility.name]?.find(ability => ability.nex === 10)
+    : undefined;
+  const versatileParanormal = versatilePower?.nome === "Transcender"
+    ? paranormalPowers.find(power => power.nome === versatility.paranormal)
+    : undefined;
+  const activeClassPowerNames = selectedPowers.slice(0, powerSlots);
+  const activeParanormalNames = selectedParanormalPowers.slice(0, powerSlots)
+    .filter((name, index) => name && activeClassPowerNames[index] === "Transcender");
+  if (versatileParanormal) activeParanormalNames.push(versatileParanormal.nome);
+  const transcendCount = activeClassPowerNames.filter(power => power === "Transcender").length
+    + Number(Boolean(versatileParanormal));
+  const learnRitualSlots = Math.min(attrs.INT, activeParanormalNames.filter(p => p === "Aprender Ritual").length);
   let classSlots = occultist ? 2 + Math.floor(nex / 5) : 0;
   if (occultist && trilha === "Graduado" && nex >= 10) {
     classSlots += maxRitualCircle(nex, true);
@@ -1228,10 +1254,10 @@ export default function AppContent() {
   const defesaTotal = 10 + attrs.AGI + defArmadura + defOutros;
 
   // 👇 NOVA MATEMÁTICA: LENDO OS PODERES PASSIVOS 👇
-  const temSangueDeFerro = selectedParanormalPowers.includes("Sangue de Ferro");
+  const temSangueDeFerro = activeParanormalNames.includes("Sangue de Ferro");
   const temCascaGrossa =
     classe === "Combatente" && trilha === "Tropa de Choque" && nex >= 10;
-  const temPotencialAprimorado = selectedParanormalPowers.includes(
+  const temPotencialAprimorado = activeParanormalNames.includes(
     "Potencial Aprimorado"
   );
 
@@ -1251,9 +1277,6 @@ export default function AppContent() {
     bonusPE;
   // 👆 FIM DA NOVA MATEMÁTICA 👆
 
-  const transcendCount = selectedPowers.filter(
-    (power) => power === "Transcender"
-  ).length;
   const baseSAN =
     regra.sanBase +
     (nivel - 1) * regra.sanNivel -
@@ -1300,11 +1323,12 @@ export default function AppContent() {
   const habilidadesTrilhaAtuais = trilhasData[classe][trilha].filter(
     (h) => nex >= h.nex
   );
+  const versatilityAbility = versatileTrail || versatileParanormal || (versatilePower?.nome !== "Transcender" ? versatilePower : undefined);
   const habilidadesAtuais = [
     ...habilidadesBaseAtuais,
+    ...(versatilityAbility ? [{ ...versatilityAbility, nex: 50, tipo: "versatilidade" }] : []),
     ...habilidadesTrilhaAtuais.map((h) => ({ ...h, tipo: "trilha" })),
   ].sort((a, b) => a.nex - b.nex);
-  const powerSlots = getPowerSlots(nex);
   const originSkills = originsData[origin] ?? [];
   const fixedClassSkills = classSkillChoices.filter(Boolean);
   const freeChoicesAllowed = regra.freeChoicesBase + attrs.INT;
@@ -1382,6 +1406,7 @@ export default function AppContent() {
 
     // 👇 Limpa os poderes antigos para não bugar a ficha 👇
     setSelectedPowers([]);
+    setVersatility(null);
     setSelectedParanormalPowers([]);
 
     if (novaClasse === "Combatente") {
@@ -1518,21 +1543,58 @@ export default function AppContent() {
     }));
   }
 
-  function handleSelectPower(slotIndex, powerName) {
-    const next = [...selectedPowers];
-    next[slotIndex] = powerName;
-    setSelectedPowers(next);
-    if (powerName !== "Transcender") {
-      const nextParanormal = [...selectedParanormalPowers];
-      nextParanormal[slotIndex] = "";
-      setSelectedParanormalPowers(nextParanormal);
-    }
+  function updatePowerChoice(slot, powerName, paranormalName = "") {
+    setSelectedPowers(previous => {
+      const updated = [...previous];
+      updated[slot] = powerName;
+      return updated;
+    });
+    setSelectedParanormalPowers(previous => {
+      const updated = [...previous];
+      updated[slot] = paranormalName;
+      return updated;
+    });
   }
 
-  function handleSelectParanormalPower(slotIndex, powerName) {
-    const next = [...selectedParanormalPowers];
-    next[slotIndex] = powerName;
-    setSelectedParanormalPowers(next);
+  function choosePower(option) {
+    const { slot, paranormal } = powerPicker;
+    if (!paranormal && option.kind === "class" && option.nome === "Transcender") {
+      setPowerPicker({ slot, paranormal: true });
+      return;
+    }
+    if (slot === "versatility") {
+      setVersatility(paranormal
+        ? { kind: "class", name: "Transcender", paranormal: option.nome }
+        : { kind: option.kind, name: option.trail || option.nome });
+    } else {
+      updatePowerChoice(slot, paranormal ? "Transcender" : option.nome, paranormal ? option.nome : "");
+    }
+    setPowerPicker(null);
+  }
+
+  function powerOptions({ slot, paranormal }) {
+    if (paranormal) {
+      const selectedElsewhere = selectedParanormalPowers.slice(0, powerSlots)
+        .filter((name, index) => index !== slot && activeClassPowerNames[index] === "Transcender");
+      if (slot !== "versatility" && versatileParanormal) selectedElsewhere.push(versatileParanormal.nome);
+      const repeatable = ["Aprender Ritual", "Resistir a Elemento", "Expansão de Conhecimento"];
+      return paranormalPowers
+        .filter(power => !selectedElsewhere.includes(power.nome) || repeatable.includes(power.nome))
+        .map(power => ({ ...power, id: power.nome }));
+    }
+    const selectedElsewhere = activeClassPowerNames.filter((_, index) => index !== slot);
+    if (slot !== "versatility" && versatilePower) selectedElsewhere.push(versatilePower.nome);
+    const repeatable = ["Transcender", "Treinamento em Perícia", "Especialista em Elemento", "Mestre em Elemento", "Ritual Predileto"];
+    const options = classPowerList
+      .filter(power => !selectedElsewhere.includes(power.nome) || repeatable.includes(power.nome))
+      .map(power => ({ ...power, kind: "class", id: power.nome, subtitle: "Poder de classe" }));
+    if (slot !== "versatility") return options;
+    for (const [trail, abilities] of Object.entries(classTrails)) {
+      if (trail === trilha) continue;
+      const first = abilities.find(ability => ability.nex === 10);
+      if (first) options.push({ ...first, kind: "trail", id: `trail:${trail}`, trail, subtitle: `Primeira habilidade de ${trail}` });
+    }
+    return options;
   }
 
   useEffect(() => {
@@ -2878,7 +2940,7 @@ export default function AppContent() {
                     </div>
                     <div>
                       <strong>Transcender:</strong>{" "}
-                      {selectedPowers.filter((p) => p === "Transcender").length}
+                      {transcendCount}
                     </div>
                   </div>
                 </div>
@@ -3118,6 +3180,19 @@ export default function AppContent() {
                 >
                   PODERES DA CLASSE
                 </h3>
+                {nex >= 50 && (
+                  <section aria-label="Versatilidade" style={{ ...styles.summaryCard, marginBottom: 12 }}>
+                    <h4 style={{ margin: "0 0 6px" }}>Versatilidade · NEX 50%</h4>
+                    <p style={{ fontSize: 12 }}>
+                      {versatilityAbility
+                        ? `${versatilityAbility.nome}${versatileTrail ? ` · ${versatility.name}` : ""}`
+                        : "Escolha um poder da classe ou a primeira habilidade de outra trilha."}
+                    </p>
+                    <button type="button" style={styles.btnStep} onClick={() => setPowerPicker({ slot: "versatility", paranormal: false })}>
+                      {versatilityAbility ? "Trocar Versatilidade" : "Escolher Versatilidade"}
+                    </button>
+                  </section>
+                )}
                 <div style={styles.tabGrid}>
                   {Array.from({ length: powerSlots }).map((_, index) => {
                     const selectedPowerName = selectedPowers[index] || "";
@@ -3137,33 +3212,9 @@ export default function AppContent() {
                         >
                           PODER {index + 1}
                         </div>
-                        <select
-                          value={selectedPowerName}
-                          onChange={(e) =>
-                            handleSelectPower(index, e.target.value)
-                          }
-                          style={styles.selectField}
-                        >
-                          <option value="">Selecione um poder</option>
-                          {classPowers[classe]
-                            .filter(
-                              (power) =>
-                                !selectedPowers.includes(power.nome) ||
-                                power.nome === selectedPowers[index] ||
-                                [
-                                  "Transcender",
-                                  "Treinamento em Perícia",
-                                  "Especialista em Elemento",
-                                  "Mestre em Elemento",
-                                  "Ritual Predileto",
-                                ].includes(power.nome) // 👈 PERMITE REPETIR ESSES AQUI!
-                            )
-                            .map((power) => (
-                              <option key={power.nome} value={power.nome}>
-                                {power.nome}
-                              </option>
-                            ))}
-                        </select>
+                        <button type="button" style={styles.btnStep} onClick={() => setPowerPicker({ slot: index, paranormal: false })}>
+                          {selectedPowerName ? `Trocar ${selectedPowerName}` : "Abrir biblioteca de poderes"}
+                        </button>
                         {selectedPowerData && (
                           <p
                             style={{
@@ -3188,43 +3239,9 @@ export default function AppContent() {
                             >
                               PODER PARANORMAL
                             </div>
-                            <select
-                              value={selectedParanormalName}
-                              onChange={(e) =>
-                                handleSelectParanormalPower(
-                                  index,
-                                  e.target.value
-                                )
-                              }
-                              style={{
-                                ...styles.selectField,
-                                color: "#ff4fd8",
-                                border: "1px solid rgba(255, 79, 216, 0.35)",
-                              }}
-                            >
-                              <option value="">
-                                Selecione um poder paranormal
-                              </option>
-                              {paranormalPowers
-                                .filter(
-                                  (power) =>
-                                    !selectedParanormalPowers.includes(
-                                      power.nome
-                                    ) ||
-                                    power.nome ===
-                                      selectedParanormalPowers[index] ||
-                                    [
-                                      "Aprender Ritual",
-                                      "Resistir a Elemento", // No seu catálogo está salvo como "Resistir a"
-                                      "Expansão de Conhecimento",
-                                    ].includes(power.nome) // 👈 PERMITE REPETIR ESSES TAMBÉM!
-                                )
-                                .map((power) => (
-                                  <option key={power.nome} value={power.nome}>
-                                    {power.nome}
-                                  </option>
-                                ))}
-                            </select>
+                            <button type="button" style={styles.btnStep} onClick={() => setPowerPicker({ slot: index, paranormal: true })}>
+                              {selectedParanormalName ? `Trocar ${selectedParanormalName}` : "Escolher poder paranormal"}
+                            </button>
                             {selectedParanormalData && (
                               <p
                                 style={{
@@ -5304,6 +5321,22 @@ export default function AppContent() {
         />
       )}
       {/* 👆 FIM DA ANIMAÇÃO 👆 */}
+      {powerPicker && (
+        <PowerLibrary
+          title={powerPicker.paranormal ? "Biblioteca de poderes paranormais" : powerPicker.slot === "versatility" ? "Biblioteca de Versatilidade" : "Biblioteca de poderes da classe"}
+          options={powerOptions(powerPicker)}
+          onSelect={choosePower}
+          onClose={() => setPowerPicker(null)}
+          onBack={powerPicker.paranormal ? () => setPowerPicker({ ...powerPicker, paranormal: false }) : undefined}
+          onRemove={!powerPicker.paranormal && (powerPicker.slot === "versatility" ? versatility : selectedPowers[powerPicker.slot]) ? () => {
+            if (powerPicker.slot === "versatility") setVersatility(null);
+            else updatePowerChoice(powerPicker.slot, "");
+            setPowerPicker(null);
+          } : undefined}
+          overlayStyle={styles.popupOverlay}
+          panelStyle={styles.popupBox}
+        />
+      )}
       {nexPopup && (
         <div style={styles.popupOverlay}>
           <div role="dialog" aria-modal="true" aria-label="Progressão de NEX" data-asa-dialog="nex" tabIndex={-1} style={styles.popupBox}>

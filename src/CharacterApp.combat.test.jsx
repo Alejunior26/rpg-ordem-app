@@ -1,8 +1,8 @@
 import React from 'react';
-import { render, screen, fireEvent, waitFor, cleanup, act } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, cleanup, act, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import App from './App';
-const fake = vi.hoisted(() => ({ user: {id: '00000000-0000-4000-8000-000000000001', email: 'player@example.test'}, rpc: vi.fn(), channels: [], logs: [], role: 'player', state: null, logError: null, noCharacters: false, contentPack: 'generic', bestiary: [] }));
+const fake = vi.hoisted(() => ({ user: {id: '00000000-0000-4000-8000-000000000001', email: 'player@example.test'}, rpc: vi.fn(), channels: [], logs: [], role: 'player', sheet: {}, state: null, logError: null, noCharacters: false, contentPack: 'generic', bestiary: [] }));
 const userId = '00000000-0000-4000-8000-000000000001';
 const missionId = '00000000-0000-4000-8000-000000000010';
 const characterId = '00000000-0000-4000-8000-000000000020';
@@ -18,7 +18,7 @@ vi.mock('./lib/supabase', () => ({supabase: {
     const filters = [];
     const builder = {select(){return this;},eq(k,v){filters.push([k,v]);return this;},gte(){return this;},order(){return this;},limit(){return this;},insert(rows){insert=rows; return this;},then(resolve) {
       const mission={id:missionId,name:'Missão de teste',content_pack:fake.contentPack};
-      let data=table==='missions'?[mission]:table==='characters'?(fake.noCharacters?[]:[{id:characterId,owner_id:userId,name:'Agent A',mission_id:missionId,revision:0,sheet_json:{nomePersonagem:'Agent A',pvAtual:11,setupComplete:true}}]):table==='asa_combat_log'?fake.logs:table==='asa_mission_bestiary'?fake.bestiary.map(data=>({mission_id:missionId,data})):[];
+      let data=table==='missions'?[mission]:table==='characters'?(fake.noCharacters?[]:[{id:characterId,owner_id:userId,name:'Agent A',mission_id:missionId,revision:0,sheet_json:{nomePersonagem:'Agent A',pvAtual:11,setupComplete:true,...fake.sheet}}]):table==='asa_combat_log'?fake.logs:table==='asa_mission_bestiary'?fake.bestiary.map(data=>({mission_id:missionId,data})):[];
       if(insert) {data=insert.map((r,i)=>({...r,id:fake.logs.length+i+1,author_id:userId})); fake.logs=[...data,...fake.logs];}
       if(table!=='asa_combat_log') for(const [k,v] of filters) data=data.filter(r=>r[k]===v);
       return Promise.resolve({data,error:insert?fake.logError:null}).then(resolve);
@@ -26,7 +26,7 @@ vi.mock('./lib/supabase', () => ({supabase: {
   },
 }}));
 beforeEach(() => {
-  window.localStorage.clear(); fake.role='player'; fake.channels=[]; fake.logs=[]; fake.logError=null; fake.noCharacters=false; fake.contentPack='generic'; fake.bestiary=[];
+  window.localStorage.clear(); fake.role='player'; fake.sheet={}; fake.channels=[]; fake.logs=[]; fake.logError=null; fake.noCharacters=false; fake.contentPack='generic'; fake.bestiary=[];
   fake.state={mission_id:missionId,version:1,rodada:3,participants:[],turn_order:[],turn_index:0,turn_done_by:[],reset_at:'2026-01-01'};
   fake.rpc.mockReset(); fake.rpc.mockImplementation(async(name,p)=>{
     if(name==='asa_save_character') return {data:{revision:p.p_expected_revision+1}};
@@ -190,4 +190,39 @@ it('opens Archetype and Rituals from a single character navigation entry', async
   expect(screen.getByRole('region', { name: 'Rituais' })).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: /explorar biblioteca/i }));
   expect(screen.getByRole('dialog')).toBeTruthy();
+});
+
+it('chooses Versatilidade without replacing the current trail and opens the paranormal library after Transcender', async () => {
+  fake.sheet = { nex: 50, trilha: 'Tropa de Choque' };
+  render(<App/>);
+  await screen.findByDisplayValue('Agent A');
+  fireEvent.click(screen.getByText('Confirmar missão e personagem'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Arquétipo e Rituais' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Escolher Versatilidade' }));
+  const versatility = screen.getByRole('dialog', { name: 'Biblioteca de Versatilidade' });
+  expect(within(versatility).getByText('Primeira habilidade de Aniquilador')).toBeTruthy();
+  expect(within(versatility).queryByRole('button', { name: 'Escolher Casca Grossa' })).toBeNull();
+  fireEvent.click(within(versatility).getByRole('button', { name: 'Escolher A Favorita' }));
+  expect(screen.getByDisplayValue('Tropa de Choque')).toBeTruthy();
+  expect(within(screen.getByRole('region', { name: 'Versatilidade' })).getByText('A Favorita · Aniquilador')).toBeTruthy();
+
+  fireEvent.click(screen.getAllByRole('button', { name: 'Abrir biblioteca de poderes' })[0]);
+  const classLibrary = screen.getByRole('dialog', { name: 'Biblioteca de poderes da classe' });
+  expect(within(classLibrary).getByRole('heading', { name: 'Armamento Pesado' })).toBeTruthy();
+  fireEvent.click(within(classLibrary).getByRole('button', { name: 'Escolher Transcender' }));
+  const paranormal = screen.getByRole('dialog', { name: 'Biblioteca de poderes paranormais' });
+  expect(within(paranormal).getByRole('heading', { name: 'Aprender Ritual' })).toBeTruthy();
+  fireEvent.keyDown(within(paranormal).getByRole('searchbox'), { key: 'Escape' });
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(screen.getAllByRole('button', { name: 'Abrir biblioteca de poderes' })).toHaveLength(3);
+
+  fireEvent.click(screen.getAllByRole('button', { name: 'Abrir biblioteca de poderes' })[0]);
+  fireEvent.click(screen.getByRole('button', { name: 'Escolher Transcender' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Escolher Aprender Ritual' }));
+  await waitFor(() => {
+    expect(fake.rpc.mock.calls.some(([name, args]) => name === 'asa_save_character'
+      && args.p_sheet.versatility?.name === 'Aniquilador'
+      && args.p_sheet.selectedPowers[0] === 'Transcender'
+      && args.p_sheet.selectedParanormalPowers[0] === 'Aprender Ritual')).toBe(true);
+  });
 });
