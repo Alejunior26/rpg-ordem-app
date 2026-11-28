@@ -562,10 +562,16 @@ export default function AppContent() {
     URL.revokeObjectURL(url);
   }
   const syncIndicator = <SyncStatus status={syncStatus} error={campaignError || missionCombat.error}
-    onRetry={() => { void saveQueue.flush(); void missionCombat.refresh(); if (!remoteCharactersReady) void loadRemoteCampaignData(); }} onExport={exportDrafts} onReload={() => { saveQueue.archivePending(); window.location.reload(); }} />;
+    onRetry={() => { void saveQueue.flush(); void missionCombat.refresh(); if (!remoteCharactersReady) void loadRemoteCampaignData(); }} onExport={exportDrafts} onReload={() => {
+      try {
+        saveQueue.archivePending();
+        window.location.reload();
+      } catch {
+        setCampaignError("O navegador não conseguiu arquivar a cópia. Exporte o backup antes de sair da tela.");
+      }
+    }} />;
 
-  async function switchCharacter(id) {
-    if (!(await saveQueue.flush())) return;
+  function switchCharacter(id) {
     setSelectedCharacterId(id);
   }
 
@@ -1768,7 +1774,7 @@ export default function AppContent() {
                   return;
                 }
                 const chosenName = selectedChar.nome.trim();
-                if (!(await saveQueue.flush())) return;
+                if (!(await saveQueue.flush(selectedCharacterId))) return;
                 if (selectedChar.missionId !== selectedMission) {
                   const { data: assigned, error: assignError } = await supabase.rpc("asa_assign_character_mission", { p_character_id: selectedCharacterId, p_mission_id: selectedMission, p_expected_revision: saveQueue.revisionFor(selectedCharacterId) });
                   if (assignError) { setCampaignError("Não foi possível vincular o personagem à missão."); return; }
@@ -1792,7 +1798,7 @@ export default function AppContent() {
             >
               Confirmar missão e personagem
             </button>
-            {isDM && <button type="button" disabled={!isUuid(selectedMission)} onClick={async()=>{if(await saveQueue.flush()){setActiveTab('mesa');setPreMissionReady(true);}}} style={{...styles.btnStep,width:'100%',marginTop:12,borderColor:'#b990ee',color:'#dfc6ff'}}>Abrir mesa virtual como mestre</button>}
+            {isDM && <button type="button" disabled={!isUuid(selectedMission)} onClick={() => { setActiveTab('mesa'); setPreMissionReady(true); }} style={{...styles.btnStep,width:'100%',marginTop:12,borderColor:'#b990ee',color:'#dfc6ff'}}>Abrir mesa virtual como mestre</button>}
           </div>
         </div>
         </div>

@@ -59,3 +59,39 @@ describe('character persistence', () => {
     expect(save.mock.calls).toEqual([['a',0,{nome:'A',pv:10}],['b',0,{nome:'B',pv:20}]]);
   });
 });
+
+it('saves another character while preserving and archiving only the conflicting draft', async () => {
+  const local = storage();
+  const save = vi.fn().mockResolvedValue({ revision: 3 });
+  const onStatus = vi.fn();
+  const queue = createCharacterSaveQueue({ save, storage: local, ownerId: 'owner', onStatus });
+  local.setItem('asa-pending-v1:owner:a', JSON.stringify({ ownerId: 'owner', revision: 1, snapshot: { pv: 1 } }));
+  queue.seed('a', 2, { pv: 20 });
+  queue.seed('b', 2, { pv: 18 });
+  queue.seed('c', 2, { pv: 15 });
+  queue.enqueue('a', { pv: 20 });
+  queue.enqueue('b', { pv: 17 });
+  queue.enqueue('c', { pv: 14 });
+
+  expect(await queue.flush('a')).toBe(false);
+  expect(await queue.flush('b')).toBe(true);
+  expect(save.mock.calls).toEqual([['b', 2, { pv: 17 }]]);
+  expect(onStatus).toHaveBeenLastCalledWith(expect.objectContaining({ state: 'conflict' }));
+  queue.archivePending();
+  const [archive] = JSON.parse(local.getItem('asa-conflicts-v1:owner'));
+  expect(archive.drafts.a.snapshot).toEqual({ pv: 1 });
+  expect(queue.exportPending()).toEqual({ c: { revision: 2, snapshot: { pv: 14 } } });
+  expect(await queue.flush()).toBe(true);
+});
+
+it('preserves the pending draft when the browser refuses to write the archive', async () => {
+  const local = storage();
+  const key = 'asa-pending-v1:owner:a';
+  local.setItem(key, JSON.stringify({ ownerId: 'owner', revision: 1, snapshot: { pv: 1 } }));
+  const queue = createCharacterSaveQueue({ save: vi.fn(), storage: local, ownerId: 'owner' });
+  queue.seed('a', 2, { pv: 20 });
+  local.setItem = () => { throw new Error('QuotaExceededError'); };
+  expect(() => queue.archivePending()).toThrow('QuotaExceededError');
+  expect(local.getItem(key)).toBeTruthy();
+  expect(queue.exportPending().a.snapshot).toEqual({ pv: 1 });
+});
