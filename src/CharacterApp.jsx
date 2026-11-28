@@ -535,6 +535,7 @@ export default function AppContent() {
   const turnOrder = missionCombat.state?.turn_order || EMPTY_COMBAT_LIST;
   const turnIndex = missionCombat.state?.turn_index || 0;
   const turnDoneBy = missionCombat.state?.turn_done_by || EMPTY_COMBAT_LIST;
+  const visibleCombatLogs = missionCombat.logs;
   const appendCombatLog = missionCombat.appendLogs;
   const saveQueue = useMemo(() => createCharacterSaveQueue({
     ownerId: user.id, storage: window.localStorage, onStatus: setSyncStatus,
@@ -619,7 +620,7 @@ export default function AppContent() {
     ) {
       return;
     }
-    setActiveTab("status");
+    if (tabletopMode) setActiveTab("status");
     setSetupComplete(false);
     setSetupStep(1);
     setOriginLocked(false);
@@ -635,6 +636,7 @@ export default function AppContent() {
   useDialogFocus(powerPicker ? "power-library" : infoModal ? "info" : isRitualModalOpen ? "ritual" : nexPopup ? "nex" : null, closeDialogs);
   const [activeTab, setActiveTab] = useState("status");
   const [tabletopPanel, setTabletopPanel] = useState("");
+  const tabletopReturnTab = useRef("status");
   const tabletopMode = activeTab === "mesa";
   const [editingAttr, setEditingAttr] = useState(null);
   const [attrError, setAttrError] = useState("");
@@ -1832,7 +1834,7 @@ export default function AppContent() {
                 const { error: nameError } = await supabase.rpc("update_my_profile_name", { next_name: chosenName });
                 if (nameError) { setCampaignError("Não foi possível salvar o nome do perfil."); return; }
                 setNomePersonagem(chosenName);
-                setActiveTab(characterSheets[selectedCharacterId]?.setupComplete ? "mesa" : "status");
+                setActiveTab("status");
                 setPreMissionReady(true);
               }}
               style={{
@@ -2179,7 +2181,7 @@ export default function AppContent() {
                     }
                     setOriginLocked(true);
                     setSetupComplete(true);
-                    setActiveTab("mesa");
+                    setActiveTab("status");
                   }}
                   style={{
                     ...styles.btnStep,
@@ -4026,6 +4028,293 @@ export default function AppContent() {
             </div>
           </div>
         )}
+        {actionTab === "combate" && (
+          <div style={styles.container}>
+            <div style={{ display: "flex", gap: "20px", flexWrap: "wrap" }}>
+              {/* PAINEL DE RODADA (ESQUERDA) */}
+              <div
+                style={{
+                  ...styles.statusBox,
+                  flex: 1,
+                  minWidth: isMobile ? "0" : "300px",
+                  textAlign: "center",
+                  padding: isMobile ? "20px" : "40px",
+                }}
+              >
+                <h2
+                  style={{
+                    color: colors.brand,
+                    margin: "0 0 10px 0",
+                    letterSpacing: "3px",
+                  }}
+                >
+                  MESA DE COMBATE
+                </h2>
+                <p
+                  style={{
+                    color: "#666",
+                    fontSize: "12px",
+                    marginBottom: "30px",
+                  }}
+                >
+                  Sincronização em tempo real
+                </p>
+
+                <div
+                  style={{
+                    marginBottom: "16px",
+                    border: `1px solid ${colors.border}`,
+                    borderRadius: "10px",
+                    padding: "10px",
+                    textAlign: "left",
+                  }}
+                >
+                  <div style={{ fontSize: "11px", color: "#9ca3af", marginBottom: "8px" }}>
+                    MISSÃO ATIVA
+                  </div>
+                  <div style={{ color: "#fff", fontWeight: "bold", marginBottom: "10px" }}>
+                    {missions.find((m) => m.id === selectedMission)?.name || "Sem missão selecionada"}
+                  </div>
+                  <button
+                    onClick={joinCombat}
+                    style={{
+                      ...styles.btnStep,
+                      width: "100%",
+                      borderColor: colors.brand,
+                      color: colors.brand,
+                      opacity: alreadyJoinedCombat ? 0.5 : 1,
+                      cursor: alreadyJoinedCombat ? "not-allowed" : "pointer",
+                    }}
+                    disabled={alreadyJoinedCombat || missionCombat.busy || !missionCombat.state}
+                  >
+                    {alreadyJoinedCombat ? "Você já entrou no combate" : "Entrar no combate"}
+                  </button>
+                </div>
+
+                {!!turnOrder.length && (
+                  <div
+                    style={{
+                      marginBottom: "16px",
+                      border: `1px solid ${colors.border}`,
+                      borderRadius: "10px",
+                      padding: "10px",
+                    }}
+                  >
+                    <div style={{ fontSize: "11px", color: "#9ca3af", marginBottom: "8px" }}>
+                      TURNO ATUAL
+                    </div>
+                    <div style={{ color: colors.brand, fontWeight: "bold", marginBottom: "8px" }}>
+                      {combatParticipants.find((p) => p.userId === turnOrder[turnIndex])?.nome ||
+                        "Aguardando ordem"}
+                    </div>
+                    {turnOrder.includes(user.id) && (
+                      <button
+                        onClick={finishOwnTurn}
+                        disabled={missionCombat.busy || turnOrder[turnIndex] !== user.id || turnDoneBy.includes(user.id)}
+                        style={{
+                          ...styles.btnStep,
+                          width: "100%",
+                          borderColor: "#22c55e",
+                          color: "#22c55e",
+                          opacity:
+                            turnOrder[turnIndex] !== user.id || turnDoneBy.includes(user.id)
+                              ? 0.5
+                              : 1,
+                          cursor:
+                            turnOrder[turnIndex] !== user.id || turnDoneBy.includes(user.id)
+                              ? "not-allowed"
+                              : "pointer",
+                        }}
+                      >
+                        {turnDoneBy.includes(user.id)
+                          ? "Turno já finalizado"
+                          : turnOrder[turnIndex] === user.id
+                          ? "Finalizar meu turno"
+                          : "Aguardando sua vez"}
+                      </button>
+                    )}
+                    {isDM && turnOrder.length > 0 && turnOrder[turnIndex] !== user.id && (
+                      <button
+                        onClick={finishCurrentTurn}
+                        disabled={missionCombat.busy || turnDoneBy.includes(turnOrder[turnIndex])}
+                        style={{
+                          ...styles.btnStep,
+                          width: "100%",
+                          marginTop: "8px",
+                          borderColor: colors.pe,
+                          color: colors.pe,
+                        }}
+                      >
+                        Encerrar turno atual (Mestre)
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {renderCombatDirection()}
+
+                <div
+                  style={{
+                    display: "inline-block",
+                    background: "rgba(0,0,0,0.5)",
+                    border: `1px solid ${colors.brand}44`,
+                    padding: "30px 50px",
+                    borderRadius: "20px",
+                    boxShadow: "0 0 40px rgba(0,0,0,0.8)",
+                    width: "100%",
+                    maxWidth: "250px",
+                  }}
+                >
+                  <div
+                    style={{
+                      color: "#fff",
+                      fontWeight: "bold",
+                      letterSpacing: "2px",
+                      fontSize: "16px",
+                      marginBottom: "10px",
+                    }}
+                  >
+                    RODADA ATUAL
+                  </div>
+                  <div
+                    style={{
+                      color: colors.brand,
+                      fontSize: "64px",
+                      fontWeight: "bold",
+                      textShadow: colors.glow,
+                    }}
+                  >
+                    {rodadaAtual}
+                  </div>
+
+                  {isDM ? (
+                    <button
+                      onClick={avancarRodada}
+                      disabled={missionCombat.busy}
+                      style={{
+                        ...styles.btnStep,
+                        marginTop: "20px",
+                        width: "100%",
+                        padding: "12px",
+                        borderColor: colors.brand,
+                        background: `${colors.brand}22`,
+                        color: colors.brand,
+                        fontWeight: "bold",
+                        fontSize: "14px",
+                      }}
+                    >
+                      AVANÇAR RODADA ❯
+                    </button>
+                  ) : (
+                    <div
+                      style={{
+                        marginTop: "20px",
+                        color: colors.pe,
+                        fontSize: "12px",
+                        background: "rgba(197, 160, 0, 0.1)",
+                        border: `1px solid ${colors.pe}`,
+                        padding: "8px 12px",
+                        borderRadius: "8px",
+                      }}
+                    >
+                      Aguardando o Mestre avançar...
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* LINHA DO TEMPO (DIREITA) */}
+              <div
+                style={{
+                  ...styles.statusBox,
+                  flex: 2,
+                  minWidth: isMobile ? "0" : "300px",
+                  padding: "24px",
+                }}
+              >
+                <h3
+                  style={{
+                    color: colors.brand,
+                    marginTop: 0,
+                    letterSpacing: "2px",
+                    borderBottom: `1px solid ${colors.brand}33`,
+                    paddingBottom: "10px",
+                  }}
+                >
+                  LINHA DO TEMPO
+                </h3>
+                <div
+                  style={{
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: "12px",
+                    maxHeight: "400px",
+                    overflowY: "auto",
+                    paddingRight: "10px",
+                  }}
+                >
+                  {visibleCombatLogs.length === 0 && (
+                    <p
+                      style={{
+                        color: "#666",
+                        fontSize: "12px",
+                        textAlign: "center",
+                        marginTop: "20px",
+                      }}
+                    >
+                      O combate ainda não começou.
+                    </p>
+                  )}
+                  {visibleCombatLogs.map((log) => (
+                    <div
+                      key={log.id}
+                      style={{
+                        background: "rgba(0,0,0,0.4)",
+                        padding: "12px",
+                        borderRadius: "8px",
+                        borderLeft: log.personagem?.includes("SISTEMA")
+                          ? `3px solid ${colors.pe}`
+                          : `3px solid ${colors.brand}`,
+                      }}
+                    >
+                      <div
+                        style={{
+                          display: "flex",
+                          justifyContent: "space-between",
+                          marginBottom: "4px",
+                        }}
+                      >
+                        <strong
+                          style={{
+                            color: log.personagem?.includes("SISTEMA")
+                              ? colors.pe
+                              : "#fff",
+                            fontSize: "13px",
+                          }}
+                        >
+                          {/* 👇 AQUI ESTÁ A CORREÇÃO DO ERRO 👇 */}
+                          {(log.personagem || "Desconhecido").toUpperCase()}
+                        </strong>
+                        <span style={{ fontSize: "10px", color: "#666" }}>
+                          RODADA {log.rodada}
+                        </span>
+                      </div>
+                      <div
+                        style={{
+                          color: "#aaa",
+                          fontSize: "12px",
+                          lineHeight: 1.5,
+                        }}
+                      >
+                        {log.acao}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
         {actionTab === "inventario" && (
           <div style={styles.container}>
             <div style={styles.statusBox}>
@@ -5452,8 +5741,19 @@ export default function AppContent() {
             <TabGlyph tab="bestiario" active={activeTab === "bestiario"} />
           </button>
         )}
+        <button
+          onClick={() => setActiveTab("combate")}
+          style={{
+            ...styles.navBtn,
+            fontSize: isMobile ? "22px" : styles.navBtn.fontSize,
+            color: activeTab === "combate" ? colors.brand : "#333",
+          }}
+          title="Mesa de Combate"
+        >
+          <TabGlyph tab="combate" active={activeTab === "combate"} />
+        </button>
         <button type="button" onClick={()=>setActiveTab("materiais")} title="Materiais da missão" aria-label="Materiais da missão" style={{...styles.navBtn,color:activeTab==="materiais"?colors.brand:"#777",fontSize:"22px"}}>▤</button>
-        <button type="button" onClick={()=>setActiveTab('mesa')} title="Mesa virtual" aria-label="Mesa virtual" aria-current={activeTab==='mesa'?'page':undefined} style={{...styles.navBtn,color:activeTab==='mesa'?'#c6a2f5':'#777'}}>
+        <button type="button" onClick={() => { tabletopReturnTab.current = activeTab; setActiveTab("mesa"); }} title="Mesa virtual" aria-label="Mesa virtual" aria-current={activeTab==='mesa'?'page':undefined} style={{...styles.navBtn,color:activeTab==='mesa'?'#c6a2f5':'#777'}}>
           <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="m3 5 6-2 6 2 6-2v16l-6 2-6-2-6 2V5Z"/><path d="M9 3v16M15 5v16"/><circle cx="12" cy="11" r="2"/></svg>
         </button>
         {isDM && (
@@ -5483,7 +5783,11 @@ export default function AppContent() {
       >
         {syncIndicator}
         {/* ABA 1: STATUS (BIO-MONITOR) */}
-        {activeTab==='mesa' && <React.Suspense fallback={<p role="status">Abrindo a mesa virtual…</p>}><VirtualTabletop key={selectedMission} missionId={isUuid(selectedMission)?selectedMission:null} missionName={missions.find(m=>m.id===selectedMission)?.name} contentPack={contentPack} userId={user.id} manager={isDM} character={selectedCharacterId?{id:selectedCharacterId,name:nomePersonagem}:null} combat={missionCombat} onJoinCombat={joinCombat} onFinishOwnTurn={finishOwnTurn} onFinishCurrentTurn={finishCurrentTurn} onAdvanceRound={avancarRodada} renderCharacterPanel={renderCharacterPanel} renderCombatDirection={renderCombatDirection} workspace workspaceActions={
+        {activeTab==='mesa' && <React.Suspense fallback={<p role="status">Abrindo a mesa virtual…</p>}><VirtualTabletop key={selectedMission} missionId={isUuid(selectedMission)?selectedMission:null} missionName={missions.find(m=>m.id===selectedMission)?.name} contentPack={contentPack} userId={user.id} manager={isDM} character={selectedCharacterId?{id:selectedCharacterId,name:nomePersonagem}:null} combat={missionCombat} onJoinCombat={joinCombat} onFinishOwnTurn={finishOwnTurn} onFinishCurrentTurn={finishCurrentTurn} onAdvanceRound={avancarRodada} renderCharacterPanel={renderCharacterPanel} renderCombatDirection={renderCombatDirection} workspace onExitWorkspace={() => {
+          setTabletopPanel("");
+          if (!setupComplete || !selectedCharacterId) setPreMissionReady(false);
+          setActiveTab(tabletopReturnTab.current);
+        }} workspaceActions={
           <>
             {setupComplete && <button type="button" onClick={() => setTabletopPanel("status")} aria-haspopup="dialog">Ficha</button>}
             <details className="vt-workspace-menu">
@@ -5779,6 +6083,7 @@ export default function AppContent() {
         )}
 
         {/* ABA 6: INVENTÁRIO */}
+        {workspaceTab === "combate" && renderCharacterPanel("combate")}
         {workspaceTab === "inventario" && renderCharacterPanel("inventario")}
         {workspaceTab === "admin" && isDM && (
           <div style={styles.container}>
@@ -5887,7 +6192,7 @@ export default function AppContent() {
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
-              zIndex: 10030,
+              zIndex: tabletopMode ? 10030 : 9999,
               padding: "16px",
             }}
           >

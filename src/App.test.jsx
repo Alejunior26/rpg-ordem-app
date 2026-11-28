@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
 
 const fake=vi.hoisted(()=>({ user:{id:'00000000-0000-4000-8000-000000000001',email:'admin@example.test'},rpc:vi.fn(),queries:[],noCharacters:false }));
-vi.mock('./components/VirtualTabletop',()=>({default:({missionId,workspaceActions})=><div data-testid="virtual-tabletop">Mesa: {missionId}{workspaceActions}</div>}));
+vi.mock('./components/VirtualTabletop',()=>({default:({missionId})=><div data-testid="virtual-tabletop">Mesa: {missionId}</div>}));
 vi.mock('./auth/AuthProvider',()=>({useAuth:()=>({user:fake.user,role:'admin',loading:false,signOut:vi.fn()})}));
 vi.mock('./hooks/useMissionCombat',()=>({useMissionCombat:()=>({state:null,logs:[],error:'',refresh:vi.fn(),action:vi.fn(),appendLogs:vi.fn()})}));
 vi.mock('./lib/supabase',()=>({supabase:{
@@ -47,8 +47,7 @@ describe('character switching in the real application',()=>{
     await waitFor(()=>expect(fake.rpc.mock.calls.some(([name,args])=>name==='asa_save_character'&&args.p_character_id.endsWith('21'))).toBe(true),{timeout:3000});
     const saveB=fake.rpc.mock.calls.filter(([name])=>name==='asa_save_character').at(-1)[1];
     expect(saveB.p_sheet.nomePersonagem).toBe('Agent B');expect(saveB.p_sheet.pvAtual).toBe(17);
-    fireEvent.click(await screen.findByText('Painéis'));
-    fireEvent.click(screen.getByRole('button', {name:'Missão e personagem'}));
+    fireEvent.click(screen.getByText('Missão/Personagem'));
     fireEvent.click(screen.getAllByText('Selecionar')[0]);
     fireEvent.click(screen.getByText('Confirmar missão e personagem'));
     await waitFor(()=>expect(fake.rpc.mock.calls.some(([name,args])=>name==='asa_save_character'&&args.p_character_id.endsWith('20'))).toBe(true),{timeout:3000});
