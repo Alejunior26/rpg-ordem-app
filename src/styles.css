@@ -99,3 +99,11 @@ button:disabled { opacity: .55; cursor: not-allowed; }
 .sheet-workspace-skills .sheet-skills-table th { background: #141820; }
 .sheet-workspace-skills .sheet-skills-table input { width: 38px !important; }
 .sheet-workspace-skills .sheet-skills-table select { padding: 1px 4px !important; }
+
+.sheet-rituals-jump { display: none; }
+
+@media (max-width: 1199px) {
+  .sheet-archetype-rituals { grid-template-columns: minmax(0, 1fr); max-width: 980px; }
+  .sheet-rituals-jump { display: inline; justify-self: start; color: #00e5ff; }
+  .sheet-archetype-rituals #ficha-rituais { scroll-margin-top: 62px; }
+}

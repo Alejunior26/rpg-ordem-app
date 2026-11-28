@@ -431,14 +431,6 @@ function TabGlyph({ tab, active }) {
       </svg>
     );
   }
-  if (tab === "rituais") {
-    return (
-      <svg {...common}>
-        <path d="M12 2.8v18.4M2.8 12h18.4" />
-        <path d="m5.1 5.1 13.8 13.8M18.9 5.1 5.1 18.9" />
-      </svg>
-    );
-  }
   if (tab === "inventario") {
     return (
       <svg {...common}>
@@ -5715,7 +5707,9 @@ export default function AppContent() {
             fontSize: isMobile ? "22px" : styles.navBtn.fontSize,
             color: activeTab === "classe" ? colors.brand : "#333",
           }}
-          title="Arquétipo"
+          title="Arquétipo e Rituais"
+          aria-label="Arquétipo e Rituais"
+          aria-current={activeTab === "classe" ? "page" : undefined}
         >
           <TabGlyph tab="classe" active={activeTab === "classe"} />
         </button>
@@ -5729,17 +5723,6 @@ export default function AppContent() {
           title="Perícias"
         >
           <TabGlyph tab="pericias" active={activeTab === "pericias"} />
-        </button>
-        <button
-          onClick={() => setActiveTab("rituais")}
-          style={{
-            ...styles.navBtn,
-            fontSize: isMobile ? "22px" : styles.navBtn.fontSize,
-            color: activeTab === "rituais" ? colors.brand : "#333",
-          }}
-          title="Rituais"
-        >
-          <TabGlyph tab="rituais" active={activeTab === "rituais"} />
         </button>
         <button
           onClick={() => setActiveTab("inventario")}
@@ -5800,7 +5783,7 @@ export default function AppContent() {
           ...styles.mainContent,
           marginLeft: isMobile ? "58px" : "74px",
           width: isMobile ? "calc(100% - 58px)" : "calc(100% - 74px)",
-          padding: activeTab === "mesa" || showDesktopWorkspace
+          padding: activeTab === "mesa" || activeTab === "classe" || showDesktopWorkspace
             ? (isMobile ? "62px 12px 12px" : "70px 20px 20px")
             : (isMobile ? "12px" : "20px"),
         }}
@@ -5815,10 +5798,14 @@ export default function AppContent() {
             <section className="sheet-workspace-skills" aria-label="Perícias da ficha">{renderCharacterPanel("pericias", true)}</section>
           </div>
         ) : renderCharacterPanel("status"))}
-        {activeTab === "classe" && renderCharacterPanel("classe")}
-        {/* ABA 3: PERÍCIAS */}
+        {activeTab === "classe" && (
+          <div className="sheet-workspace sheet-archetype-rituals">
+            <a className="sheet-rituals-jump" href="#ficha-rituais">Ir para Rituais</a>
+            <section aria-label="Arquétipo">{renderCharacterPanel("classe")}</section>
+            <section id="ficha-rituais" aria-label="Rituais">{renderCharacterPanel("rituais")}</section>
+          </div>
+        )}
         {activeTab === "pericias" && renderCharacterPanel("pericias")}
-        {activeTab === "rituais" && renderCharacterPanel("rituais")}
         {activeTab === "bestiario" && isDM && (
           <div style={styles.container}>
             <div style={styles.statusBox}>

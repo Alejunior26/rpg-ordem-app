@@ -179,3 +179,13 @@ it('shares the Bio-Monitor and skills on desktop while keeping a dedicated skill
     window.innerWidth = originalWidth;
   }
 });
+it('opens Archetype and Rituals from a single character navigation entry', async () => {
+  render(<App/>);
+  await screen.findByDisplayValue('Agent A');
+  fireEvent.click(screen.getByText('Confirmar missão e personagem'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Arquétipo e Rituais' }));
+  expect(screen.getByRole('region', { name: 'Arquétipo' })).toBeTruthy();
+  expect(screen.getByRole('region', { name: 'Rituais' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: /explorar biblioteca/i }));
+  expect(screen.getByRole('dialog')).toBeTruthy();
+});
