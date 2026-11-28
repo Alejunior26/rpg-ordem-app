@@ -13,7 +13,9 @@ function focusableElements(dialog) {
   });
 }
 
-export default function TabletopCombatDialog({ open, onClose, children }) {
+export default function TabletopCombatDialog({
+  open, onClose, children, title = "Combate", description, className = "",
+}) {
   const dialog = useRef(null), closeButton = useRef(null);
   const content = useRef(null), savedScroll = useRef(0);
   const titleId = useId();
@@ -40,7 +42,7 @@ export default function TabletopCombatDialog({ open, onClose, children }) {
     <div className="vt-shell vt-combat-overlay" hidden={!open}>
       <section
         ref={dialog}
-        className="vt-combat-window"
+        className={`vt-combat-window ${className}`}
         role="dialog"
         aria-modal={open ? 'true' : undefined}
         aria-labelledby={titleId}
@@ -61,8 +63,8 @@ export default function TabletopCombatDialog({ open, onClose, children }) {
         }}
       >
         <header className="vt-combat-window-header">
-          <div><h2 id={titleId}>Combate</h2><p>Rodadas, iniciativa e ações da missão.</p></div>
-          <button ref={closeButton} type="button" onClick={close} aria-label="Fechar combate">Voltar ao mapa <kbd>Esc</kbd></button>
+          <div><h2 id={titleId}>{title}</h2>{description && <p>{description}</p>}</div>
+          <button ref={closeButton} type="button" onClick={close} aria-label={`Fechar ${title.toLocaleLowerCase("pt-BR")}`}>Voltar ao mapa <kbd>Esc</kbd></button>
         </header>
         <div ref={content} className="vt-combat-window-body" onScroll={(event) => { if (open) savedScroll.current = event.currentTarget.scrollTop; }}>{children}</div>
       </section>

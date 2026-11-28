@@ -42,7 +42,7 @@ export default function LoginPage() {
     } catch { setFeedback("Não foi possível solicitar a recuperação. Confira a conexão e tente novamente."); }
     finally { setPending(false); }
   }
-  return <div style={{ ...styles.container, backgroundImage: "linear-gradient(rgba(0,0,0,.62),rgba(0,0,0,.82)),url(https://i.imgur.com/gGOViSt.png)" }}>
+  return <div className="auth-background" style={styles.container}>
     <form onSubmit={submit} style={styles.card} aria-label={mode === "login" ? "Entrar no A.S.A" : "Criar conta"}>
       <div style={styles.glowLine} />
       <h1 style={styles.title}>A.S.A SYSTEM</h1>
@@ -71,8 +71,6 @@ const styles = {
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: "#050507",
-    backgroundSize: "cover",
-    backgroundPosition: "center center",
     backgroundRepeat: "no-repeat",
     fontFamily: "'Orbitron', sans-serif",
     color: "#fff",

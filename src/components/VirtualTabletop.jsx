@@ -61,11 +61,15 @@ export function TabletopView({
   round = 1,
   currentTurn = "",
   combat,
+  workspace = false,
+  workspaceActions,
+  onExitWorkspace,
   ...combatControls
 }) {
   const [selectedScene, setSelectedScene] = useState(""),
     [selectedId, setSelectedId] = useState(null),
     [combatOpen, setCombatOpen] = useState(false);
+  const [optionsOpen, setOptionsOpen] = useState(false);
   const [preview, setPreview] = useState(false),
     [zoom, setZoom] = useState(100),
     [tokenArtScale, setTokenArtScale] = useState(2.5),
@@ -285,18 +289,16 @@ export function TabletopView({
         <div className="vt-empty">
           <h2>Escolha uma missão</h2>
           <p>A mesa virtual acompanha a missão e o personagem selecionados.</p>
+          {onExitWorkspace && <button type="button" onClick={onExitWorkspace}>Voltar ao site</button>}
         </div>
       </section>
     );
+  const MapOptionsPanel = workspace ? TabletopCombatDialog : React.Fragment;
   return (
-    <section className="vt-shell" aria-label="Mesa virtual">
+    <section className={workspace ? "vt-shell vt-map-workspace" : "vt-shell"} aria-label="Mesa virtual">
       <header className="vt-header">
         <div>
-          <p className="vt-eyebrow">A.S.A. / MESA VIRTUAL</p>
           <h2>{missionName || "Sua campanha"}</h2>
-          <p className="vt-subtitle">
-            Um cenário compartilhado. Cada escolha, na mesma mesa.
-          </p>
         </div>
         <span className={`vt-live ${table.loading ? "pending" : ""}`}>
           <i />
@@ -334,9 +336,15 @@ export function TabletopView({
                   </small>
                 )}
               </div>
+              <div className="vt-workspace-actions">
+              {onExitWorkspace && <button type="button" onClick={onExitWorkspace}>Voltar ao site</button>}
+              {workspace && <button type="button" onClick={() => setOptionsOpen(true)} aria-haspopup="dialog" aria-expanded={optionsOpen}>Opções do mapa</button>}
               {combat && <button className="vt-combat-launch" type="button" aria-label="Abrir combate" aria-haspopup="dialog" aria-expanded={combatOpen} onClick={() => setCombatOpen(true)}>
                 Abrir combate <small>Rodada {combat.state?.rodada || round}</small>
               </button>}
+              {preview && workspace && <button type="button" onClick={() => togglePreview(false)}>Sair da prévia</button>}
+              {!preview && workspaceActions}
+              </div>
             </div>
             <TabletopViewport
               stageRef={stage}
@@ -487,6 +495,7 @@ export function TabletopView({
               </span>
             </div>
           </div>
+          <MapOptionsPanel {...(workspace ? { open: optionsOpen, onClose: () => setOptionsOpen(false), title: "Opções do mapa" } : {})}>
           <section className="vt-map-options" aria-label="Opções do mapa">
             {manager && (
               <div className="vt-card">
@@ -527,7 +536,7 @@ export function TabletopView({
                   <input
                     type="checkbox"
                     checked={preview}
-                    onChange={(e) => togglePreview(e.target.checked)}
+                    onChange={(event) => { togglePreview(event.target.checked); if (workspace) setOptionsOpen(false); }}
                   />
                   Prévia dos jogadores
                 </label>
@@ -1078,9 +1087,10 @@ export function TabletopView({
               </details>
             </div>
           )}
+          </MapOptionsPanel>
         </div>
         {combat && (
-          <TabletopCombatDialog open={combatOpen} onClose={() => setCombatOpen(false)}>
+          <TabletopCombatDialog open={combatOpen} onClose={() => setCombatOpen(false)} description="Rodadas, iniciativa e ações da missão.">
             <TabletopCombatPanel key={missionId} combat={combat} manager={manager} preview={preview} userId={userId} character={character} scene={scene} tokens={tokens} onFocusToken={focusToken} onExitPreview={() => togglePreview(false)} {...combatControls} />
           </TabletopCombatDialog>
         )}

@@ -18,3 +18,112 @@ button:disabled { opacity: .55; cursor: not-allowed; }
 .chrome-panel small { display: block; margin: 6px 0; line-height: 1.5; }
 .chrome-panel button,.chrome-panel select { color: inherit; background: #25262d; border: 1px solid #666; padding: 7px 10px; border-radius: 5px; margin: 3px; }
 .chrome-panel button:disabled { opacity: .45; }
+
+.auth-background,
+.campaign-background {
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+}
+
+.auth-background {
+  background-image: linear-gradient(rgba(7, 7, 15, .45), rgba(7, 7, 15, .77)), url("/backgrounds/atrio-asa.webp");
+}
+
+.campaign-background {
+  background-image: linear-gradient(rgba(6, 8, 18, .48), rgba(6, 8, 18, .65)), url("/backgrounds/arquivo-paranormal.webp");
+  background-attachment: fixed;
+}
+
+.sheet-resource {
+  display: flex;
+  align-items: center;
+  gap: clamp(3px, 1vw, 10px);
+  margin-bottom: 12px;
+}
+.sheet-resource-label { width: 7.5rem; font-size: 11px; }
+.sheet-resource-value { min-width: 4.3rem; text-align: right; font-size: 14px; white-space: nowrap; }
+@media (max-width: 520px) {
+  .sheet-resource-label { width: 4.1rem; }
+  .sheet-resource-value { min-width: 3.4rem; font-size: 12px; }
+}
+
+.sheet-workspace {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px;
+  width: 100%;
+  max-width: 1600px;
+}
+
+.sheet-workspace > section { min-width: 0; }
+.sheet-workspace-skills,
+.sheet-workspace-skills > fieldset,
+.sheet-workspace-skills .sheet-skills {
+  display: flex;
+  flex-direction: column;
+}
+
+.sheet-workspace-skills > fieldset,
+.sheet-workspace-skills .sheet-skills-panel,
+.sheet-workspace-skills .sheet-skills,
+.sheet-workspace-skills .sheet-skills-table-frame {
+  flex: 1;
+}
+
+.sheet-workspace-skills .sheet-skills { padding: 16px; }
+.sheet-workspace-skills .sheet-skills-table-frame { display: grid; }
+.sheet-workspace-skills .sheet-skills-table { height: 100%; }
+
+.sheet-skills-header { margin-bottom: 10px; }
+.sheet-skills-heading-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.sheet-skills-heading-row h2 { margin: 0; color: #00e5ff; font-size: 16px; }
+.sheet-skills-metrics { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 6px 0; font-size: 12px; color: #cad5dc; }
+
+.sheet-skills-sources {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 14px;
+  margin: 0;
+  padding: 6px 0 0;
+  border-top: 1px solid #2a3b45;
+  font-size: 11px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.sheet-skills-sources dt { color: #a9bac4; }
+.sheet-skills-sources dd { margin: 2px 0 0; color: #e9f0f3; }
+
+.sheet-workspace-skills .sheet-skills-table { font-size: 12px; }
+.sheet-workspace-skills .sheet-skills-table :is(th, td) { padding: 3px 6px !important; line-height: 1.2; }
+.sheet-workspace-skills .sheet-skills-table th { background: #141820; }
+.sheet-workspace-skills .sheet-skills-table input { width: 38px !important; }
+.sheet-workspace-skills .sheet-skills-table select { padding: 1px 4px !important; }
+
+.sheet-rituals-jump { display: none; }
+
+@media (max-width: 1199px) {
+  .sheet-archetype-rituals { grid-template-columns: minmax(0, 1fr); max-width: 980px; }
+  .sheet-rituals-jump { display: inline; justify-self: start; color: #00e5ff; }
+  .sheet-archetype-rituals #ficha-rituais { scroll-margin-top: 62px; }
+}
+
+.power-library { display: flex; flex-direction: column; gap: 12px; max-height: 90dvh; color: #eee; }
+.power-library-header { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.power-library-header:empty { display: none; }
+.power-library h2, .power-library h3 { margin: 0; color: #7cefff; }
+.power-library h2 { font-size: 19px; }
+.power-library h3 { font-size: 15px; }
+.power-library small { display: block; margin-top: 4px; color: #c8a7ec; }
+.power-library-search { display: grid; gap: 5px; font-size: 13px; }
+.power-library-options { overflow: auto; min-height: 0; display: grid; gap: 10px; padding: 3px; }
+.power-library article { padding: 12px; border: 1px solid #304652; border-radius: 8px; background: #11141d; }
+.power-library article p { margin: 7px 0; font-size: 13px; line-height: 1.55; white-space: pre-line; }
+.power-library button, .power-library input {
+  padding: 7px 10px;
+  border: 1px solid #446674;
+  border-radius: 6px;
+  background: #0c1720;
+  color: #ecf8fa;
+}
+.power-library button { cursor: pointer; }

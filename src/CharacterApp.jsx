@@ -1,3 +1,6 @@
+import TabletopCombatDialog from "./components/TabletopCombatDialog";
+import PowerLibrary from "./components/PowerLibrary";
+import { categoryLabels, maxRitualCircle, requisitionError, ritualLearningError } from "./domain/sheetLimits";
 import ChromePanel, { chromeLoad } from "./components/ChromePanel";
 import { useAuth } from "./auth/AuthProvider";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -156,10 +159,6 @@ const styles = {
     minHeight: "100vh",
     display: "flex",
     backgroundColor: colors.background,
-    backgroundImage: "url('https://i.imgur.com/TCzZgPn.jpeg')",
-    backgroundSize: "cover",
-    backgroundPosition: "center center",
-    backgroundAttachment: "fixed",
   },
   sidebar: {
     width: "74px",
@@ -341,23 +340,20 @@ function StatusControl({ label, current, max, setCurrent, color }) {
 
   return (
     <div
-      style={{
-        display: "flex",
-        alignItems: "center",
-        gap: "10px",
-        color,
-        marginBottom: "15px",
-      }}
+      role="group"
+      aria-label={label}
+      className="sheet-resource"
+      style={{ color }}
     >
       <div
-        style={{ width: "130px", fontSize: "11px", textTransform: "uppercase" }}
+        className="sheet-resource-label"
       >
         {label}
       </div>
-      <button style={styles.btnStep} onClick={() => updateCur(-5)}>
+      <button style={styles.btnStep} aria-label={`Reduzir 5 de ${label}`} onClick={() => updateCur(-5)}>
         {"<<"}
       </button>
-      <button style={styles.btnStep} onClick={() => updateCur(-1)}>
+      <button style={styles.btnStep} aria-label={`Reduzir 1 de ${label}`} onClick={() => updateCur(-1)}>
         {"<"}
       </button>
       <div
@@ -381,13 +377,13 @@ function StatusControl({ label, current, max, setCurrent, color }) {
           }}
         />
       </div>
-      <button style={styles.btnStep} onClick={() => updateCur(1)}>
+      <button style={styles.btnStep} aria-label={`Aumentar 1 de ${label}`} onClick={() => updateCur(1)}>
         {">"}
       </button>
-      <button style={styles.btnStep} onClick={() => updateCur(5)}>
+      <button style={styles.btnStep} aria-label={`Aumentar 5 de ${label}`} onClick={() => updateCur(5)}>
         {">>"}
       </button>
-      <div style={{ width: "110px", textAlign: "right", fontSize: "14px" }}>
+      <div className="sheet-resource-value">
         <span>{current}</span> <span style={{ color: "#444" }}>/</span>{" "}
         <span style={{ color: "#fff", fontWeight: "bold" }}>{max}</span>
       </div>
@@ -434,14 +430,6 @@ function TabGlyph({ tab, active }) {
         <rect x="14" y="4" width="6" height="6" />
         <rect x="4" y="14" width="6" height="6" />
         <rect x="14" y="14" width="6" height="6" />
-      </svg>
-    );
-  }
-  if (tab === "rituais") {
-    return (
-      <svg {...common}>
-        <path d="M12 2.8v18.4M2.8 12h18.4" />
-        <path d="m5.1 5.1 13.8 13.8M18.9 5.1 5.1 18.9" />
       </svg>
     );
   }
@@ -510,6 +498,8 @@ export default function AppContent() {
   const [skillStates, setSkillStates] = useState(createDefaultSkillState);
 
   const [selectedPowers, setSelectedPowers] = useState([]);
+  const [versatility, setVersatility] = useState(null);
+  const [powerPicker, setPowerPicker] = useState(null);
   const [selectedParanormalPowers, setSelectedParanormalPowers] = useState([]);
   const [nexPopup, setNexPopup] = useState(null);
 
@@ -566,10 +556,16 @@ export default function AppContent() {
     URL.revokeObjectURL(url);
   }
   const syncIndicator = <SyncStatus status={syncStatus} error={campaignError || missionCombat.error}
-    onRetry={() => { void saveQueue.flush(); void missionCombat.refresh(); if (!remoteCharactersReady) void loadRemoteCampaignData(); }} onExport={exportDrafts} onReload={() => { saveQueue.archivePending(); window.location.reload(); }} />;
+    onRetry={() => { void saveQueue.flush(); void missionCombat.refresh(); if (!remoteCharactersReady) void loadRemoteCampaignData(); }} onExport={exportDrafts} onReload={() => {
+      try {
+        saveQueue.archivePending();
+        window.location.reload();
+      } catch {
+        setCampaignError("O navegador não conseguiu arquivar a cópia. Exporte o backup antes de sair da tela.");
+      }
+    }} />;
 
-  async function switchCharacter(id) {
-    if (!(await saveQueue.flush())) return;
+  function switchCharacter(id) {
     setSelectedCharacterId(id);
   }
 
@@ -586,6 +582,7 @@ export default function AppContent() {
 
   const [prestigio, setPrestigio] = useState(0);
   const [inventario, setInventario] = useState([]);
+  const [itemAcquisition, setItemAcquisition] = useState("ordem");
 
   const [itemBaseSelecionado, setItemBaseSelecionado] = useState(null);
   const [modsSelecionadas, setModsSelecionadas] = useState([]);
@@ -623,6 +620,7 @@ export default function AppContent() {
     ) {
       return;
     }
+    if (tabletopMode) setActiveTab("status");
     setSetupComplete(false);
     setSetupStep(1);
     setOriginLocked(false);
@@ -634,9 +632,12 @@ export default function AppContent() {
     typeof window !== "undefined" ? window.innerWidth : 1280
   );
 
-  const closeDialogs = useCallback(() => { setInfoModal(null); setIsRitualModalOpen(false); setNexPopup(null); }, []);
-  useDialogFocus(infoModal ? "info" : isRitualModalOpen ? "ritual" : nexPopup ? "nex" : null, closeDialogs);
+  const closeDialogs = useCallback(() => { setInfoModal(null); setIsRitualModalOpen(false); setNexPopup(null); setPowerPicker(null); }, []);
+  useDialogFocus(powerPicker ? "power-library" : infoModal ? "info" : isRitualModalOpen ? "ritual" : nexPopup ? "nex" : null, closeDialogs);
   const [activeTab, setActiveTab] = useState("status");
+  const [tabletopPanel, setTabletopPanel] = useState("");
+  const tabletopReturnTab = useRef("status");
+  const tabletopMode = activeTab === "mesa";
   const [editingAttr, setEditingAttr] = useState(null);
   const [attrError, setAttrError] = useState("");
   const [skillsError, setSkillsError] = useState("");
@@ -649,6 +650,7 @@ export default function AppContent() {
   const prevCharacterIdRef = useRef("");
   const isMobile = viewportWidth <= 900;
   const isSmallMobile = viewportWidth <= 520;
+  const showDesktopWorkspace = (tabletopMode ? tabletopPanel : activeTab) === "status" && viewportWidth >= 1200;
   const bestiaryEntries = useMemo(
     () => [...missionBestiary.entries, ...(customBestiaryReady === bestiaryStorageKey ? customBestiary : [])],
     [missionBestiary.entries, customBestiary, customBestiaryReady, bestiaryStorageKey]
@@ -733,6 +735,7 @@ export default function AppContent() {
       classSkillChoices: ["", ""],
       skillStates: createDefaultSkillState(),
       selectedPowers: [],
+      versatility: null,
       selectedParanormalPowers: [],
       rituaisSelecionados: [],
       prestigio: 0,
@@ -761,6 +764,7 @@ export default function AppContent() {
       skillStates,
       selectedPowers,
       selectedParanormalPowers,
+      versatility,
       rituaisSelecionados,
       prestigio,
       inventario,
@@ -771,6 +775,9 @@ export default function AppContent() {
     if (!data) return;
     data = { ...createInitialCharacterSnapshot(""), ...data };
     setNomePersonagem(data.nomePersonagem || "");
+    setVersatility(data.versatility);
+    setPowerPicker(null);
+    setItemAcquisition("ordem");
     if (data.nex) {
       prevNexRef.current = data.nex;
       setNex(data.nex);
@@ -1111,6 +1118,7 @@ export default function AppContent() {
     skillStates,
     selectedPowers,
     selectedParanormalPowers,
+    versatility,
     rituaisSelecionados,
     prestigio,
     inventario,
@@ -1126,37 +1134,47 @@ export default function AppContent() {
 
   const categoriasUsadas = useMemo(() => {
     const contagem = { I: 0, II: 0, III: 0, IV: 0 };
-    inventario.forEach((item) => {
-      if (item.cat === 1) contagem.I++;
-      if (item.cat === 2) contagem.II++;
-      if (item.cat === 3) contagem.III++;
-      if (item.cat >= 4) contagem.IV++;
-    });
+    for (const item of inventario) {
+      if (item.acquisition === "campo") continue;
+      const category = categoryLabels[item.cat];
+      if (category && category !== "0") contagem[category]++;
+    }
     return contagem;
   }, [inventario]);
-
-  const limiteRituais = useMemo(() => {
-    let total = 0;
-    if (classe === "Ocultista") {
-      total += 2 + Math.floor(nex / 5);
-      if (trilha === "Graduado" && nex >= 10) {
-        total += 1;
-        if (nex >= 25) total += 1;
-        if (nex >= 55) total += 1;
-        if (nex >= 85) total += 1;
-      }
-      if (trilha === "Graduado" && nex >= 40) {
-        total += attrs.INT;
-        if (nex >= 55) total += 1;
-        if (nex >= 85) total += 1;
-      }
-    }
-    const aprenderRitualCount = selectedParanormalPowers.filter(
-      (p) => p === "Aprender Ritual"
-    ).length;
-    total += aprenderRitualCount;
-    return total;
-  }, [classe, trilha, nex, attrs.INT, selectedParanormalPowers]);
+  const itemLimitError = previewItem && itemAcquisition === "ordem"
+    ? requisitionError(previewItem.cat, categoriasUsadas, patenteInfo.limite)
+    : "";
+  const occultist = classe === "Ocultista";
+  const powerSlots = getPowerSlots(nex);
+  const classPowerList = classPowers[classe] || [];
+  const classTrails = trilhasData[classe] || {};
+  const versatilePower = nex >= 50 && versatility?.kind === "class"
+    ? classPowerList.find(power => power.nome === versatility.name)
+    : undefined;
+  const versatileTrail = nex >= 50 && versatility?.kind === "trail" && versatility.name !== trilha
+    ? classTrails[versatility.name]?.find(ability => ability.nex === 10)
+    : undefined;
+  const versatileParanormal = versatilePower?.nome === "Transcender"
+    ? paranormalPowers.find(power => power.nome === versatility.paranormal)
+    : undefined;
+  const activeClassPowerNames = selectedPowers.slice(0, powerSlots);
+  const activeParanormalNames = selectedParanormalPowers.slice(0, powerSlots)
+    .filter((name, index) => name && activeClassPowerNames[index] === "Transcender");
+  if (versatileParanormal) activeParanormalNames.push(versatileParanormal.nome);
+  const transcendCount = activeClassPowerNames.filter(power => power === "Transcender").length
+    + Number(Boolean(versatileParanormal));
+  const learnRitualSlots = Math.min(attrs.INT, activeParanormalNames.filter(p => p === "Aprender Ritual").length);
+  let classSlots = occultist ? 2 + Math.floor(nex / 5) : 0;
+  if (occultist && trilha === "Graduado" && nex >= 10) {
+    classSlots += maxRitualCircle(nex, true);
+    if (nex >= 40) classSlots += attrs.INT + Number(nex >= 55) + Number(nex >= 85);
+  }
+  const limiteRituais = classSlots + learnRitualSlots;
+  const currentRitualCircles = rituaisSelecionados
+    .map(nome => rituaisCatalog.find(ritual => ritual.nome === nome)?.circulo)
+    .filter(Number.isInteger);
+  const ritualLimits = { nex, occultist, classSlots, powerSlots: learnRitualSlots };
+  const ritualLimit = occultist ? maxRitualCircle(nex, true) : learnRitualSlots ? maxRitualCircle(nex, false) : 0;
 
   useEffect(() => {
     if (turnOrder.length > 0) {
@@ -1239,15 +1257,12 @@ export default function AppContent() {
       ? limitePE + attrs.PRE
       : limitePE;
   const defesaTotal = 10 + attrs.AGI + defArmadura + defOutros;
-  const mandalaSize = isSmallMobile ? 320 : isMobile ? 390 : 520;
-  const nodeSize = isSmallMobile ? 58 : isMobile ? 66 : 76;
-  const attrRadius = isSmallMobile ? 120 : isMobile ? 150 : 200;
 
   // 👇 NOVA MATEMÁTICA: LENDO OS PODERES PASSIVOS 👇
-  const temSangueDeFerro = selectedParanormalPowers.includes("Sangue de Ferro");
+  const temSangueDeFerro = activeParanormalNames.includes("Sangue de Ferro");
   const temCascaGrossa =
     classe === "Combatente" && trilha === "Tropa de Choque" && nex >= 10;
-  const temPotencialAprimorado = selectedParanormalPowers.includes(
+  const temPotencialAprimorado = activeParanormalNames.includes(
     "Potencial Aprimorado"
   );
 
@@ -1267,15 +1282,13 @@ export default function AppContent() {
     bonusPE;
   // 👆 FIM DA NOVA MATEMÁTICA 👆
 
-  const transcendCount = selectedPowers.filter(
-    (power) => power === "Transcender"
-  ).length;
   const baseSAN =
     regra.sanBase +
     (nivel - 1) * regra.sanNivel -
     transcendCount * regra.sanNivel;
 
-  const asaSheet = contentPack === "asa_tower_2077";
+  const asaSheet = contentPack === "asa_tower_2077" &&
+    playerCharacters.some(character => character.id === selectedCharacterId && character.missionId === selectedMission);
   const maxSANCalculado = asaSheet ? Math.max(1,baseSAN - 4 * chromeLoad(gear.installed)) : baseSAN;
   function advanceWithVeil(nextNex) {
     const steps = (nextNex - nex) / 5;
@@ -1315,11 +1328,12 @@ export default function AppContent() {
   const habilidadesTrilhaAtuais = trilhasData[classe][trilha].filter(
     (h) => nex >= h.nex
   );
+  const versatilityAbility = versatileTrail || versatileParanormal || (versatilePower?.nome !== "Transcender" ? versatilePower : undefined);
   const habilidadesAtuais = [
     ...habilidadesBaseAtuais,
+    ...(versatilityAbility ? [{ ...versatilityAbility, nex: 50, tipo: "versatilidade" }] : []),
     ...habilidadesTrilhaAtuais.map((h) => ({ ...h, tipo: "trilha" })),
   ].sort((a, b) => a.nex - b.nex);
-  const powerSlots = getPowerSlots(nex);
   const originSkills = originsData[origin] ?? [];
   const fixedClassSkills = classSkillChoices.filter(Boolean);
   const freeChoicesAllowed = regra.freeChoicesBase + attrs.INT;
@@ -1397,6 +1411,7 @@ export default function AppContent() {
 
     // 👇 Limpa os poderes antigos para não bugar a ficha 👇
     setSelectedPowers([]);
+    setVersatility(null);
     setSelectedParanormalPowers([]);
 
     if (novaClasse === "Combatente") {
@@ -1533,21 +1548,58 @@ export default function AppContent() {
     }));
   }
 
-  function handleSelectPower(slotIndex, powerName) {
-    const next = [...selectedPowers];
-    next[slotIndex] = powerName;
-    setSelectedPowers(next);
-    if (powerName !== "Transcender") {
-      const nextParanormal = [...selectedParanormalPowers];
-      nextParanormal[slotIndex] = "";
-      setSelectedParanormalPowers(nextParanormal);
-    }
+  function updatePowerChoice(slot, powerName, paranormalName = "") {
+    setSelectedPowers(previous => {
+      const updated = [...previous];
+      updated[slot] = powerName;
+      return updated;
+    });
+    setSelectedParanormalPowers(previous => {
+      const updated = [...previous];
+      updated[slot] = paranormalName;
+      return updated;
+    });
   }
 
-  function handleSelectParanormalPower(slotIndex, powerName) {
-    const next = [...selectedParanormalPowers];
-    next[slotIndex] = powerName;
-    setSelectedParanormalPowers(next);
+  function choosePower(option) {
+    const { slot, paranormal } = powerPicker;
+    if (!paranormal && option.kind === "class" && option.nome === "Transcender") {
+      setPowerPicker({ slot, paranormal: true });
+      return;
+    }
+    if (slot === "versatility") {
+      setVersatility(paranormal
+        ? { kind: "class", name: "Transcender", paranormal: option.nome }
+        : { kind: option.kind, name: option.trail || option.nome });
+    } else {
+      updatePowerChoice(slot, paranormal ? "Transcender" : option.nome, paranormal ? option.nome : "");
+    }
+    setPowerPicker(null);
+  }
+
+  function powerOptions({ slot, paranormal }) {
+    if (paranormal) {
+      const selectedElsewhere = selectedParanormalPowers.slice(0, powerSlots)
+        .filter((name, index) => index !== slot && activeClassPowerNames[index] === "Transcender");
+      if (slot !== "versatility" && versatileParanormal) selectedElsewhere.push(versatileParanormal.nome);
+      const repeatable = ["Aprender Ritual", "Resistir a Elemento", "Expansão de Conhecimento"];
+      return paranormalPowers
+        .filter(power => !selectedElsewhere.includes(power.nome) || repeatable.includes(power.nome))
+        .map(power => ({ ...power, id: power.nome }));
+    }
+    const selectedElsewhere = activeClassPowerNames.filter((_, index) => index !== slot);
+    if (slot !== "versatility" && versatilePower) selectedElsewhere.push(versatilePower.nome);
+    const repeatable = ["Transcender", "Treinamento em Perícia", "Especialista em Elemento", "Mestre em Elemento", "Ritual Predileto"];
+    const options = classPowerList
+      .filter(power => !selectedElsewhere.includes(power.nome) || repeatable.includes(power.nome))
+      .map(power => ({ ...power, kind: "class", id: power.nome, subtitle: "Poder de classe" }));
+    if (slot !== "versatility") return options;
+    for (const [trail, abilities] of Object.entries(classTrails)) {
+      if (trail === trilha) continue;
+      const first = abilities.find(ability => ability.nex === 10);
+      if (first) options.push({ ...first, kind: "trail", id: `trail:${trail}`, trail, subtitle: `Primeira habilidade de ${trail}` });
+    }
+    return options;
   }
 
   useEffect(() => {
@@ -1579,7 +1631,7 @@ export default function AppContent() {
   if (!preMissionReady) {
     const selectedChar = playerCharacters.find((c) => c.id === selectedCharacterId);
     return (
-      <div className="with-sync" style={styles.body}>
+      <div className="with-sync campaign-background" style={styles.body}>
         <button
           onClick={signOut}
           style={{
@@ -1772,7 +1824,7 @@ export default function AppContent() {
                   return;
                 }
                 const chosenName = selectedChar.nome.trim();
-                if (!(await saveQueue.flush())) return;
+                if (!(await saveQueue.flush(selectedCharacterId))) return;
                 if (selectedChar.missionId !== selectedMission) {
                   const { data: assigned, error: assignError } = await supabase.rpc("asa_assign_character_mission", { p_character_id: selectedCharacterId, p_mission_id: selectedMission, p_expected_revision: saveQueue.revisionFor(selectedCharacterId) });
                   if (assignError) { setCampaignError("Não foi possível vincular o personagem à missão."); return; }
@@ -1796,7 +1848,7 @@ export default function AppContent() {
             >
               Confirmar missão e personagem
             </button>
-            {isDM && <button type="button" disabled={!isUuid(selectedMission)} onClick={async()=>{if(await saveQueue.flush()){setActiveTab('mesa');setPreMissionReady(true);}}} style={{...styles.btnStep,width:'100%',marginTop:12,borderColor:'#b990ee',color:'#dfc6ff'}}>Abrir mesa virtual como mestre</button>}
+            {isDM && <button type="button" disabled={!isUuid(selectedMission)} onClick={() => { setActiveTab('mesa'); setPreMissionReady(true); }} style={{...styles.btnStep,width:'100%',marginTop:12,borderColor:'#b990ee',color:'#dfc6ff'}}>Abrir mesa virtual como mestre</button>}
           </div>
         </div>
         </div>
@@ -1806,7 +1858,7 @@ export default function AppContent() {
 
   if (!setupComplete && !(isDM && activeTab === 'mesa')) {
     return (
-      <div className="with-sync" style={styles.body}>
+      <div className="with-sync campaign-background" style={styles.body}>
         <button
           onClick={signOut}
           style={{
@@ -2402,7 +2454,25 @@ export default function AppContent() {
     </div>;
   }
 
-  function renderCharacterPanel(actionTab) {
+  function renderSanity() {
+    return (
+      <StatusControl
+        label="Sanidade (SAN)"
+        current={asaSheet ? Math.min(sanAtual,maxSANCalculado) : sanAtual}
+        max={maxSANCalculado}
+        setCurrent={asaSheet ? fn => setSanAtual(prev => Math.min(maxSANCalculado,fn(Math.min(prev,maxSANCalculado)))) : setSanAtual}
+        color={colors.san}
+      />
+    );
+  }
+
+  function renderCharacterPanel(actionTab, compact = false) {
+    const mandalaSize = compact
+      ? Math.min(520, Math.floor((viewportWidth - 150) / 2))
+      : isSmallMobile ? 320 : isMobile ? 390 : 520;
+    const nodeSize = compact ? Math.round(mandalaSize * 76 / 520) : isSmallMobile ? 58 : isMobile ? 66 : 76;
+    const attrRadius = compact ? mandalaSize * 200 / 520 : isSmallMobile ? 120 : isMobile ? 150 : 200;
+    const offsetScale = compact ? mandalaSize / 520 : 1;
     return <fieldset disabled={missionCombat.busy || missionCombat.logBusy} style={{border: 0, padding: 0, margin: 0, minWidth: 0}}>
         {actionTab === "status" && (
           <div style={styles.container}>
@@ -2489,6 +2559,24 @@ export default function AppContent() {
               </span>
             </div>
 
+            <section aria-label="Recursos da ficha" style={styles.statusBox}>
+              <StatusControl
+                label="PV"
+                current={pvAtual}
+                max={maxPVCalculado}
+                setCurrent={setPvAtual}
+                color={colors.pv}
+              />
+              <StatusControl
+                label="PE"
+                current={peAtual}
+                max={maxPECalculado}
+                setCurrent={setPeAtual}
+                color={colors.pe}
+              />
+              {renderSanity()}
+            </section>
+
             <div
               className="asa-attributes"
               style={{
@@ -2506,7 +2594,7 @@ export default function AppContent() {
                 }}
               >
                 <img
-                  src="https://i.imgur.com/kbm8h0V.png"
+                  src="/backgrounds/simbolo-atributos.png"
                   alt="Símbolo de atributos"
                   style={{
                     width: "100%",
@@ -2526,8 +2614,8 @@ export default function AppContent() {
                   PRE: { x: 5, y: 15 },
                 };
                 const offset = individualOffsets[key] || { x: 0, y: 0 };
-                const x = Math.cos(angle) * radius + offset.x;
-                const y = Math.sin(angle) * radius + offset.y;
+                const x = Math.cos(angle) * radius + offset.x * offsetScale;
+                const y = Math.sin(angle) * radius + offset.y * offsetScale;
                 return (
                   <div
                     key={key}
@@ -2729,27 +2817,6 @@ export default function AppContent() {
                 </div>
               </div>
 
-              <StatusControl
-                label="PV"
-                current={pvAtual}
-                max={maxPVCalculado}
-                setCurrent={setPvAtual}
-                color={colors.pv}
-              />
-              <StatusControl
-                label="PE"
-                current={peAtual}
-                max={maxPECalculado}
-                setCurrent={setPeAtual}
-                color={colors.pe}
-              />
-              <StatusControl
-                label="SAN"
-                current={asaSheet ? Math.min(sanAtual,maxSANCalculado) : sanAtual}
-                max={maxSANCalculado}
-                setCurrent={asaSheet ? fn => setSanAtual(prev => Math.min(maxSANCalculado,fn(Math.min(prev,maxSANCalculado)))) : setSanAtual}
-                color={colors.san}
-              />
               {asaSheet && <ChromePanel key={selectedCharacterId} gear={gear} setGear={setGear} base={baseSAN} san={Math.min(sanAtual,maxSANCalculado)} setSan={setSanAtual} nex={nex} setNex={advanceWithVeil} />}
             </div>
           </div>
@@ -2878,67 +2945,9 @@ export default function AppContent() {
                     </div>
                     <div>
                       <strong>Transcender:</strong>{" "}
-                      {selectedPowers.filter((p) => p === "Transcender").length}
+                      {transcendCount}
                     </div>
                   </div>
-                </div>
-              </div>
-              <div
-                style={{
-                  marginTop: "18px",
-                  marginBottom: "20px",
-                  background: "rgba(0,0,0,0.35)",
-                  border: `1px solid ${colors.border}`,
-                  borderRadius: "12px",
-                  padding: "14px",
-                }}
-              >
-                <div style={{ ...styles.attrLabel, marginBottom: "10px" }}>
-                  TRILHAS DA CLASSE ({classe.toUpperCase()})
-                </div>
-                <div
-                  style={{
-                    display: "grid",
-                    gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))",
-                    gap: "12px",
-                  }}
-                >
-                  {Object.entries(trilhasData[classe] || {}).map(
-                    ([nomeTrilha, habilidades]) => (
-                      <div
-                        key={nomeTrilha}
-                        style={{
-                          ...styles.summaryCard,
-                          borderColor:
-                            trilha === nomeTrilha ? `${colors.brand}66` : "#262a30",
-                        }}
-                      >
-                        <div
-                          style={{
-                            color: trilha === nomeTrilha ? colors.brand : "#d7dde5",
-                            fontWeight: "bold",
-                            fontSize: "12px",
-                            letterSpacing: "1px",
-                            marginBottom: "8px",
-                          }}
-                        >
-                          {nomeTrilha}
-                        </div>
-                        <div
-                          style={{
-                            fontSize: "11px",
-                            color: "#cfd8dc",
-                            lineHeight: 1.5,
-                            whiteSpace: "pre-line",
-                          }}
-                        >
-                          {habilidades
-                            .map((h) => `NEX ${h.nex}% - ${h.nome}\n${h.desc}`)
-                            .join("\n\n")}
-                        </div>
-                      </div>
-                    )
-                  )}
                 </div>
               </div>
               <div
@@ -3176,6 +3185,19 @@ export default function AppContent() {
                 >
                   PODERES DA CLASSE
                 </h3>
+                {nex >= 50 && (
+                  <section aria-label="Versatilidade" style={{ ...styles.summaryCard, marginBottom: 12 }}>
+                    <h4 style={{ margin: "0 0 6px" }}>Versatilidade · NEX 50%</h4>
+                    <p style={{ fontSize: 12 }}>
+                      {versatilityAbility
+                        ? `${versatilityAbility.nome}${versatileTrail ? ` · ${versatility.name}` : ""}`
+                        : "Escolha um poder da classe ou a primeira habilidade de outra trilha."}
+                    </p>
+                    <button type="button" style={styles.btnStep} onClick={() => setPowerPicker({ slot: "versatility", paranormal: false })}>
+                      {versatilityAbility ? "Trocar Versatilidade" : "Escolher Versatilidade"}
+                    </button>
+                  </section>
+                )}
                 <div style={styles.tabGrid}>
                   {Array.from({ length: powerSlots }).map((_, index) => {
                     const selectedPowerName = selectedPowers[index] || "";
@@ -3195,33 +3217,9 @@ export default function AppContent() {
                         >
                           PODER {index + 1}
                         </div>
-                        <select
-                          value={selectedPowerName}
-                          onChange={(e) =>
-                            handleSelectPower(index, e.target.value)
-                          }
-                          style={styles.selectField}
-                        >
-                          <option value="">Selecione um poder</option>
-                          {classPowers[classe]
-                            .filter(
-                              (power) =>
-                                !selectedPowers.includes(power.nome) ||
-                                power.nome === selectedPowers[index] ||
-                                [
-                                  "Transcender",
-                                  "Treinamento em Perícia",
-                                  "Especialista em Elemento",
-                                  "Mestre em Elemento",
-                                  "Ritual Predileto",
-                                ].includes(power.nome) // 👈 PERMITE REPETIR ESSES AQUI!
-                            )
-                            .map((power) => (
-                              <option key={power.nome} value={power.nome}>
-                                {power.nome}
-                              </option>
-                            ))}
-                        </select>
+                        <button type="button" style={styles.btnStep} onClick={() => setPowerPicker({ slot: index, paranormal: false })}>
+                          {selectedPowerName ? `Trocar ${selectedPowerName}` : "Abrir biblioteca de poderes"}
+                        </button>
                         {selectedPowerData && (
                           <p
                             style={{
@@ -3246,43 +3244,9 @@ export default function AppContent() {
                             >
                               PODER PARANORMAL
                             </div>
-                            <select
-                              value={selectedParanormalName}
-                              onChange={(e) =>
-                                handleSelectParanormalPower(
-                                  index,
-                                  e.target.value
-                                )
-                              }
-                              style={{
-                                ...styles.selectField,
-                                color: "#ff4fd8",
-                                border: "1px solid rgba(255, 79, 216, 0.35)",
-                              }}
-                            >
-                              <option value="">
-                                Selecione um poder paranormal
-                              </option>
-                              {paranormalPowers
-                                .filter(
-                                  (power) =>
-                                    !selectedParanormalPowers.includes(
-                                      power.nome
-                                    ) ||
-                                    power.nome ===
-                                      selectedParanormalPowers[index] ||
-                                    [
-                                      "Aprender Ritual",
-                                      "Resistir a Elemento", // No seu catálogo está salvo como "Resistir a"
-                                      "Expansão de Conhecimento",
-                                    ].includes(power.nome) // 👈 PERMITE REPETIR ESSES TAMBÉM!
-                                )
-                                .map((power) => (
-                                  <option key={power.nome} value={power.nome}>
-                                    {power.nome}
-                                  </option>
-                                ))}
-                            </select>
+                            <button type="button" style={styles.btnStep} onClick={() => setPowerPicker({ slot: index, paranormal: true })}>
+                              {selectedParanormalName ? `Trocar ${selectedParanormalName}` : "Escolher poder paranormal"}
+                            </button>
                             {selectedParanormalData && (
                               <p
                                 style={{
@@ -3343,9 +3307,37 @@ export default function AppContent() {
         )}
 
         {actionTab === "pericias" && (
-          <div style={styles.container}>
-            <div style={styles.statusBox}>
-              <h2 style={styles.sectionTitle}>MÓDULO_DE_PERÍCIAS</h2>
+          <div className="sheet-skills-panel" style={styles.container}>
+            <div className="sheet-skills" style={styles.statusBox}>
+              {compact ? (
+                <header className="sheet-skills-header">
+                  <div className="sheet-skills-heading-row">
+                    <h2>Perícias</h2>
+                    <button
+                      type="button"
+                      onClick={resetSkills}
+                      style={{ ...styles.btnStep, borderColor: colors.pv, color: colors.pv }}
+                    >
+                      Resetar perícias
+                    </button>
+                  </div>
+                  <p className="sheet-skills-metrics">
+                    <span><strong>Grau máximo</strong> {TRAINING_LABEL[trainingCap]}</span>
+                    <span><strong>Livres</strong> {freeChoicesUsed}/{freeChoicesAllowed}</span>
+                    <span><strong>Treinadas</strong> {totalChosenTrained}/{expectedTrainedCount}</span>
+                  </p>
+                  <dl className="sheet-skills-sources">
+                    <div>
+                      <dt>Origem</dt>
+                      <dd>{origin || "Não definida"}{originLocked && originSkills.length > 0 && ` · ${originSkills.join(", ")}`}{!originLocked && " · A confirmar"}</dd>
+                    </div>
+                    <div>
+                      <dt>Treinos automáticos da classe</dt>
+                      <dd>{fixedClassSkills.length ? fixedClassSkills.join(", ") : "Nenhum definido"}</dd>
+                    </div>
+                  </dl>
+                </header>
+              ) : <h2 style={styles.sectionTitle}>MÓDULO_DE_PERÍCIAS</h2>}
               {skillsError && (
                 <div
                   style={{
@@ -3363,104 +3355,109 @@ export default function AppContent() {
                   [ ALERTA DE TREINAMENTO: {skillsError} ]
                 </div>
               )}
-              <div style={{ ...styles.tabGrid, marginBottom: "18px" }}>
-                <div style={styles.summaryCard}>
-                  <div style={{ ...styles.attrLabel, marginBottom: "8px" }}>
-                    Origem
-                  </div>
-                  <div style={{ fontSize: "14px" }}>{origin}</div>
-                  <div
-                    style={{
-                      color: originLocked
-                        ? TRAINING_THEME.auto.text
-                        : colors.muted,
-                      fontSize: "12px",
-                      marginTop: "8px",
-                    }}
-                  >
-                    {originLocked
-                      ? originSkills.length
-                        ? originSkills.join(" • ")
-                        : "sem treino automático"
-                      : "Origem ainda não confirmada no profiler."}
-                  </div>
-                </div>
-                <div style={styles.summaryCard}>
-                  <div style={{ ...styles.attrLabel, marginBottom: "8px" }}>
-                    Treinos automáticos da classe
-                  </div>
-                  <div
-                    style={{
-                      color: fixedClassSkills.length
-                        ? TRAINING_THEME.auto.text
-                        : colors.muted,
-                      fontSize: "12px",
-                      lineHeight: 1.7,
-                    }}
-                  >
-                    {fixedClassSkills.length
-                      ? fixedClassSkills.join(" • ")
-                      : "Nenhum definido ainda."}
-                  </div>
-                  <div
-                    style={{
-                      color: colors.muted,
-                      fontSize: "11px",
-                      marginTop: "8px",
-                    }}
-                  >
-                    {originLocked
-                      ? "Essas perícias recebem destaque especial e não podem ser removidas por engano."
-                      : "Confirme origem e classe na aba PROFILER_ARQUÉTIPO."}
-                  </div>
-                </div>
-                <div style={styles.summaryCard}>
-                  <div style={{ ...styles.attrLabel, marginBottom: "8px" }}>
-                    Controle
-                  </div>
-                  <div style={{ fontSize: "14px", lineHeight: 1.7 }}>
-                    <div>
-                      <strong>Grau máximo:</strong> {trainingCap}
+              {!compact && (
+                <div className="sheet-skills-summary" style={{ ...styles.tabGrid, marginBottom: "18px" }}>
+                  <div style={styles.summaryCard}>
+                    <div style={{ ...styles.attrLabel, marginBottom: "8px" }}>
+                      Origem
                     </div>
-                    <div>
-                      <strong>Perícias livres:</strong> {freeChoicesUsed} /{" "}
-                      {freeChoicesAllowed}
-                    </div>
-                    <div>
-                      <strong>Total treinadas:</strong> {totalChosenTrained} /{" "}
-                      {expectedTrainedCount}
+                    <div style={{ fontSize: "14px" }}>{origin}</div>
+                    <div
+                      style={{
+                        color: originLocked
+                          ? TRAINING_THEME.auto.text
+                          : colors.muted,
+                        fontSize: "12px",
+                        marginTop: "8px",
+                      }}
+                    >
+                      {originLocked
+                        ? originSkills.length
+                          ? originSkills.join(" • ")
+                          : "sem treino automático"
+                        : "Origem ainda não confirmada no profiler."}
                     </div>
                   </div>
-                  <button
-                    onClick={resetSkills}
-                    style={{
-                      ...styles.btnStep,
-                      marginTop: "10px",
-                      padding: "10px 14px",
-                      borderColor: colors.pv,
-                      color: colors.pv,
-                      width: "100%",
-                      display: "block",
-                      fontWeight: "bold",
-                    }}
-                  >
-                    Resetar perícias
-                  </button>
+                  <div style={styles.summaryCard}>
+                    <div style={{ ...styles.attrLabel, marginBottom: "8px" }}>
+                      Treinos automáticos da classe
+                    </div>
+                    <div
+                      style={{
+                        color: fixedClassSkills.length
+                          ? TRAINING_THEME.auto.text
+                          : colors.muted,
+                        fontSize: "12px",
+                        lineHeight: 1.7,
+                      }}
+                    >
+                      {fixedClassSkills.length
+                        ? fixedClassSkills.join(" • ")
+                        : "Nenhum definido ainda."}
+                    </div>
+                    <div
+                      style={{
+                        color: colors.muted,
+                        fontSize: "11px",
+                        marginTop: "8px",
+                      }}
+                    >
+                      {originLocked
+                        ? "Essas perícias recebem destaque especial e não podem ser removidas por engano."
+                        : "Confirme origem e classe na aba PROFILER_ARQUÉTIPO."}
+                    </div>
+                  </div>
+                  <div style={styles.summaryCard}>
+                    <div style={{ ...styles.attrLabel, marginBottom: "8px" }}>
+                      Controle
+                    </div>
+                    <div style={{ fontSize: "14px", lineHeight: 1.7 }}>
+                      <div>
+                        <strong>Grau máximo:</strong> {trainingCap}
+                      </div>
+                      <div>
+                        <strong>Perícias livres:</strong> {freeChoicesUsed} /{" "}
+                        {freeChoicesAllowed}
+                      </div>
+                      <div>
+                        <strong>Total treinadas:</strong> {totalChosenTrained} /{" "}
+                        {expectedTrainedCount}
+                      </div>
+                    </div>
+                    <button
+                      onClick={resetSkills}
+                      style={{
+                        ...styles.btnStep,
+                        marginTop: "10px",
+                        padding: "10px 14px",
+                        borderColor: colors.pv,
+                        color: colors.pv,
+                        width: "100%",
+                        display: "block",
+                        fontWeight: "bold",
+                      }}
+                    >
+                      Resetar perícias
+                    </button>
+                  </div>
                 </div>
-              </div>
+              )}
               <div
+                className="sheet-skills-table-frame"
                 style={{
-                  overflowX: "auto",
+                  overflowX: compact ? undefined : "auto",
                   background: "rgba(0,0,0,0.4)",
                   borderRadius: "12px",
                   border: `1px solid ${colors.border}`,
                 }}
               >
                 <table
+                  aria-label="Tabela de perícias"
+                  className="sheet-skills-table"
                   style={{
                     width: "100%",
                     borderCollapse: "collapse",
-                    minWidth: isMobile ? "620px" : "760px",
+                    minWidth: compact ? "475px" : isMobile ? "610px" : "760px",
                   }}
                 >
                   <thead>
@@ -3672,6 +3669,8 @@ export default function AppContent() {
           <div style={styles.container}>
             <div style={styles.statusBox}>
               <h2 style={styles.sectionTitle}>MÓDULO_DE_RITUAIS</h2>
+              {renderSanity()}
+              <p>{ritualLimit ? `Círculo disponível até o ${ritualLimit}º` : "A ficha ainda não pode aprender rituais."}</p>
 
               {/* BARRA DE APRENDER NOVO RITUAL & LIMITE */}
               <div
@@ -3794,6 +3793,7 @@ export default function AppContent() {
                     (r) => r.nome === nomeRitual
                   );
                   if (!ritual) return null;
+                  const circleLocked = ritual.circulo > ritualLimit;
 
                   const alvoSelecionado = alvosRituais[ritual.nome] || "self";
                   const versaoSelecionada =
@@ -3971,8 +3971,11 @@ export default function AppContent() {
                           ))}
                         </select>
 
+                        {circleLocked && <small>Este círculo ainda não está disponível para a ficha.</small>}
                         <button
+                          disabled={circleLocked}
                           onClick={async () => {
+                            if (circleLocked) return;
                             if (peAtual >= custoFinal) {
                               const identity = actionIdentity.current;
                               const nomeAlvo =
@@ -4939,9 +4942,17 @@ export default function AppContent() {
                   </div>
                 )}
 
+                <label>Origem do item{" "}
+                  <select style={styles.selectField} value={itemAcquisition} onChange={event => setItemAcquisition(event.target.value)}>
+                    <option value="ordem">Requisição da Ordem</option>
+                    <option value="campo">Achado ou autorizado pelo mestre</option>
+                  </select>
+                </label>
+                {itemLimitError && <p role="status">{itemLimitError}</p>}
                 <button
-                  disabled={!itemBaseSelecionado}
+                  disabled={!previewItem || Boolean(itemLimitError)}
                   onClick={() => {
+                    if (itemLimitError) return;
                     if (!itemBaseSelecionado || !previewItem) {
                       alert("Selecione um item do livro para adicionar.");
                       return;
@@ -4949,13 +4960,14 @@ export default function AppContent() {
                     const itemFinal = {
                       id: Date.now(),
                       ...previewItem,
+                      acquisition: itemAcquisition,
                     };
 
                     setInventario([
                       itemFinal,
                       ...inventario,
                     ]);
-                    // Limpar campos após adicionar
+                    setItemAcquisition("ordem");
                     setItemBaseSelecionado(null);
                     setModsSelecionadas([]);
                     setMaldicoesSelecionadas([]);
@@ -5025,6 +5037,7 @@ export default function AppContent() {
                         }}
                       >
                         {item.nome.toUpperCase()}
+                        {item.acquisition === "campo" && <small style={{ display: "block", color: "#aaa" }}>Achado ou autorizado pelo mestre</small>}
                       </strong>
                       <div
                         style={{
@@ -5203,8 +5216,20 @@ export default function AppContent() {
     </fieldset>;
   }
 
+  const workspacePanels = {
+    status: "Ficha",
+    classe: "Arquétipo e Rituais",
+    pericias: "Perícias",
+    inventario: "Inventário",
+    materiais: "Materiais",
+    ...(isDM ? { bestiario: "Bestiário", admin: "Administração" } : {}),
+  };
+  const workspaceTab = tabletopMode ? tabletopPanel : activeTab;
+  const WorkspacePanel = tabletopMode ? TabletopCombatDialog : React.Fragment;
+
   return (
-    <div className="with-sync" style={styles.body}>
+    <div className={`with-sync campaign-background${tabletopMode ? " asa-tabletop-active" : ""}`} style={styles.body}>
+      {!tabletopMode && <>
       <button
         onClick={signOut}
         style={{
@@ -5266,6 +5291,7 @@ export default function AppContent() {
       >
         Recomeçar
       </button>
+      </>}
       {/* 👇 ANIMAÇÃO DE RITUAIS 👇 */}
       <style>
         {`
@@ -5313,6 +5339,22 @@ export default function AppContent() {
         />
       )}
       {/* 👆 FIM DA ANIMAÇÃO 👆 */}
+      {powerPicker && (
+        <PowerLibrary
+          title={powerPicker.paranormal ? "Biblioteca de poderes paranormais" : powerPicker.slot === "versatility" ? "Biblioteca de Versatilidade" : "Biblioteca de poderes da classe"}
+          options={powerOptions(powerPicker)}
+          onSelect={choosePower}
+          onClose={() => setPowerPicker(null)}
+          onBack={powerPicker.paranormal ? () => setPowerPicker({ ...powerPicker, paranormal: false }) : undefined}
+          onRemove={!powerPicker.paranormal && (powerPicker.slot === "versatility" ? versatility : selectedPowers[powerPicker.slot]) ? () => {
+            if (powerPicker.slot === "versatility") setVersatility(null);
+            else updatePowerChoice(powerPicker.slot, "");
+            setPowerPicker(null);
+          } : undefined}
+          overlayStyle={styles.popupOverlay}
+          panelStyle={styles.popupBox}
+        />
+      )}
       {nexPopup && (
         <div style={styles.popupOverlay}>
           <div role="dialog" aria-modal="true" aria-label="Progressão de NEX" data-asa-dialog="nex" tabIndex={-1} style={styles.popupBox}>
@@ -5497,6 +5539,7 @@ export default function AppContent() {
                     a.elemento.localeCompare(b.elemento)
                 )
                 .map((r) => {
+                  const learningError = ritualLearningError([...currentRitualCircles, r.circulo], ritualLimits);
                   let corRitual = colors.pe;
                   if (r.elemento === "Morte") corRitual = "#9e9e9e";
                   if (r.elemento === "Sangue") corRitual = "#ff1744";
@@ -5576,13 +5619,13 @@ export default function AppContent() {
                         </p>
                       </div>
 
+                      {learningError && <p>{learningError}</p>}
                       <button
-                        onClick={() =>
-                          setRituaisSelecionados([
-                            ...rituaisSelecionados,
-                            r.nome,
-                          ])
-                        }
+                        disabled={Boolean(learningError)}
+                        onClick={() => {
+                          if (learningError) return;
+                          setRituaisSelecionados(previous => previous.includes(r.nome) ? previous : [...previous, r.nome]);
+                        }}
                         style={{
                           ...styles.btnStep,
                           width: "100%",
@@ -5620,7 +5663,7 @@ export default function AppContent() {
       )}
       {/* 👆 FIM DO MODAL DE RITUAIS 👆 */}
 
-      <nav
+      {!tabletopMode && <nav
         style={{
           ...styles.sidebar,
           width: isMobile ? "58px" : "74px",
@@ -5657,7 +5700,9 @@ export default function AppContent() {
             fontSize: isMobile ? "22px" : styles.navBtn.fontSize,
             color: activeTab === "classe" ? colors.brand : "#333",
           }}
-          title="Arquétipo"
+          title="Arquétipo e Rituais"
+          aria-label="Arquétipo e Rituais"
+          aria-current={activeTab === "classe" ? "page" : undefined}
         >
           <TabGlyph tab="classe" active={activeTab === "classe"} />
         </button>
@@ -5671,17 +5716,6 @@ export default function AppContent() {
           title="Perícias"
         >
           <TabGlyph tab="pericias" active={activeTab === "pericias"} />
-        </button>
-        <button
-          onClick={() => setActiveTab("rituais")}
-          style={{
-            ...styles.navBtn,
-            fontSize: isMobile ? "22px" : styles.navBtn.fontSize,
-            color: activeTab === "rituais" ? colors.brand : "#333",
-          }}
-          title="Rituais"
-        >
-          <TabGlyph tab="rituais" active={activeTab === "rituais"} />
         </button>
         <button
           onClick={() => setActiveTab("inventario")}
@@ -5719,7 +5753,7 @@ export default function AppContent() {
           <TabGlyph tab="combate" active={activeTab === "combate"} />
         </button>
         <button type="button" onClick={()=>setActiveTab("materiais")} title="Materiais da missão" aria-label="Materiais da missão" style={{...styles.navBtn,color:activeTab==="materiais"?colors.brand:"#777",fontSize:"22px"}}>▤</button>
-        <button type="button" onClick={()=>setActiveTab('mesa')} title="Mesa virtual" aria-label="Mesa virtual" aria-current={activeTab==='mesa'?'page':undefined} style={{...styles.navBtn,color:activeTab==='mesa'?'#c6a2f5':'#777'}}>
+        <button type="button" onClick={() => { tabletopReturnTab.current = activeTab; setActiveTab("mesa"); }} title="Mesa virtual" aria-label="Mesa virtual" aria-current={activeTab==='mesa'?'page':undefined} style={{...styles.navBtn,color:activeTab==='mesa'?'#c6a2f5':'#777'}}>
           <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="m3 5 6-2 6 2 6-2v16l-6 2-6-2-6 2V5Z"/><path d="M9 3v16M15 5v16"/><circle cx="12" cy="11" r="2"/></svg>
         </button>
         {isDM && (
@@ -5735,26 +5769,58 @@ export default function AppContent() {
             <TabGlyph tab="classe" active={activeTab === "admin"} />
           </button>
         )}
-      </nav>
+      </nav>}
 
-      <main
+      <main className={tabletopMode ? "asa-tabletop-main" : undefined}
         style={{
           ...styles.mainContent,
-          marginLeft: isMobile ? "58px" : "74px",
-          width: isMobile ? "calc(100% - 58px)" : "calc(100% - 74px)",
-          padding: activeTab === 'mesa' ? (isMobile ? '62px 12px 12px' : '70px 20px 20px') : (isMobile ? "12px" : "20px"),
+          marginLeft: tabletopMode ? 0 : isMobile ? "58px" : "74px",
+          width: tabletopMode ? "100%" : isMobile ? "calc(100% - 58px)" : "calc(100% - 74px)",
+          padding: tabletopMode ? 0 : activeTab === "classe" || showDesktopWorkspace
+            ? (isMobile ? "62px 12px 12px" : "70px 20px 20px")
+            : (isMobile ? "12px" : "20px"),
         }}
       >
         {syncIndicator}
         {/* ABA 1: STATUS (BIO-MONITOR) */}
-        {activeTab==='mesa' && <React.Suspense fallback={<p role="status">Abrindo a mesa virtual…</p>}><VirtualTabletop key={selectedMission} missionId={isUuid(selectedMission)?selectedMission:null} missionName={missions.find(m=>m.id===selectedMission)?.name} contentPack={contentPack} userId={user.id} manager={isDM} character={selectedCharacterId?{id:selectedCharacterId,name:nomePersonagem}:null} combat={missionCombat} onJoinCombat={joinCombat} onFinishOwnTurn={finishOwnTurn} onFinishCurrentTurn={finishCurrentTurn} onAdvanceRound={avancarRodada} renderCharacterPanel={renderCharacterPanel} renderCombatDirection={renderCombatDirection}/></React.Suspense>}
-        {activeTab === "materiais" && <MissionLibrary key={`${selectedMission}:${isDM}`} missionId={selectedMission} missionName={missions.find(m=>m.id===selectedMission)?.name} manager={isDM} contentPack={contentPack}/>}
-        {activeTab === "status" && renderCharacterPanel("status")}
-        {activeTab === "classe" && renderCharacterPanel("classe")}
-        {/* ABA 3: PERÍCIAS */}
-        {activeTab === "pericias" && renderCharacterPanel("pericias")}
-        {activeTab === "rituais" && renderCharacterPanel("rituais")}
-        {activeTab === "bestiario" && isDM && (
+        {activeTab==='mesa' && <React.Suspense fallback={<p role="status">Abrindo a mesa virtual…</p>}><VirtualTabletop key={selectedMission} missionId={isUuid(selectedMission)?selectedMission:null} missionName={missions.find(m=>m.id===selectedMission)?.name} contentPack={contentPack} userId={user.id} manager={isDM} character={selectedCharacterId?{id:selectedCharacterId,name:nomePersonagem}:null} combat={missionCombat} onJoinCombat={joinCombat} onFinishOwnTurn={finishOwnTurn} onFinishCurrentTurn={finishCurrentTurn} onAdvanceRound={avancarRodada} renderCharacterPanel={renderCharacterPanel} renderCombatDirection={renderCombatDirection} workspace onExitWorkspace={() => {
+          setTabletopPanel("");
+          if (!setupComplete || !selectedCharacterId) setPreMissionReady(false);
+          setActiveTab(tabletopReturnTab.current);
+        }} workspaceActions={
+          <>
+            {setupComplete && <button type="button" onClick={() => setTabletopPanel("status")} aria-haspopup="dialog">Ficha</button>}
+            <details className="vt-workspace-menu">
+              <summary>Painéis</summary>
+              <div className="vt-workspace-menu-items">
+                {Object.entries(workspacePanels).filter(([key]) => !["status"].includes(key) && (setupComplete || ["materiais", "bestiario", "admin"].includes(key))).map(([key, label]) => (
+                  <button key={key} type="button" aria-haspopup="dialog" onClick={() => setTabletopPanel(key)}>{label}</button>
+                ))}
+                <button type="button" onClick={() => { setTabletopPanel(""); setPreMissionReady(false); }}>Missão e personagem</button>
+                {setupComplete && <button type="button" onClick={restartCharacterSetup}>Recomeçar ficha</button>}
+                <button type="button" onClick={signOut}>Sair</button>
+              </div>
+            </details>
+          </>
+        }/></React.Suspense>}
+        {(!tabletopMode || tabletopPanel) && (
+          <WorkspacePanel {...(tabletopMode ? { open: true, title: workspacePanels[tabletopPanel], onClose: () => setTabletopPanel("") } : {})}>
+        {workspaceTab === "materiais" && <MissionLibrary key={`${selectedMission}:${isDM}`} missionId={selectedMission} missionName={missions.find(m=>m.id===selectedMission)?.name} manager={isDM} contentPack={contentPack}/>}
+        {workspaceTab === "status" && (showDesktopWorkspace ? (
+          <div className="sheet-workspace">
+            <section aria-label="Bio-Monitor">{renderCharacterPanel("status", true)}</section>
+            <section className="sheet-workspace-skills" aria-label="Perícias da ficha">{renderCharacterPanel("pericias", true)}</section>
+          </div>
+        ) : renderCharacterPanel("status"))}
+        {workspaceTab === "classe" && (
+          <div className="sheet-workspace sheet-archetype-rituals">
+            <a className="sheet-rituals-jump" href="#ficha-rituais">Ir para Rituais</a>
+            <section aria-label="Arquétipo">{renderCharacterPanel("classe")}</section>
+            <section id="ficha-rituais" aria-label="Rituais">{renderCharacterPanel("rituais")}</section>
+          </div>
+        )}
+        {workspaceTab === "pericias" && renderCharacterPanel("pericias")}
+        {workspaceTab === "bestiario" && isDM && (
           <div style={styles.container}>
             <div style={styles.statusBox}>
               <h2 style={styles.sectionTitle}>BESTIÁRIO DA MISSÃO</h2>
@@ -6016,12 +6082,10 @@ export default function AppContent() {
           </div>
         )}
 
-        {/* ABA 5: COMBATE / MESA (MÓDULO DO MESTRE) */}
-        {/* ABA 5: COMBATE / MESA (MÓDULO DO MESTRE & TIMELINE) */}
-        {activeTab === "combate" && renderCharacterPanel("combate")}
         {/* ABA 6: INVENTÁRIO */}
-        {activeTab === "inventario" && renderCharacterPanel("inventario")}
-        {activeTab === "admin" && isDM && (
+        {workspaceTab === "combate" && renderCharacterPanel("combate")}
+        {workspaceTab === "inventario" && renderCharacterPanel("inventario")}
+        {workspaceTab === "admin" && isDM && (
           <div style={styles.container}>
             <div style={styles.statusBox}>
               <div
@@ -6115,6 +6179,9 @@ export default function AppContent() {
             </div>
           </div>
         )}
+          </WorkspacePanel>
+        )}
+      </main>
         {infoModal && (
           <div
             onClick={() => setInfoModal(null)}
@@ -6125,7 +6192,7 @@ export default function AppContent() {
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
-              zIndex: 9999,
+              zIndex: tabletopMode ? 10030 : 9999,
               padding: "16px",
             }}
           >
@@ -6228,7 +6295,6 @@ export default function AppContent() {
             </div>
           </div>
         )}
-      </main>
     </div>
   );
 }
