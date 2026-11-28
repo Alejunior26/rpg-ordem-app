@@ -1,3 +1,4 @@
+import ChromePanel, { chromeLoad } from "./components/ChromePanel";
 import { useAuth } from "./auth/AuthProvider";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "./lib/supabase";
@@ -500,6 +501,7 @@ export default function AppContent() {
 
   const [pvAtual, setPvAtual] = useState(20);
   const [peAtual, setPeAtual] = useState(4);
+  const [gear,setGear] = useState({installed:[], origin:"", chips:0});
   const [sanAtual, setSanAtual] = useState(12);
 
   const [classe, setClasse] = useState("Combatente");
@@ -724,6 +726,7 @@ export default function AppContent() {
       },
       pvAtual: 20,
       peAtual: 4,
+      gear: {installed:[], origin:"", chips:0},
       sanAtual: 12,
       classe: "Combatente",
       trilha: rulesByClass.Combatente.defaultTrilha,
@@ -751,6 +754,7 @@ export default function AppContent() {
       pvAtual,
       peAtual,
       sanAtual,
+      gear,
       classe,
       trilha,
       classSkillChoices,
@@ -780,6 +784,7 @@ export default function AppContent() {
     if (data.attrs) setAttrs(data.attrs);
     if (typeof data.pvAtual === "number") setPvAtual(data.pvAtual);
     if (typeof data.peAtual === "number") setPeAtual(data.peAtual);
+    setGear({...data.gear,installed:Array.isArray(data.gear?.installed)?data.gear.installed.filter(i=>[0,1,2].includes(i)):[]});
     if (typeof data.sanAtual === "number") setSanAtual(data.sanAtual);
     if (data.classe) setClasse(data.classe);
     if (data.trilha) setTrilha(data.trilha);
@@ -1099,6 +1104,7 @@ export default function AppContent() {
     pvAtual,
     peAtual,
     sanAtual,
+    gear,
     classe,
     trilha,
     classSkillChoices,
@@ -1264,11 +1270,13 @@ export default function AppContent() {
   const transcendCount = selectedPowers.filter(
     (power) => power === "Transcender"
   ).length;
-  const maxSANCalculado =
+  const baseSAN =
     regra.sanBase +
     (nivel - 1) * regra.sanNivel -
     transcendCount * regra.sanNivel;
 
+  const asaSheet = contentPack === "asa_tower_2077";
+  const maxSANCalculado = asaSheet ? Math.max(1,baseSAN - 4 * chromeLoad(gear.installed)) : baseSAN;
   let maxSingleAttr = 3;
   if (nex >= 50) maxSingleAttr = 5;
   else if (nex >= 20) maxSingleAttr = 4;
@@ -2726,11 +2734,12 @@ export default function AppContent() {
               />
               <StatusControl
                 label="SAN"
-                current={sanAtual}
+                current={asaSheet ? Math.min(sanAtual,maxSANCalculado) : sanAtual}
                 max={maxSANCalculado}
-                setCurrent={setSanAtual}
+                setCurrent={asaSheet ? fn => setSanAtual(prev => Math.min(maxSANCalculado,fn(Math.min(prev,maxSANCalculado)))) : setSanAtual}
                 color={colors.san}
               />
+              {asaSheet && <ChromePanel gear={gear} setGear={setGear} base={baseSAN} san={Math.min(sanAtual,maxSANCalculado)} setSan={setSanAtual} nex={nex} setNex={setNex} />}
             </div>
           </div>
         )}

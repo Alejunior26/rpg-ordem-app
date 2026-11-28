@@ -93,7 +93,7 @@ export default function MissionLibrary({ missionId, missionName, manager, conten
   return <section className="ml-shell" aria-label="Materiais da missão">
     <header className="ml-header"><div><span className="ml-eyebrow">ARQUIVO DA MISSÃO</span><h2>Materiais · {missionName||'Selecione uma missão'}</h2><p>{manager?'Organize as descobertas e entregue cada item quando chegar a hora.':'Documentos e fotografias entregues pelo mestre.'}</p></div>
       <button onClick={()=>void refresh()} disabled={busy}>Atualizar</button></header>
-    {manager && contentPack==='asa_tower_2077' && <details className="ml-import"><summary>Importar arquivos da edição 7.1</summary><p>Selecione todos os arquivos da pasta, incluindo manifest.json. Livros completos permanecem exclusivos do mestre.</p><input ref={input} aria-label="Arquivos do pacote da campanha" type="file" multiple disabled={busy||loading} onChange={importFiles}/></details>}
+    {manager && contentPack==='asa_tower_2077' && <details className="ml-import"><summary>Importar arquivos da campanha</summary><p>Selecione todos os arquivos da pasta, incluindo manifest.json. Livros completos permanecem exclusivos do mestre.</p><input ref={input} aria-label="Arquivos do pacote da campanha" type="file" multiple disabled={busy||loading} onChange={importFiles}/></details>}
     {notice && <p role="status">{notice}</p>}{error && <p role="alert" className="ml-error">{error}</p>}
     {loading?<p role="status">Carregando materiais…</p>:!materials.length?<div className="ml-empty"><h3>Nenhum material nesta missão</h3><p>{manager?'Missões novas começam sem documentos ou imagens de outras campanhas. Use a mesa e o NPC de treinamento para testar.':'Os itens aparecerão aqui quando o mestre os entregar.'}</p></div>:<>
       <label className="ml-filter">Exibir <select value={kind} onChange={e=>{setKind(e.target.value);setBack(false);}}><option value="all">Todos</option>{Object.entries(labels).filter(([key])=>materials.some(m=>m.kind===key)).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label>
@@ -112,3 +112,4 @@ export default function MissionLibrary({ missionId, missionName, manager, conten
       </div></>}
   </section>;
 }
+
