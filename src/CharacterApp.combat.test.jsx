@@ -173,14 +173,16 @@ it('opens detailed skills from the desktop Bio-Monitor and keeps the skills icon
     fireEvent.click(within(skills).getByRole('button', { name: 'Ver detalhado' }));
     expect(screen.queryByRole('region', { name: 'Bio-Monitor' })).toBeNull();
     expect(screen.getByRole('table', { name: 'Tabela de perícias' })).toBeTruthy();
-    fireEvent.click(screen.getByTitle('Bio-Monitor'));
+    fireEvent.click(screen.getByRole('button', { name: 'Voltar ao Bio-Monitor' }));
+    expect(screen.getByRole('region', { name: 'Bio-Monitor' })).toBeTruthy();
     window.innerWidth = 1024;
     fireEvent(window, new Event('resize'));
     await waitFor(() => expect(screen.queryByRole('table', { name: 'Tabela de perícias' })).toBeNull());
     expect(nav.queryByTitle('Perícias')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Ver detalhado' }));
     expect(screen.getByRole('table', { name: 'Tabela de perícias' })).toBeTruthy();
-    fireEvent.click(screen.getByTitle('Bio-Monitor'));
+    fireEvent.click(screen.getByRole('button', { name: 'Voltar ao Bio-Monitor' }));
+    expect(screen.getByText('A.S.A. BIO-MONITOR')).toBeTruthy();
     window.innerWidth = 820;
     fireEvent(window, new Event('resize'));
     expect(await nav.findByTitle('Perícias')).toBeTruthy();
@@ -188,6 +190,7 @@ it('opens detailed skills from the desktop Bio-Monitor and keeps the skills icon
     expect(screen.queryByRole('button', { name: 'Ver detalhado' })).toBeNull();
     fireEvent.click(nav.getByTitle('Perícias'));
     expect(screen.getByRole('table', { name: 'Tabela de perícias' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Voltar ao Bio-Monitor' })).toBeNull();
   } finally {
     window.innerWidth = originalWidth;
   }

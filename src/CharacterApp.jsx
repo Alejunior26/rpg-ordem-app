@@ -3643,6 +3643,15 @@ export default function AppContent() {
         {actionTab === "pericias" && (
           <div className="sheet-skills-panel" style={styles.container}>
             <div className="sheet-skills" style={styles.statusBox}>
+              {!compact && !isMobile && !tabletopMode && (
+                <button
+                  type="button"
+                  style={{ ...styles.btnStep, marginBottom: 12, color: colors.brand, borderColor: colors.border }}
+                  onClick={() => setActiveTab("status")}
+                >
+                  <span aria-hidden="true">← </span>Voltar ao Bio-Monitor
+                </button>
+              )}
               {compact ? (
                 <header className="sheet-skills-header">
                   <div className="sheet-skills-heading-row">
