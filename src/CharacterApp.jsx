@@ -3554,7 +3554,7 @@ export default function AppContent() {
                               ( {skill.attr} ){" "}
                               <span style={{ color: "#8f8f8f" }}>({attrValue})</span>
                             </span>
-                            <span className="sheet-skill-dice-inline">{skill.attr} {attrValue}</span>
+                            <span className="sheet-skill-dice-inline">({skill.attr}) ({attrValue})</span>
                           </td>
                           <td role="cell"
                             style={{

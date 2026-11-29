@@ -177,15 +177,19 @@ button:disabled { opacity: .55; cursor: not-allowed; }
     font-size: clamp(10px, 2.8vw, 13px);
   }
   .sheet-skills-table :is(th, td) { padding: 4px 2px !important; }
-  .sheet-skills-table th { font-size: clamp(8px, 2.25vw, 11px) !important; }
-  .sheet-skills-table :is(th, td):nth-child(1) { width: 29%; }
-  .sheet-skills-table :is(th, td):nth-child(2) { width: 12%; white-space: nowrap; }
-  .sheet-skills-table :is(th, td):nth-child(3),
-  .sheet-skills-table :is(th, td):nth-child(4) { width: 9%; }
-  .sheet-skills-table :is(th, td):nth-child(5) { width: 13%; }
-  .sheet-skills-table :is(th, td):nth-child(6) { width: 28%; }
+  .sheet-skills-table th {
+    padding: 8px 2px !important;
+    font-size: clamp(8px, 2.25vw, 11px) !important;
+  }
+  .sheet-skills-table :is(th, td):not(:first-child) { text-align: center !important; }
+  .sheet-skills-table :is(th, td):nth-child(1) { width: 26%; }
+  .sheet-skills-table :is(th, td):nth-child(2) { width: 15%; white-space: nowrap; }
+  .sheet-skills-table :is(th, td):nth-child(3) { width: 9%; }
+  .sheet-skills-table :is(th, td):nth-child(4) { width: 12%; }
+  .sheet-skills-table :is(th, td):nth-child(5) { width: 14%; }
+  .sheet-skills-table :is(th, td):nth-child(6) { width: 24%; }
   .sheet-skill-mark, .sheet-skill-dice-wide { display: none; }
-  .sheet-skill-dice-inline { display: inline; }
+  .sheet-skill-dice-inline { display: inline; font: clamp(9px, 2.5vw, 11px) Arial, sans-serif; }
   .sheet-skill-name span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .sheet-skills-table :is(input, select) {
     width: 100% !important;
