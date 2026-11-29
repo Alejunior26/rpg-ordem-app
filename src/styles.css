@@ -128,49 +128,70 @@ button:disabled { opacity: .55; cursor: not-allowed; }
 }
 .power-library button { cursor: pointer; }
 
-.sheet-skill-mobile-label { display: none; }
+.sheet-skill-dice-inline { display: none; }
 
 @media (max-width: 900px) {
-  .asa-main-skills { min-width: 0; padding-top: 62px !important; }
-  .asa-main-skills > fieldset { width: 100%; }
+  .asa-sheet-main {
+    min-width: 0;
+    padding-top: 62px !important;
+    padding-bottom: calc(66px + env(safe-area-inset-bottom)) !important;
+  }
+  .asa-sheet-main > fieldset { width: 100%; }
+  .asa-sheet-nav {
+    inset: auto 0 0;
+    flex-direction: row !important;
+    justify-content: space-evenly;
+    width: 100% !important;
+    height: auto !important;
+    gap: 0 !important;
+    padding: 4px 0 calc(4px + env(safe-area-inset-bottom)) !important;
+    border: 0 !important;
+    border-top: 1px solid #204450 !important;
+    background: #0c1219f5 !important;
+  }
+  .asa-nav-brand { display: none; }
+  .asa-sheet-nav > button {
+    display: grid;
+    place-items: center;
+    flex: 1;
+    min-width: 0;
+    min-height: 44px;
+    padding: 0 !important;
+    color: #9daab2 !important;
+  }
+  .asa-sheet-nav > button[aria-current="page"] { color: #00e5ff !important; background: #0d2b33; }
+  .asa-sheet-nav > button svg { width: min(22px, 100%); height: 22px; }
+
   .sheet-skills-panel { min-width: 0; }
-  .sheet-skills-panel .sheet-skills { padding: 12px; }
+  .sheet-skills-panel .sheet-skills { padding: 8px; }
   .sheet-skills-panel .sheet-skills-summary {
-    grid-template-columns: minmax(0, 1fr) !important;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)) !important;
     gap: 8px !important;
     overflow-wrap: anywhere;
   }
   .sheet-skills-panel .sheet-skills-summary > div { padding: 10px !important; }
-
   .sheet-skills-panel .sheet-skills-table-frame { overflow: visible !important; }
-  .sheet-skills-panel .sheet-skills-table { display: block; min-width: 0 !important; }
-  .sheet-skills-table thead {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
+  .sheet-skills-panel .sheet-skills-table {
+    min-width: 0 !important;
+    table-layout: fixed;
+    font-size: clamp(10px, 2.8vw, 13px);
   }
-  .sheet-skills-table tbody { display: block; }
-  .sheet-skills-table tbody tr {
-    display: grid;
-    grid-template-columns: repeat(6, minmax(0, 1fr));
-    gap: 8px;
-    padding: 10px;
-    font-size: 12px;
-    line-height: 1.3;
-  }
-  .sheet-skills-table td {
-    display: block;
-    grid-column: span 2;
+  .sheet-skills-table :is(th, td) { padding: 4px 2px !important; }
+  .sheet-skills-table th { font-size: clamp(8px, 2.25vw, 11px) !important; }
+  .sheet-skills-table :is(th, td):nth-child(1) { width: 29%; }
+  .sheet-skills-table :is(th, td):nth-child(2) { width: 12%; white-space: nowrap; }
+  .sheet-skills-table :is(th, td):nth-child(3),
+  .sheet-skills-table :is(th, td):nth-child(4) { width: 9%; }
+  .sheet-skills-table :is(th, td):nth-child(5) { width: 13%; }
+  .sheet-skills-table :is(th, td):nth-child(6) { width: 28%; }
+  .sheet-skill-mark, .sheet-skill-dice-wide { display: none; }
+  .sheet-skill-dice-inline { display: inline; }
+  .sheet-skill-name span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sheet-skills-table :is(input, select) {
+    width: 100% !important;
     min-width: 0;
-    padding: 0 !important;
-    overflow-wrap: anywhere;
+    min-height: 34px;
+    padding: 2px !important;
+    font-family: Arial, sans-serif !important;
   }
-  .sheet-skills-table .sheet-skill-name { grid-column: 1 / -1; font-size: 14px; }
-  .sheet-skills-table .sheet-skill-other { grid-column: span 2; }
-  .sheet-skills-table .sheet-skill-grade { grid-column: span 4; }
-  .sheet-skills-table :is(input, select) { width: 100% !important; min-width: 0; min-height: 38px; }
-  .sheet-skill-mobile-label { display: block; margin-bottom: 3px; font-size: 11px; color: #a9bac4; }
 }

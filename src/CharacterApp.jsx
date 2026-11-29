@@ -3527,6 +3527,7 @@ export default function AppContent() {
                               }}
                             >
                               <span
+                                className="sheet-skill-mark"
                                 style={{
                                   color: theme.text,
                                   textShadow: theme.glow,
@@ -3549,11 +3550,11 @@ export default function AppContent() {
                                 : "#d8d8d8",
                             }}
                           >
-                            <span className="sheet-skill-mobile-label">Dados</span>
-                            ( {skill.attr} ){" "}
-                            <span style={{ color: "#8f8f8f" }}>
-                              ({attrValue})
+                            <span className="sheet-skill-dice-wide">
+                              ( {skill.attr} ){" "}
+                              <span style={{ color: "#8f8f8f" }}>({attrValue})</span>
                             </span>
+                            <span className="sheet-skill-dice-inline">{skill.attr} {attrValue}</span>
                           </td>
                           <td role="cell"
                             style={{
@@ -3565,11 +3566,9 @@ export default function AppContent() {
                                   : "none",
                             }}
                           >
-                            <span className="sheet-skill-mobile-label">Bônus</span>
                             {bonus}
                           </td>
                           <td role="cell" style={{ padding: "12px" }}>
-                            <span className="sheet-skill-mobile-label">Treino</span>
                             <span
                               style={{
                                 color:
@@ -3586,7 +3585,6 @@ export default function AppContent() {
                             </span>
                           </td>
                           <td role="cell" className="sheet-skill-other" style={{ padding: "12px" }}>
-                            <span className="sheet-skill-mobile-label">Outros</span>
                             <input
                               aria-label={`Outros bônus de ${skill.nome}`}
                               type="number"
@@ -3607,7 +3605,6 @@ export default function AppContent() {
                             />
                           </td>
                           <td role="cell" className="sheet-skill-grade" style={{ padding: "12px" }}>
-                            <span className="sheet-skill-mobile-label">Grau</span>
                             <select
                               aria-label={`Grau de ${skill.nome}`}
                               value={currentTraining}
@@ -3627,7 +3624,7 @@ export default function AppContent() {
                                     : "none",
                               }}
                             >
-                              <option value="destreinado">Destreinado</option>
+                              <option value="destreinado">{isSmallMobile ? "Sem treino" : "Destreinado"}</option>
                               <option value="treinado">Treinado</option>
                               <option value="veterano">Veterano</option>
                               <option value="expert">Expert</option>
@@ -5674,6 +5671,8 @@ export default function AppContent() {
       {/* 👆 FIM DO MODAL DE RITUAIS 👆 */}
 
       {!tabletopMode && <nav
+        aria-label="Navegação da ficha"
+        className="asa-sheet-nav"
         style={{
           ...styles.sidebar,
           width: isMobile ? "58px" : "74px",
@@ -5682,6 +5681,7 @@ export default function AppContent() {
         }}
       >
         <div
+          className="asa-nav-brand"
           style={{
             color: colors.brand,
             fontWeight: "bold",
@@ -5699,7 +5699,7 @@ export default function AppContent() {
             fontSize: isMobile ? "22px" : styles.navBtn.fontSize,
             color: activeTab === "status" ? colors.brand : "#333",
           }}
-          title="Bio-Monitor"
+          title="Bio-Monitor" aria-current={activeTab === "status" ? "page" : undefined}
         >
           <TabGlyph tab="status" active={activeTab === "status"} />
         </button>
@@ -5723,7 +5723,7 @@ export default function AppContent() {
             fontSize: isMobile ? "22px" : styles.navBtn.fontSize,
             color: activeTab === "pericias" ? colors.brand : "#333",
           }}
-          title="Perícias"
+          title="Perícias" aria-current={activeTab === "pericias" ? "page" : undefined}
         >
           <TabGlyph tab="pericias" active={activeTab === "pericias"} />
         </button>
@@ -5734,7 +5734,7 @@ export default function AppContent() {
             fontSize: isMobile ? "22px" : styles.navBtn.fontSize,
             color: activeTab === "inventario" ? colors.brand : "#333",
           }}
-          title="Inventário"
+          title="Inventário" aria-current={activeTab === "inventario" ? "page" : undefined}
         >
           <TabGlyph tab="inventario" active={activeTab === "inventario"} />
         </button>
@@ -5746,7 +5746,7 @@ export default function AppContent() {
               fontSize: isMobile ? "22px" : styles.navBtn.fontSize,
               color: activeTab === "bestiario" ? colors.brand : "#333",
             }}
-            title="Bestiario"
+            title="Bestiario" aria-current={activeTab === "bestiario" ? "page" : undefined}
           >
             <TabGlyph tab="bestiario" active={activeTab === "bestiario"} />
           </button>
@@ -5758,11 +5758,11 @@ export default function AppContent() {
             fontSize: isMobile ? "22px" : styles.navBtn.fontSize,
             color: activeTab === "combate" ? colors.brand : "#333",
           }}
-          title="Mesa de Combate"
+          title="Mesa de Combate" aria-current={activeTab === "combate" ? "page" : undefined}
         >
           <TabGlyph tab="combate" active={activeTab === "combate"} />
         </button>
-        <button type="button" onClick={()=>setActiveTab("materiais")} title="Materiais da missão" aria-label="Materiais da missão" style={{...styles.navBtn,color:activeTab==="materiais"?colors.brand:"#777",fontSize:"22px"}}>▤</button>
+        <button type="button" onClick={()=>setActiveTab("materiais")} title="Materiais da missão" aria-label="Materiais da missão" aria-current={activeTab === "materiais" ? "page" : undefined} style={{...styles.navBtn,color:activeTab==="materiais"?colors.brand:"#777",fontSize:"22px"}}>▤</button>
         <button type="button" onClick={() => { tabletopReturnTab.current = activeTab; setActiveTab("mesa"); }} title="Mesa virtual" aria-label="Mesa virtual" aria-current={activeTab==='mesa'?'page':undefined} style={{...styles.navBtn,color:activeTab==='mesa'?'#c6a2f5':'#777'}}>
           <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="m3 5 6-2 6 2 6-2v16l-6 2-6-2-6 2V5Z"/><path d="M9 3v16M15 5v16"/><circle cx="12" cy="11" r="2"/></svg>
         </button>
@@ -5774,18 +5774,18 @@ export default function AppContent() {
               fontSize: isMobile ? "22px" : styles.navBtn.fontSize,
               color: activeTab === "admin" ? colors.brand : "#333",
             }}
-            title="Admin"
+            title="Admin" aria-current={activeTab === "admin" ? "page" : undefined}
           >
             <TabGlyph tab="classe" active={activeTab === "admin"} />
           </button>
         )}
       </nav>}
 
-      <main className={tabletopMode ? "asa-tabletop-main" : activeTab === "pericias" ? "asa-main-skills" : undefined}
+      <main className={tabletopMode ? "asa-tabletop-main" : "asa-sheet-main"}
         style={{
           ...styles.mainContent,
-          marginLeft: tabletopMode ? 0 : isMobile ? "58px" : "74px",
-          width: tabletopMode ? "100%" : isMobile ? "calc(100% - 58px)" : "calc(100% - 74px)",
+          marginLeft: tabletopMode || isMobile ? 0 : "74px",
+          width: tabletopMode || isMobile ? "100%" : "calc(100% - 74px)",
           padding: tabletopMode ? 0 : activeTab === "classe" || showDesktopWorkspace
             ? (isMobile ? "62px 12px 12px" : "70px 20px 20px")
             : (isMobile ? "12px" : "20px"),

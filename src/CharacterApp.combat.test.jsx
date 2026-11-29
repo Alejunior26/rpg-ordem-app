@@ -265,7 +265,8 @@ it('keeps the skill controls editable in the mobile sheet', async () => {
 
     expect(bonus.value).toBe('2');
     expect(grade.value).toBe('treinado');
-    expect(within(table).getByRole('row', { name: /Acrobacia/ }).textContent).toContain('Bônus7');
+    expect(within(table).getByRole('row', { name: /Acrobacia/ }).cells[2].textContent).toBe('7');
+    expect(screen.getByRole('navigation', { name: 'Navegação da ficha' }).querySelector('[aria-current=page]').title).toBe('Perícias');
   } finally {
     window.innerWidth = desktopWidth;
   }
