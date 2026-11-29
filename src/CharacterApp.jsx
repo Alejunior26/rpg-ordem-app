@@ -3452,16 +3452,17 @@ export default function AppContent() {
                 }}
               >
                 <table
+                  role="table"
                   aria-label="Tabela de perícias"
                   className="sheet-skills-table"
                   style={{
                     width: "100%",
                     borderCollapse: "collapse",
-                    minWidth: compact ? "475px" : isMobile ? "610px" : "760px",
+                    minWidth: compact ? "475px" : "760px",
                   }}
                 >
-                  <thead>
-                    <tr>
+                  <thead role="rowgroup">
+                    <tr role="row">
                       {[
                         "PERÍCIA",
                         "DADOS",
@@ -3471,6 +3472,7 @@ export default function AppContent() {
                         "GRAU",
                       ].map((header) => (
                         <th
+                          scope="col"
                           key={header}
                           style={{
                             textAlign: "left",
@@ -3485,7 +3487,7 @@ export default function AppContent() {
                       ))}
                     </tr>
                   </thead>
-                  <tbody>
+                  <tbody role="rowgroup">
                     {skillsCatalog.map((skill) => {
                       const auto = isAutoTrained(skill.nome);
                       const currentTraining = auto
@@ -3504,13 +3506,14 @@ export default function AppContent() {
 
                       return (
                         <tr
+                          role="row"
                           key={skill.nome}
                           style={{
                             borderBottom: "1px solid rgba(255,255,255,0.05)",
                             boxShadow: auto ? TRAINING_THEME.auto.glow : "none",
                           }}
                         >
-                          <td style={{ padding: "12px" }}>
+                          <td role="cell" className="sheet-skill-name" style={{ padding: "12px" }}>
                             <div
                               style={{
                                 display: "flex",
@@ -3538,7 +3541,7 @@ export default function AppContent() {
                               </span>
                             </div>
                           </td>
-                          <td
+                          <td role="cell"
                             style={{
                               padding: "12px",
                               color: auto
@@ -3546,12 +3549,13 @@ export default function AppContent() {
                                 : "#d8d8d8",
                             }}
                           >
+                            <span className="sheet-skill-mobile-label">Dados</span>
                             ( {skill.attr} ){" "}
                             <span style={{ color: "#8f8f8f" }}>
                               ({attrValue})
                             </span>
                           </td>
-                          <td
+                          <td role="cell"
                             style={{
                               padding: "12px",
                               color: bonus > 0 ? theme.text : "#a0a0a0",
@@ -3561,9 +3565,11 @@ export default function AppContent() {
                                   : "none",
                             }}
                           >
+                            <span className="sheet-skill-mobile-label">Bônus</span>
                             {bonus}
                           </td>
-                          <td style={{ padding: "12px" }}>
+                          <td role="cell" style={{ padding: "12px" }}>
+                            <span className="sheet-skill-mobile-label">Treino</span>
                             <span
                               style={{
                                 color:
@@ -3579,8 +3585,10 @@ export default function AppContent() {
                               {TRAINING_LABEL[currentTraining]}
                             </span>
                           </td>
-                          <td style={{ padding: "12px" }}>
+                          <td role="cell" className="sheet-skill-other" style={{ padding: "12px" }}>
+                            <span className="sheet-skill-mobile-label">Outros</span>
                             <input
+                              aria-label={`Outros bônus de ${skill.nome}`}
                               type="number"
                               value={outros}
                               onChange={(e) =>
@@ -3598,8 +3606,10 @@ export default function AppContent() {
                               }}
                             />
                           </td>
-                          <td style={{ padding: "12px" }}>
+                          <td role="cell" className="sheet-skill-grade" style={{ padding: "12px" }}>
+                            <span className="sheet-skill-mobile-label">Grau</span>
                             <select
+                              aria-label={`Grau de ${skill.nome}`}
                               value={currentTraining}
                               onChange={(e) =>
                                 setSkillTraining(skill.nome, e.target.value)
@@ -5771,7 +5781,7 @@ export default function AppContent() {
         )}
       </nav>}
 
-      <main className={tabletopMode ? "asa-tabletop-main" : undefined}
+      <main className={tabletopMode ? "asa-tabletop-main" : activeTab === "pericias" ? "asa-main-skills" : undefined}
         style={{
           ...styles.mainContent,
           marginLeft: tabletopMode ? 0 : isMobile ? "58px" : "74px",

@@ -248,3 +248,25 @@ it('keeps the standard sheet until the user enters the full-screen virtual table
   expect(screen.getByText('A.S.A. BIO-MONITOR')).toBeTruthy();
   expect(screen.queryByRole('region', { name: 'Mesa virtual' })).toBeNull();
 });
+it('keeps the skill controls editable in the mobile sheet', async () => {
+  const desktopWidth = window.innerWidth;
+  window.innerWidth = 390;
+  try {
+    render(<App/>);
+    await screen.findByDisplayValue('Agent A');
+    fireEvent.click(screen.getByText('Confirmar missão e personagem'));
+    fireEvent.click(await screen.findByTitle('Perícias'));
+
+    const table = screen.getByRole('table', { name: 'Tabela de perícias' });
+    const bonus = within(table).getByRole('spinbutton', { name: 'Outros bônus de Acrobacia' });
+    const grade = within(table).getByRole('combobox', { name: 'Grau de Acrobacia' });
+    fireEvent.change(bonus, { target: { value: '2' } });
+    fireEvent.change(grade, { target: { value: 'treinado' } });
+
+    expect(bonus.value).toBe('2');
+    expect(grade.value).toBe('treinado');
+    expect(within(table).getByRole('row', { name: /Acrobacia/ }).textContent).toContain('Bônus7');
+  } finally {
+    window.innerWidth = desktopWidth;
+  }
+});
