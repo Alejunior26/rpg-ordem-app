@@ -4739,15 +4739,8 @@ export default function AppContent() {
               </div>
 
               {/* CARD DE CARGA E LIMITES */}
-              <div
-                style={{
-                  display: "flex",
-                  gap: "15px",
-                  marginBottom: "20px",
-                  flexWrap: "wrap",
-                }}
-              >
-                <div style={{ ...styles.summaryCard, flex: 1 }}>
+              <div className="sheet-inventory-summary">
+                <div style={styles.summaryCard}>
                   <div
                     style={{
                       display: "flex",
@@ -4800,51 +4793,32 @@ export default function AppContent() {
                   )}
                 </div>
 
-                <div style={{ ...styles.summaryCard, flex: 1 }}>
-                  <div
+                <section aria-label="Limites da patente" style={styles.summaryCard}>
+                  <h3
                     style={{
                       ...styles.attrLabel,
-                      marginBottom: "8px",
+                      margin: "0 0 8px",
                       textAlign: "center",
                     }}
                   >
                     LIMITES DA PATENTE
-                  </div>
-                  <div
-                    style={{ display: "flex", justifyContent: "space-around" }}
-                  >
+                  </h3>
+                  <dl className="sheet-inventory-rank-limits">
                     {["I", "II", "III", "IV"].map((cat) => {
                       const limite = patenteInfo.limite[cat];
                       const usado = categoriasUsadas[cat];
                       const estourou = usado > limite;
                       return (
-                        <div key={cat} style={{ textAlign: "center" }}>
-                          <div
-                            style={{
-                              color: "#fff",
-                              fontWeight: "bold",
-                              fontSize: "14px",
-                            }}
-                          >
-                            CAT {cat}
-                          </div>
-                          <div
-                            style={{
-                              color: estourou ? colors.pv : "#aaa",
-                              fontSize: "12px",
-                            }}
-                          >
-                            {usado} /{" "}
-                            {limite === 0 &&
-                            patenteInfo.nome !== "Agente Especial"
-                              ? "0"
-                              : limite}
-                          </div>
+                        <div key={cat}>
+                          <dt>CAT {cat}</dt>
+                          <dd style={{ color: estourou ? colors.pv : undefined }}>
+                            {usado} / {limite}
+                          </dd>
                         </div>
                       );
                     })}
-                  </div>
-                </div>
+                  </dl>
+                </section>
               </div>
 
               {/* 👇 CARD DE ADICIONAR ITEM (AUTOMÁTICO + MANUAL) 👇 */}

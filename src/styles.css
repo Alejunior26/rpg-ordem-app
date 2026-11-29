@@ -233,6 +233,37 @@ button:disabled { opacity: .55; cursor: not-allowed; }
   border-bottom-color: #00e5ff;
 }
 
+.sheet-inventory-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: 15px;
+  margin-bottom: 20px;
+}
+.sheet-inventory-rank-limits {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+  margin: 0;
+  text-align: center;
+}
+.sheet-inventory-rank-limits dt {
+  color: #fff;
+  font-size: 14px;
+  font-weight: bold;
+  white-space: nowrap;
+}
+.sheet-inventory-rank-limits dd {
+  margin: 3px 0 0;
+  color: #aaa;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+@media (max-width: 520px) {
+  .sheet-inventory-summary { gap: 10px; }
+  .sheet-inventory-rank-limits dt { font-size: 11px; }
+}
+
 .sheet-inventory-library-trigger {
   width: 100%;
   min-height: 44px;
