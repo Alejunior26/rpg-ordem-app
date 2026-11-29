@@ -180,6 +180,37 @@ it('shares the Bio-Monitor and skills on desktop while keeping a dedicated skill
     window.innerWidth = originalWidth;
   }
 });
+it.each([390, 1440])('calculates defense reactions from sheet bonuses at %ipx', async (width) => {
+  const originalWidth = window.innerWidth;
+  window.innerWidth = width;
+  fake.sheet = {
+    nex: 35,
+    trilha: 'Tropa de Choque',
+    classSkillChoices: ['Luta', 'Fortitude'],
+    defArmadura: 5,
+    defOutros: 1,
+  };
+  try {
+    render(<App/>);
+    await screen.findByDisplayValue('Agent A');
+    fireEvent.click(screen.getByText('Confirmar missão e personagem'));
+    const firstView = await screen.findByRole('region', { name: 'Reações de defesa' });
+    expect(firstView.textContent).toContain('Requer Reflexos treinado');
+    expect(firstView.textContent).toContain('7 de RD corpo a corpo');
+
+    fireEvent.click(screen.getByTitle('Perícias'));
+    fireEvent.change(screen.getByRole('combobox', { name: 'Grau de Reflexos' }), { target: { value: 'veterano' } });
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Outros bônus de Reflexos' }), { target: { value: '2' } });
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Outros bônus de Fortitude' }), { target: { value: '3' } });
+    fireEvent.click(screen.getByTitle('Bio-Monitor'));
+    const reactions = await screen.findByRole('region', { name: 'Reações de defesa' });
+    expect(reactions.textContent).toContain('30 de Defesa');
+    expect(reactions.textContent).toContain('10 de RD corpo a corpo');
+  } finally {
+    window.innerWidth = originalWidth;
+  }
+});
+
 it('opens Archetype and Rituals from a single character navigation entry', async () => {
   render(<App/>);
   await screen.findByDisplayValue('Agent A');

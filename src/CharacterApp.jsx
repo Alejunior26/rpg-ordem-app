@@ -1382,6 +1382,11 @@ export default function AppContent() {
   const originSkills = originsData[origin] ?? [];
   const fixedClassSkills = classSkillChoices.filter(Boolean);
   const freeChoicesAllowed = regra.freeChoicesBase + attrs.INT;
+  const reflexos = getSkillModifiers("Reflexos");
+  const fortitude = getSkillModifiers("Fortitude");
+  const defesaEsquiva = reflexos.currentTraining === "destreinado" ? null : defesaTotal + reflexos.bonus;
+  const bonusCascaGrossa = temCascaGrossa || versatileTrail?.nome === "Casca Grossa" ? attrs.VIG : 0;
+  const rdBloqueio = fortitude.currentTraining === "destreinado" ? null : Math.max(0, fortitude.bonus + bonusCascaGrossa);
 
   const manualChosenSkills = useMemo(() => {
     const autoSkills = new Set([...originSkills, ...fixedClassSkills]);
@@ -1473,6 +1478,15 @@ export default function AppContent() {
       (originLocked && originSkills.includes(skillName)) ||
       fixedClassSkills.includes(skillName)
     );
+  }
+
+  function getSkillModifiers(skillName) {
+    const auto = isAutoTrained(skillName);
+    const skill = skillStates[skillName];
+    const selectedTraining = skill?.treino || "destreinado";
+    const currentTraining = auto && selectedTraining === "destreinado" ? "treinado" : selectedTraining;
+    const outros = skill?.outros || 0;
+    return { auto, currentTraining, outros, bonus: TRAINING_BONUS[currentTraining] + outros };
   }
 
   function resetSkills() {
@@ -2862,6 +2876,20 @@ export default function AppContent() {
                 </div>
               </div>
 
+              <section className="sheet-defense-reactions" aria-label="Reações de defesa">
+                <dl>
+                  <div>
+                    <dt>Esquiva</dt>
+                    <dd>{defesaEsquiva === null ? "Requer Reflexos treinado" : <><strong>{defesaEsquiva}</strong> de Defesa</>}</dd>
+                  </div>
+                  <div>
+                    <dt>Bloqueio</dt>
+                    <dd>{rdBloqueio === null ? "Requer Fortitude treinada" : <><strong>{rdBloqueio}</strong> de RD corpo a corpo</>}</dd>
+                  </div>
+                </dl>
+                <p>Uma reação especial de defesa por rodada. Declare antes da rolagem de ataque.</p>
+              </section>
+
               {asaSheet && <ChromePanel key={selectedCharacterId} gear={gear} setGear={setGear} base={baseSAN} san={Math.min(sanAtual,maxSANCalculado)} setSan={setSanAtual} nex={nex} setNex={advanceWithVeil} />}
             </div>
           </div>
@@ -3539,14 +3567,7 @@ export default function AppContent() {
                   </thead>
                   <tbody role="rowgroup">
                     {skillsCatalog.map((skill) => {
-                      const auto = isAutoTrained(skill.nome);
-                      const currentTraining = auto
-                        ? skillStates[skill.nome]?.treino === "destreinado"
-                          ? "treinado"
-                          : skillStates[skill.nome]?.treino || "treinado"
-                        : skillStates[skill.nome]?.treino || "destreinado";
-                      const outros = skillStates[skill.nome]?.outros || 0;
-                      const bonus = TRAINING_BONUS[currentTraining] + outros;
+                      const { auto, currentTraining, outros, bonus } = getSkillModifiers(skill.nome);
                       const attrValue = attrs[skill.attr];
                       const theme = auto
                         ? TRAINING_THEME.auto
