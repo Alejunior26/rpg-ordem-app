@@ -2,14 +2,16 @@ import React, { lazy, Suspense, useEffect, useState } from "react";
 import { useAuth } from "./auth/AuthProvider";
 import LoginPage from "./LoginPage";
 import PasswordResetPage from "./PasswordResetPage";
+import { readRecoveryLink } from "./auth/recovery";
 import { colors } from "./data/theme";
 const AppContent = lazy(() => import("./CharacterApp"));
 
 export default function App() {
-  const { user, loading, passwordRecovery } = useAuth();
+  const { user, loading, passwordRecovery, recoveryFailed, dismissPasswordRecovery } = useAuth();
   const [authFeedback, setAuthFeedback] = useState(null);
 
   useEffect(() => {
+    if (readRecoveryLink(window.location.href)) return;
     const searchParams = new URLSearchParams(window.location.search);
     const hashRaw = window.location.hash.startsWith("#")
       ? window.location.hash.slice(1)
@@ -46,7 +48,7 @@ export default function App() {
     if (feedback) {
       setAuthFeedback(feedback);
     }
-    if (feedback || authParam === "recovery" || hashType === "recovery") {
+    if (feedback) {
       const cleanUrl = `${window.location.origin}${window.location.pathname}`;
       window.history.replaceState({}, document.title, cleanUrl);
     }
@@ -68,11 +70,17 @@ export default function App() {
 
   if (passwordRecovery) return <PasswordResetPage />;
 
-  if (authFeedback) {
+  const feedback = recoveryFailed ? {
+    type: "error",
+    title: "Link de recuperação inválido ou expirado",
+    text: "Volte e use “Esqueci minha senha” para pedir um novo link. Abra o e-mail mais recente para continuar.",
+  } : authFeedback;
+
+  if (feedback) {
     const accent =
-      authFeedback.type === "error"
+      feedback.type === "error"
         ? "#ff4d4f"
-        : authFeedback.type === "info"
+        : feedback.type === "info"
         ? "#ffd166"
         : colors.brand;
 
@@ -99,11 +107,11 @@ export default function App() {
             fontFamily: "monospace",
           }}
         >
-          <h2 style={{ margin: "0 0 10px", color: accent }}>{authFeedback.title}</h2>
-          <p style={{ margin: "0 0 16px", lineHeight: 1.55 }}>{authFeedback.text}</p>
+          <h2 style={{ margin: "0 0 10px", color: accent }}>{feedback.title}</h2>
+          <p role={recoveryFailed ? "alert" : undefined} style={{ margin: "0 0 16px", lineHeight: 1.55 }}>{feedback.text}</p>
           <button
             type="button"
-            onClick={() => setAuthFeedback(null)}
+            onClick={recoveryFailed ? dismissPasswordRecovery : () => setAuthFeedback(null)}
             style={{
               border: `1px solid ${accent}66`,
               background: "transparent",
@@ -114,7 +122,7 @@ export default function App() {
               fontFamily: "inherit",
             }}
           >
-            Continuar
+            {recoveryFailed ? "Voltar" : "Continuar"}
           </button>
         </div>
       </div>
