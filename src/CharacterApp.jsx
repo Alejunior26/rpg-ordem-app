@@ -2699,6 +2699,16 @@ export default function AppContent() {
   }
 
   function renderCharacterPanel(actionTab, compact = false, section = "all") {
+    const detailedSkillsButton = !isMobile && !tabletopMode && (
+      <button
+        type="button"
+        title="Ver perícias em detalhes"
+        style={{ ...styles.btnStep, color: colors.brand, borderColor: colors.border }}
+        onClick={() => setActiveTab("pericias")}
+      >
+        Ver detalhado
+      </button>
+    );
     const mandalaSize = compact
       ? Math.min(520, Math.floor((viewportWidth - 150) / 2))
       : isSmallMobile ? 320 : isMobile ? 390 : 520;
@@ -2723,6 +2733,9 @@ export default function AppContent() {
               <small style={{ color: "#4a4a4a" }}>
                 SYSTEM_VERSION: v6.0 [RULES_PATCHED]
               </small>
+              {!compact && detailedSkillsButton && (
+                <div className="sheet-bio-skills-link">{detailedSkillsButton}</div>
+              )}
             </div>
 
             {/* NOME DO PERSONAGEM - INPUT COM SUPABASE */}
@@ -3634,13 +3647,16 @@ export default function AppContent() {
                 <header className="sheet-skills-header">
                   <div className="sheet-skills-heading-row">
                     <h2>Perícias</h2>
-                    <button
-                      type="button"
-                      onClick={resetSkills}
-                      style={{ ...styles.btnStep, borderColor: colors.pv, color: colors.pv }}
-                    >
-                      Resetar perícias
-                    </button>
+                    <div className="sheet-skills-heading-actions">
+                      {detailedSkillsButton}
+                      <button
+                        type="button"
+                        onClick={resetSkills}
+                        style={{ ...styles.btnStep, borderColor: colors.pv, color: colors.pv }}
+                      >
+                        Resetar perícias
+                      </button>
+                    </div>
                   </div>
                   <p className="sheet-skills-metrics">
                     <span><strong>Grau máximo</strong> {TRAINING_LABEL[trainingCap]}</span>
@@ -5853,17 +5869,19 @@ export default function AppContent() {
         >
           <TabGlyph tab="classe" active={activeTab === "classe"} />
         </button>
-        <button
-          onClick={() => setActiveTab("pericias")}
-          style={{
-            ...styles.navBtn,
-            fontSize: isMobile ? "22px" : styles.navBtn.fontSize,
-            color: activeTab === "pericias" ? colors.brand : "#333",
-          }}
-          title="Perícias" aria-current={activeTab === "pericias" ? "page" : undefined}
-        >
-          <TabGlyph tab="pericias" active={activeTab === "pericias"} />
-        </button>
+        {isMobile && (
+          <button
+            onClick={() => setActiveTab("pericias")}
+            style={{
+              ...styles.navBtn,
+              fontSize: "22px",
+              color: activeTab === "pericias" ? colors.brand : "#333",
+            }}
+            title="Perícias" aria-current={activeTab === "pericias" ? "page" : undefined}
+          >
+            <TabGlyph tab="pericias" active={activeTab === "pericias"} />
+          </button>
+        )}
         <button
           onClick={() => setActiveTab("inventario")}
           style={{

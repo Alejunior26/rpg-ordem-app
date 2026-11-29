@@ -157,7 +157,7 @@ it('shows revised monster actions and their conditions for an old saved encounte
   expect(JSON.stringify(fake.state.participants)).toBe(before);
   expect(fake.rpc.mock.calls.some(([name, args]) => name === 'asa_combat_action' && args.p_event !== 'READ')).toBe(false);
 });
-it('shares the Bio-Monitor and skills on desktop while keeping a dedicated skills tab', async () => {
+it('opens detailed skills from the desktop Bio-Monitor and keeps the skills icon on mobile', async () => {
   const originalWidth = window.innerWidth;
   window.innerWidth = 1440;
   try {
@@ -168,14 +168,26 @@ it('shares the Bio-Monitor and skills on desktop while keeping a dedicated skill
     const monitor = screen.getByRole('region', { name: 'Bio-Monitor' });
     expect(skills.parentElement).toBe(monitor.parentElement);
     expect(screen.getByRole('group', { name: 'Sanidade (SAN)' })).toBeTruthy();
-    fireEvent.click(screen.getByTitle('Perícias'));
+    const nav = within(screen.getByRole('navigation', { name: 'Navegação da ficha' }));
+    expect(nav.queryByTitle('Perícias')).toBeNull();
+    fireEvent.click(within(skills).getByRole('button', { name: 'Ver detalhado' }));
     expect(screen.queryByRole('region', { name: 'Bio-Monitor' })).toBeNull();
+    expect(screen.getByRole('table', { name: 'Tabela de perícias' })).toBeTruthy();
+    fireEvent.click(screen.getByTitle('Bio-Monitor'));
+    window.innerWidth = 1024;
+    fireEvent(window, new Event('resize'));
+    await waitFor(() => expect(screen.queryByRole('table', { name: 'Tabela de perícias' })).toBeNull());
+    expect(nav.queryByTitle('Perícias')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Ver detalhado' }));
     expect(screen.getByRole('table', { name: 'Tabela de perícias' })).toBeTruthy();
     fireEvent.click(screen.getByTitle('Bio-Monitor'));
     window.innerWidth = 820;
     fireEvent(window, new Event('resize'));
-    await waitFor(() => expect(screen.queryByRole('table', { name: 'Tabela de perícias' })).toBeNull());
+    expect(await nav.findByTitle('Perícias')).toBeTruthy();
     expect(screen.getByText('A.S.A. BIO-MONITOR')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Ver detalhado' })).toBeNull();
+    fireEvent.click(nav.getByTitle('Perícias'));
+    expect(screen.getByRole('table', { name: 'Tabela de perícias' })).toBeTruthy();
   } finally {
     window.innerWidth = originalWidth;
   }
@@ -199,7 +211,7 @@ it.each([390, 1440])('calculates defense reactions from sheet bonuses at %ipx', 
     expect(firstView.textContent).toContain('7 de RD corpo a corpo');
     expect(firstView.textContent).toContain('1d20 + 5');
 
-    fireEvent.click(screen.getByTitle('Perícias'));
+    fireEvent.click(width <= 900 ? screen.getByTitle('Perícias') : screen.getByRole('button', { name: 'Ver detalhado' }));
     fireEvent.change(screen.getByRole('combobox', { name: 'Grau de Reflexos' }), { target: { value: 'veterano' } });
     fireEvent.change(screen.getByRole('spinbutton', { name: 'Outros bônus de Reflexos' }), { target: { value: '2' } });
     fireEvent.change(screen.getByRole('spinbutton', { name: 'Outros bônus de Fortitude' }), { target: { value: '3' } });
@@ -225,7 +237,7 @@ it('enforces the class and Intellect quota for skill promotions', async () => {
   render(<App/>);
   await screen.findByDisplayValue('Agent A');
   fireEvent.click(screen.getByText('Confirmar missão e personagem'));
-  fireEvent.click(await screen.findByTitle('Perícias'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Ver detalhado' }));
   const grade = name => screen.getByRole('combobox', { name: `Grau de ${name}` });
   for (const name of ['Fortitude', 'Sobrevivência', 'Luta', 'Reflexos']) {
     fireEvent.change(grade(name), { target: { value: 'veterano' } });
@@ -336,7 +348,8 @@ it('locks the elemental connection and activates affinity when Transcender grant
   const upgrade = screen.getByRole('heading', { name: 'Sangue de Ferro', exact: true }).closest('article');
   expect(within(upgrade).getByText('Sangue · Afinidade')).toBeTruthy();
   fireEvent.click(within(upgrade).getByRole('button', { name: 'Escolher Sangue de Ferro' }));
-  fireEvent.click(screen.getByTitle('Perícias'));
+  fireEvent.click(screen.getByTitle('Bio-Monitor'));
+  fireEvent.click(screen.getByRole('button', { name: 'Ver detalhado' }));
   const fortitude = screen.getByRole('combobox', { name: 'Grau de Fortitude' }).closest('tr');
   expect(within(fortitude).getByText('5', { selector: 'td' })).toBeTruthy();
 });

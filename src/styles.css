@@ -161,6 +161,8 @@ button:disabled { opacity: .55; cursor: not-allowed; }
 .sheet-skills-header { margin-bottom: 10px; }
 .sheet-skills-heading-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .sheet-skills-heading-row h2 { margin: 0; color: #00e5ff; font-size: 16px; }
+.sheet-skills-heading-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
+.sheet-bio-skills-link { margin-top: 10px; }
 .sheet-skills-metrics { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 6px 0; font-size: 12px; color: #cad5dc; }
 
 .sheet-skills-sources {
