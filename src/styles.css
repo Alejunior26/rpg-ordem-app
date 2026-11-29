@@ -74,6 +74,7 @@ button:disabled { opacity: .55; cursor: not-allowed; }
 .sheet-defense-reactions dt { color: #7cefff; font-size: 12px; }
 .sheet-defense-reactions dd { margin: 2px 0 0; font-size: 12px; line-height: 1.35; }
 .sheet-defense-reactions strong { color: #fff; font-size: 18px; }
+.sheet-defense-reactions .reaction-detail { display: block; margin-top: 3px; color: #b9c9d4; }
 .sheet-defense-reactions p { margin: 6px 0 0; color: #b9c9d4; font-size: 11px; line-height: 1.4; }
 @media (max-width: 520px) {
   .sheet-defense-reactions dl { grid-template-columns: repeat(2, minmax(0, 1fr)); }

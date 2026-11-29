@@ -1452,7 +1452,10 @@ export default function AppContent() {
   const freeChoicesAllowed = regra.freeChoicesBase + attrs.INT;
   const reflexos = getSkillModifiers("Reflexos");
   const fortitude = getSkillModifiers("Fortitude");
-  const canCounter = getSkillModifiers("Luta").currentTraining !== "destreinado";
+  const luta = getSkillModifiers("Luta");
+  const canCounter = luta.currentTraining !== "destreinado";
+  const counterDice = attrs.FOR === 0 ? 2 : attrs.FOR;
+  const counterBonus = luta.bonus < 0 ? `− ${Math.abs(luta.bonus)}` : `+ ${luta.bonus}`;
   const defesaEsquiva = reflexos.currentTraining === "destreinado" ? null : defesaTotal + reflexos.bonus;
   const bonusCascaGrossa = temCascaGrossa || versatileTrail?.nome === "Casca Grossa" ? attrs.VIG : 0;
   const rdBloqueio = fortitude.currentTraining === "destreinado" ? null : Math.max(0, fortitude.bonus + bonusCascaGrossa);
@@ -3072,18 +3075,35 @@ export default function AppContent() {
                 <dl>
                   <div>
                     <dt>Esquiva</dt>
-                    <dd>{defesaEsquiva === null ? "Requer Reflexos treinado" : <><strong>{defesaEsquiva}</strong> de Defesa</>}</dd>
+                    <dd>
+                      {defesaEsquiva === null
+                        ? <><strong aria-hidden="true">—</strong><span className="reaction-detail">Requer Reflexos treinado</span></>
+                        : <><strong>{defesaEsquiva}</strong> de Defesa<span className="reaction-detail">Defesa total + bônus de Reflexos</span></>}
+                    </dd>
                   </div>
                   <div>
                     <dt>Bloqueio</dt>
-                    <dd>{rdBloqueio === null ? "Requer Fortitude treinada" : <><strong>{rdBloqueio}</strong> de RD corpo a corpo</>}</dd>
+                    <dd>
+                      {rdBloqueio === null
+                        ? <><strong aria-hidden="true">—</strong><span className="reaction-detail">Requer Fortitude treinada</span></>
+                        : <><strong>{rdBloqueio}</strong> de RD corpo a corpo<span className="reaction-detail">{bonusCascaGrossa ? "Fortitude + Vigor (Casca Grossa)" : "Bônus de Fortitude"}</span></>}
+                    </dd>
                   </div>
                   <div>
                     <dt>Contra-ataque</dt>
-                    <dd>{canCounter ? "Quando um ataque corpo a corpo contra você errar" : "Requer Luta treinada"}</dd>
+                    <dd>
+                      {canCounter ? (
+                        <>
+                          <strong>{counterDice}d20 {counterBonus}</strong>
+                          <span className="reaction-detail">Luta com FOR{attrs.FOR === 0 ? " · use o menor dado" : ""}</span>
+                          <span className="reaction-detail">Quando um ataque corpo a corpo contra você errar</span>
+                        </>
+                      ) : <><strong aria-hidden="true">—</strong><span className="reaction-detail">Requer Luta treinada</span></>}
+                    </dd>
                   </div>
                 </dl>
                 <p>Uma reação especial de defesa por rodada. Declare Esquiva ou Bloqueio antes da rolagem de ataque.</p>
+                {canCounter && <p>No contra-ataque, ajuste a rolagem conforme a arma e os efeitos da cena.</p>}
                 {equipment.heavyArmor && <p>Proteção pesada · RD 2 a balístico, corte, impacto e perfuração.</p>}
                 {withoutProtectionProficiency && <p>Proteção sem proficiência · −2d20 em testes de Força e Agilidade.</p>}
               </section>

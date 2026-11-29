@@ -197,15 +197,18 @@ it.each([390, 1440])('calculates defense reactions from sheet bonuses at %ipx', 
     const firstView = await screen.findByRole('region', { name: 'Reações de defesa' });
     expect(firstView.textContent).toContain('Requer Reflexos treinado');
     expect(firstView.textContent).toContain('7 de RD corpo a corpo');
+    expect(firstView.textContent).toContain('1d20 + 5');
 
     fireEvent.click(screen.getByTitle('Perícias'));
     fireEvent.change(screen.getByRole('combobox', { name: 'Grau de Reflexos' }), { target: { value: 'veterano' } });
     fireEvent.change(screen.getByRole('spinbutton', { name: 'Outros bônus de Reflexos' }), { target: { value: '2' } });
     fireEvent.change(screen.getByRole('spinbutton', { name: 'Outros bônus de Fortitude' }), { target: { value: '3' } });
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Outros bônus de Luta' }), { target: { value: '2' } });
     fireEvent.click(screen.getByTitle('Bio-Monitor'));
     const reactions = await screen.findByRole('region', { name: 'Reações de defesa' });
     expect(reactions.textContent).toContain('30 de Defesa');
     expect(reactions.textContent).toContain('10 de RD corpo a corpo');
+    expect(reactions.textContent).toContain('1d20 + 7');
   } finally {
     window.innerWidth = originalWidth;
   }
@@ -238,6 +241,7 @@ it('enforces the class and Intellect quota for skill promotions', async () => {
 
 it('applies and removes Defense and skill bonuses from equipment in use', async () => {
   fake.sheet = {
+    attrs: { FOR: 0, AGI: 2, INT: 2, VIG: 2, PRE: 2 },
     classSkillChoices: ['Luta', 'Reflexos'],
     inventario: [
       { id: 1, nome: 'Proteção Leve', cat: 1, espacos: 2 },
@@ -249,6 +253,8 @@ it('applies and removes Defense and skill bonuses from equipment in use', async 
   fireEvent.click(screen.getByText('Confirmar missão e personagem'));
   const defense = () => screen.getByRole('region', { name: 'Reações de defesa' }).textContent;
   expect((await screen.findByRole('region', { name: 'Reações de defesa' })).textContent).toContain('17 de Defesa');
+  expect(defense()).toContain('2d20 + 5');
+  expect(defense()).toContain('use o menor dado');
   expect(defense()).toContain('Quando um ataque corpo a corpo contra você errar');
   fireEvent.click(screen.getByTitle('Inventário'));
   fireEvent.click(screen.getByRole('button', { name: 'Equipar Proteção Leve' }));
