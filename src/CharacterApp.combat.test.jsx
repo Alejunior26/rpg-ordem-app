@@ -211,6 +211,130 @@ it.each([390, 1440])('calculates defense reactions from sheet bonuses at %ipx', 
   }
 });
 
+it('enforces the class and Intellect quota for skill promotions', async () => {
+  fake.sheet = {
+    nex: 35,
+    origin: 'Desgarrado',
+    originLocked: true,
+    classSkillChoices: ['Luta', 'Reflexos'],
+    skillStates: { Atletismo: { treino: 'treinado', outros: 0 } },
+  };
+  render(<App/>);
+  await screen.findByDisplayValue('Agent A');
+  fireEvent.click(screen.getByText('Confirmar missão e personagem'));
+  fireEvent.click(await screen.findByTitle('Perícias'));
+  const grade = name => screen.getByRole('combobox', { name: `Grau de ${name}` });
+  for (const name of ['Fortitude', 'Sobrevivência', 'Luta', 'Reflexos']) {
+    fireEvent.change(grade(name), { target: { value: 'veterano' } });
+    expect(grade(name).value).toBe('veterano');
+  }
+  fireEvent.change(grade('Atletismo'), { target: { value: 'veterano' } });
+  expect(grade('Atletismo').value).toBe('treinado');
+  expect(screen.getByText(/limite de aumentos de Grau/)).toBeTruthy();
+  fireEvent.change(grade('Reflexos'), { target: { value: 'treinado' } });
+  fireEvent.change(grade('Atletismo'), { target: { value: 'veterano' } });
+  expect(grade('Atletismo').value).toBe('veterano');
+});
+
+it('applies and removes Defense and skill bonuses from equipment in use', async () => {
+  fake.sheet = {
+    classSkillChoices: ['Luta', 'Reflexos'],
+    inventario: [
+      { id: 1, nome: 'Proteção Leve', cat: 1, espacos: 2 },
+      { id: 2, nome: 'Vestimenta', cat: 1, espacos: 1 },
+    ],
+  };
+  render(<App/>);
+  await screen.findByDisplayValue('Agent A');
+  fireEvent.click(screen.getByText('Confirmar missão e personagem'));
+  const defense = () => screen.getByRole('region', { name: 'Reações de defesa' }).textContent;
+  expect((await screen.findByRole('region', { name: 'Reações de defesa' })).textContent).toContain('17 de Defesa');
+  expect(defense()).toContain('Quando um ataque corpo a corpo contra você errar');
+  fireEvent.click(screen.getByTitle('Inventário'));
+  fireEvent.click(screen.getByRole('button', { name: 'Equipar Proteção Leve' }));
+  fireEvent.change(screen.getByRole('combobox', { name: 'Perícia de Vestimenta' }), { target: { value: 'Reflexos' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Equipar Vestimenta' }));
+  fireEvent.click(screen.getByTitle('Bio-Monitor'));
+  expect(defense()).toContain('24 de Defesa');
+  fireEvent.click(screen.getByTitle('Inventário'));
+  fireEvent.click(screen.getByRole('button', { name: 'Desequipar Proteção Leve' }));
+  fireEvent.click(screen.getByTitle('Bio-Monitor'));
+  expect(defense()).toContain('19 de Defesa');
+});
+
+it('recovers the correct resources and limits consecutive actions in an interlude', async () => {
+  fake.sheet = { nex: 10, pvAtual: 5, peAtual: 1, sanAtual: 3 };
+  render(<App/>);
+  await screen.findByDisplayValue('Agent A');
+  fireEvent.click(screen.getByText('Confirmar missão e personagem'));
+  (await screen.findByText(/Interlúdio · 0\/2/)).closest('details').open = true;
+  fireEvent.change(screen.getByLabelText('Condição do descanso'), { target: { value: 'comfortable' } });
+  fireEvent.change(screen.getByLabelText('Outros participantes que relaxaram'), { target: { value: '2' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Dormir · +4 PV e PE' }));
+  expect(screen.getByRole('button', { name: 'Já dormiu' }).disabled).toBe(true);
+  expect(screen.getByRole('group', { name: 'PV' }).textContent).toMatch(/9\s*\//);
+  expect(screen.getByRole('group', { name: 'PE' }).textContent).toMatch(/5\s*\//);
+  fireEvent.click(screen.getByRole('button', { name: 'Relaxar · +7 SAN' }));
+  expect(screen.getByRole('group', { name: 'Sanidade (SAN)' }).textContent).toMatch(/10\s*\//);
+  expect(screen.getByText(/Interlúdio · 2\/2/)).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Registrar outra ação' }).disabled).toBe(true);
+});
+
+it('counts distinct turn starts while dying in the current combat scene', async () => {
+  fake.sheet = { pvAtual: 1 };
+  fake.state = {
+    ...fake.state,
+    participants: [{ userId, nome: 'Agent A' }, { userId: 'npc:1', nome: 'NPC' }],
+    turn_order: ['npc:1', userId],
+  };
+  render(<App/>);
+  await screen.findByDisplayValue('Agent A');
+  fireEvent.click(screen.getByText('Confirmar missão e personagem'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Reduzir 1 de PV' }));
+  await screen.findByText(/Morrendo · 0\/3/);
+  const refresh = async patch => {
+    fake.state = { ...fake.state, version: fake.state.version + 1, ...patch };
+    await act(async () => fake.channels.find(channel => channel.name === `combat:${missionId}`).handlers[0].handler());
+  };
+  await refresh({ turn_index: 1 });
+  await screen.findByText(/Morrendo · 1\/3/);
+  await refresh({ turn_done_by: [userId] });
+  expect(screen.getByText(/Morrendo · 1\/3/)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Confirmar estabilização' }));
+  expect(screen.getByText(/Estabilizado/)).toBeTruthy();
+  await refresh({ rodada: 4, turn_index: 0, turn_done_by: [] });
+  fireEvent.click(screen.getByRole('button', { name: 'Aumentar 1 de PV' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Reduzir 1 de PV' }));
+  await refresh({ turn_index: 1 });
+  await screen.findByText(/Morrendo · 2\/3/);
+  await refresh({ rodada: 5, turn_index: 1, turn_done_by: [] });
+  expect(await screen.findByText(/Morto · 3 turnos/)).toBeTruthy();
+});
+
+it('locks the elemental connection and activates affinity when Transcender grants a later power', async () => {
+  fake.sheet = { nex: 60, selectedPowers: ['Transcender'], selectedParanormalPowers: ['Sangue de Ferro'] };
+  render(<App/>);
+  await screen.findByDisplayValue('Agent A');
+  fireEvent.click(screen.getByText('Confirmar missão e personagem'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Arquétipo e Rituais' }));
+  const affinity = within(screen.getByRole('region', { name: 'Afinidade elemental' }));
+  fireEvent.change(affinity.getByRole('combobox'), { target: { value: 'Sangue' } });
+  fireEvent.click(affinity.getByRole('button', { name: 'Confirmar conexão permanente' }));
+  expect(affinity.getByText(/Conexão com Sangue registrada/)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Escolher Versatilidade' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Escolher Transcender' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Escolher Afortunado' }));
+  expect(affinity.getByText(/Afinidade ativa com Sangue/)).toBeTruthy();
+  fireEvent.click(screen.getAllByRole('button', { name: 'Abrir biblioteca de poderes' }).at(-1));
+  fireEvent.click(screen.getByRole('button', { name: 'Escolher Transcender' }));
+  const upgrade = screen.getByRole('heading', { name: 'Sangue de Ferro', exact: true }).closest('article');
+  expect(within(upgrade).getByText('Sangue · Afinidade')).toBeTruthy();
+  fireEvent.click(within(upgrade).getByRole('button', { name: 'Escolher Sangue de Ferro' }));
+  fireEvent.click(screen.getByTitle('Perícias'));
+  const fortitude = screen.getByRole('combobox', { name: 'Grau de Fortitude' }).closest('tr');
+  expect(within(fortitude).getByText('5', { selector: 'td' })).toBeTruthy();
+});
+
 it('opens Archetype and Rituals from a single character navigation entry', async () => {
   render(<App/>);
   await screen.findByDisplayValue('Agent A');

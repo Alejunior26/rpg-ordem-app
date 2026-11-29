@@ -60,7 +60,7 @@ button:disabled { opacity: .55; cursor: not-allowed; }
 
 .sheet-defense-reactions dl {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
   margin: 0;
 }
@@ -75,6 +75,43 @@ button:disabled { opacity: .55; cursor: not-allowed; }
 .sheet-defense-reactions dd { margin: 2px 0 0; font-size: 12px; line-height: 1.35; }
 .sheet-defense-reactions strong { color: #fff; font-size: 18px; }
 .sheet-defense-reactions p { margin: 6px 0 0; color: #b9c9d4; font-size: 11px; line-height: 1.4; }
+@media (max-width: 520px) {
+  .sheet-defense-reactions dl { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sheet-defense-reactions dl > :last-child { grid-column: 1 / -1; }
+}
+.sheet-rule-panel {
+  min-width: 0;
+  margin: 10px 0;
+  padding: 10px 12px;
+  border: 1px solid #304652;
+  border-radius: 8px;
+  background: #0c1720;
+  color: #d7e4e8;
+  font-size: 12px;
+}
+.sheet-rule-panel summary { color: #7cefff; cursor: pointer; }
+.sheet-rule-panel h4 { margin: 0 0 6px; color: #7cefff; }
+.sheet-rule-panel p { margin: 6px 0; line-height: 1.45; }
+.sheet-rule-fields, .sheet-rule-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 8px;
+}
+.sheet-rule-fields label { max-width: 100%; display: grid; gap: 4px; }
+.sheet-rule-fields :is(input, select) {
+  width: 100%;
+  min-width: 0;
+  padding: 6px 8px;
+  color: #d7e4e8;
+  background: #050507;
+  border: 1px solid #304652;
+  border-radius: 6px;
+}
+.sheet-rule-actions { margin-top: 8px; }
+.sheet-vital-status { display: grid; gap: 5px; color: #ff9ab0; font-size: 12px; }
+.sheet-vital-status button { justify-self: start; }
+.sheet-training-budget { margin: 0 0 8px; color: #b9c9d4; font-size: 12px; }
 
 .sheet-archetype-mobile {
   width: 100%;

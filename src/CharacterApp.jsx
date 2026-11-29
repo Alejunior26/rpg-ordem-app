@@ -10,6 +10,10 @@ import MissionLibrary, { BestiaryArtwork } from "./components/MissionLibrary";
 import ActionConditions from "./components/ActionConditions";
 import { resolveCombatMonster } from "./lib/combatBestiary";
 import { CURSED_ITEM_GROUP } from "./data/cursedItems";
+import {
+  AFFINITY_ELEMENTS, EQUIPMENT, STARTING_AFFINITY, STARTING_HEALTH, STARTING_REST,
+  gearBonuses, observeDyingTurn, recordDyingTurn, recoverResource, restRecovery, trainingProgress,
+} from "./domain/characterPlay";
 
 import {
   ATTR_KEYS,
@@ -30,6 +34,7 @@ import {
   originPowerName,
   originsData,
   paranormalPowers,
+  powerMilestones,
   rituaisCatalog,
   rulesByClass,
   skillsCatalog,
@@ -533,6 +538,10 @@ export default function AppContent() {
   const [peAtual, setPeAtual] = useState(4);
   const [gear,setGear] = useState({installed:[], origin:"", chips:0});
   const [sanAtual, setSanAtual] = useState(12);
+  const [health, setHealth] = useState(STARTING_HEALTH);
+  const [rest, setRest] = useState(STARTING_REST);
+  const [affinity, setAffinity] = useState(STARTING_AFFINITY);
+  const [affinityDraft, setAffinityDraft] = useState("");
 
   const [classe, setClasse] = useState("Combatente");
   const [trilha, setTrilha] = useState(rulesByClass.Combatente.defaultTrilha);
@@ -773,6 +782,9 @@ export default function AppContent() {
       peAtual: 4,
       gear: {installed:[], origin:"", chips:0},
       sanAtual: 12,
+      health: STARTING_HEALTH,
+      rest: STARTING_REST,
+      affinity: STARTING_AFFINITY,
       classe: "Combatente",
       trilha: rulesByClass.Combatente.defaultTrilha,
       classSkillChoices: ["", ""],
@@ -800,6 +812,9 @@ export default function AppContent() {
       pvAtual,
       peAtual,
       sanAtual,
+      health,
+      rest,
+      affinity,
       gear,
       classe,
       trilha,
@@ -837,6 +852,10 @@ export default function AppContent() {
     if (typeof data.peAtual === "number") setPeAtual(data.peAtual);
     setGear({...data.gear,installed:Array.isArray(data.gear?.installed)?data.gear.installed.filter(i=>[0,1,2].includes(i)):[]});
     if (typeof data.sanAtual === "number") setSanAtual(data.sanAtual);
+    setHealth({ ...STARTING_HEALTH, ...data.health });
+    setRest({ ...STARTING_REST, ...data.rest });
+    setAffinity({ ...STARTING_AFFINITY, ...data.affinity });
+    setAffinityDraft("");
     if (data.classe) setClasse(data.classe);
     if (data.trilha) setTrilha(data.trilha);
     if (Array.isArray(data.classSkillChoices)) setClassSkillChoices(data.classSkillChoices);
@@ -1151,6 +1170,9 @@ export default function AppContent() {
     pvAtual,
     peAtual,
     sanAtual,
+    health,
+    rest,
+    affinity,
     gear,
     classe,
     trilha,
@@ -1181,6 +1203,7 @@ export default function AppContent() {
     }
     return contagem;
   }, [inventario]);
+  const equipment = useMemo(() => gearBonuses(inventario), [inventario]);
   let itemLimitError = "";
   if (previewItem && itemBaseSelecionado.unico && inventario.some(item => item.nome === previewItem.nome)) {
     itemLimitError = "Esta ficha já carrega esse item único.";
@@ -1206,6 +1229,16 @@ export default function AppContent() {
   const activeParanormalNames = selectedParanormalPowers.slice(0, powerSlots)
     .filter((name, index) => name && activeClassPowerNames[index] === "Transcender");
   if (versatileParanormal) activeParanormalNames.push(versatileParanormal.nome);
+  const activeAffinity = nex >= 50 && affinity.active ? affinity.element : "";
+  const affinityUpgraded = name => activeAffinity && activeParanormalNames.filter(power => power === name).length >= 2;
+  const trainingPowerChoices = 2 * ([...activeClassPowerNames, versatilePower?.nome]
+    .filter(power => power === "Treinamento em Perícia").length);
+  const hasHeavyProtection = nex >= 30 && classe === "Combatente" &&
+    (activeClassPowerNames.includes("Proteção Pesada") || versatilePower?.nome === "Proteção Pesada");
+  const withoutProtectionProficiency = inventario.some(item => item.equipped && (
+    (item.nome === "Proteção Leve" && occultist) ||
+    (["Proteção Pesada", "Escudo"].includes(item.nome) && !hasHeavyProtection)
+  ));
   const transcendCount = activeClassPowerNames.filter(power => power === "Transcender").length
     + Number(Boolean(versatileParanormal));
   const learnRitualSlots = Math.min(attrs.INT, activeParanormalNames.filter(p => p === "Aprender Ritual").length);
@@ -1301,7 +1334,7 @@ export default function AppContent() {
     classe === "Ocultista" && trilha === "Intuitivo" && nex >= 40
       ? limitePE + attrs.PRE
       : limitePE;
-  const defesaTotal = 10 + attrs.AGI + defArmadura + defOutros;
+  const defesaTotal = 10 + attrs.AGI + defArmadura + equipment.defense + defOutros;
 
   // 👇 NOVA MATEMÁTICA: LENDO OS PODERES PASSIVOS 👇
   const temSangueDeFerro = activeParanormalNames.includes("Sangue de Ferro");
@@ -1313,7 +1346,9 @@ export default function AppContent() {
 
   const bonusPV =
     (temSangueDeFerro ? nivel * 2 : 0) + (temCascaGrossa ? nivel * 1 : 0);
-  const bonusPE = temPotencialAprimorado ? nivel * 1 : 0;
+  const peByPower = Number(temPotencialAprimorado)
+    + Number(activeAffinity === "Morte" && affinityUpgraded("Potencial Aprimorado"));
+  const bonusPE = nivel * peByPower;
 
   const maxPVCalculado =
     regra.pvBase +
@@ -1335,12 +1370,45 @@ export default function AppContent() {
   const asaSheet = contentPack === "asa_tower_2077" &&
     playerCharacters.some(character => character.id === selectedCharacterId && character.missionId === selectedMission);
   const maxSANCalculado = asaSheet ? Math.max(1,baseSAN - 4 * chromeLoad(gear.installed)) : baseSAN;
+  const combatActor = combatParticipants.find(participant => participant.userId === user.id);
+  const joinedSheet = combatActor && (
+    combatActor.nome === nomePersonagem ||
+    playerCharacters.some(character => character.id === selectedCharacterId && character.name === combatActor.nome)
+  );
+  const combatScene = joinedSheet && missionCombat.state?.reset_at
+    ? `${selectedMission}:${missionCombat.state.reset_at}` : "";
+  const startedRound = combatScene && (turnOrder[turnIndex] === user.id || turnDoneBy.includes(user.id)) ? rodadaAtual : 0;
+  const healthStatus = {
+    dying: `Morrendo · ${health.turns}/3 turnos iniciados nesta cena.`,
+    stable: "Estabilizado · inconsciente enquanto estiver a 0 PV.",
+    dead: "Morto · 3 turnos iniciados morrendo nesta cena.",
+  }[health.condition];
+  useEffect(() => {
+    if (!preMissionReady || !selectedCharacterId || hydratedCharacterId !== selectedCharacterId) return;
+    setHealth(previous => observeDyingTurn(previous, pvAtual, combatScene, startedRound));
+  }, [preMissionReady, hydratedCharacterId, selectedCharacterId, pvAtual, combatScene, startedRound]);
+
+  const recovery = restRecovery(limitePE, rest);
+  const restActionsUsed = Number(rest.slept) + Number(rest.relaxed) + Number(rest.favoriteMeal) + rest.other;
+  const restAvailable = health.condition !== "dead" && health.condition !== "dying" && restActionsUsed < 2;
+
+  function applyRest(action) {
+    if (!restAvailable || rest[action]) return;
+    if (action === "slept") {
+      setPvAtual(current => recoverResource(current, maxPVCalculado, recovery.base));
+      setPeAtual(current => recoverResource(current, maxPECalculado, recovery.base));
+    } else {
+      setSanAtual(current => recoverResource(current, maxSANCalculado, recovery.sanity));
+    }
+    setRest(previous => ({ ...previous, [action]: true }));
+  }
+
   function advanceWithVeil(nextNex) {
     const steps = (nextNex - nex) / 5;
     const nextPVBonus = (temSangueDeFerro ? 2 * (nivel + steps) : 0)
       + (classe === "Combatente" && trilha === "Tropa de Choque" && nextNex >= 10 ? nivel + steps : 0);
     setPvAtual(current => current + steps * (regra.pvNivel + attrs.VIG) + nextPVBonus - bonusPV);
-    setPeAtual(current => current + steps * (regra.peNivel + attrs.PRE + (temPotencialAprimorado ? 1 : 0)));
+    setPeAtual(current => current + steps * (regra.peNivel + attrs.PRE + peByPower));
     const newSanCap = Math.max(1, baseSAN + steps * regra.sanNivel - 4 * chromeLoad(gear.installed));
     setSanAtual(current => Math.min(current,maxSANCalculado) + newSanCap - maxSANCalculado);
     setNex(nextNex);
@@ -1384,6 +1452,7 @@ export default function AppContent() {
   const freeChoicesAllowed = regra.freeChoicesBase + attrs.INT;
   const reflexos = getSkillModifiers("Reflexos");
   const fortitude = getSkillModifiers("Fortitude");
+  const canCounter = getSkillModifiers("Luta").currentTraining !== "destreinado";
   const defesaEsquiva = reflexos.currentTraining === "destreinado" ? null : defesaTotal + reflexos.bonus;
   const bonusCascaGrossa = temCascaGrossa || versatileTrail?.nome === "Casca Grossa" ? attrs.VIG : 0;
   const rdBloqueio = fortitude.currentTraining === "destreinado" ? null : Math.max(0, fortitude.bonus + bonusCascaGrossa);
@@ -1407,6 +1476,8 @@ export default function AppContent() {
 
   const expectedTrainedCount = 2 + fixedClassSkills.length + freeChoicesAllowed;
   const freeChoicesUsed = manualChosenSkills.length;
+  const extraPromotions = Math.max(0, trainingPowerChoices - Math.max(0, freeChoicesUsed - freeChoicesAllowed));
+  const training = trainingProgress(skillStates, classe, attrs.INT, nex, extraPromotions);
 
   function flashAttrError(message) {
     setAttrError(message);
@@ -1486,7 +1557,49 @@ export default function AppContent() {
     const selectedTraining = skill?.treino || "destreinado";
     const currentTraining = auto && selectedTraining === "destreinado" ? "treinado" : selectedTraining;
     const outros = skill?.outros || 0;
-    return { auto, currentTraining, outros, bonus: TRAINING_BONUS[currentTraining] + outros };
+    const fromEquipment = equipment.skills[skillName] || 0;
+    const armorPenalty = equipment.heavyArmor && skillsCatalog.find(known => known.nome === skillName)?.carga ? 5 : 0;
+    const fromAffinity = skillName === "Fortitude" && activeAffinity === "Sangue" && affinityUpgraded("Sangue de Ferro") ? 5 : 0;
+    return { auto, currentTraining, outros, fromEquipment, armorPenalty, bonus: TRAINING_BONUS[currentTraining] + outros + fromEquipment + fromAffinity - armorPenalty };
+  }
+
+  function renderEquipmentControl(item) {
+    const config = EQUIPMENT[item.nome];
+    if (!config) return null;
+    const slotFull = !item.equipped && inventario.filter(gear =>
+      gear.equipped && EQUIPMENT[gear.nome]?.slot === config.slot
+    ).length >= config.limit;
+    const missingSkill = Boolean(config.skillBonus && !item.skillBonusSkill);
+
+    return (
+      <div className="sheet-rule-fields">
+        {config.skillBonus && (
+          <label>Perícia de {item.nome}
+            <select value={item.skillBonusSkill || ""}
+              onChange={event => {
+                const skill = event.target.value;
+                setInventario(previous => previous.map(gear => gear.id === item.id
+                  ? { ...gear, skillBonusSkill: skill, equipped: Boolean(skill) && gear.equipped }
+                  : gear));
+              }}>
+              <option value="">Selecione a perícia</option>
+              {skillsCatalog.filter(skill => !["Luta", "Pontaria"].includes(skill.nome)).map(skill =>
+                <option key={skill.nome} value={skill.nome}>{skill.nome}</option>
+              )}
+            </select>
+          </label>
+        )}
+        <button type="button" style={styles.btnStep}
+          aria-label={`${item.equipped ? "Desequipar" : "Equipar"} ${item.nome}`}
+          disabled={slotFull || missingSkill}
+          onClick={() => setInventario(previous => previous.map(gear => gear.id === item.id
+            ? { ...gear, equipped: !gear.equipped }
+            : gear))}>
+          {item.equipped ? "Desequipar" : "Equipar"}
+        </button>
+        {slotFull && <small>Limite em uso atingido. Desequipe outro item desse tipo.</small>}
+      </div>
+    );
   }
 
   function resetSkills() {
@@ -1586,14 +1699,22 @@ export default function AppContent() {
     if (
       !autoSkills.has(skillName) &&
       nextTraining !== "destreinado" &&
-      manualCount > freeChoicesAllowed
+      manualCount > freeChoicesAllowed + trainingPowerChoices
     ) {
       flashSkillsError(
-        `Você excedeu as perícias livres da classe. Limite atual: ${freeChoicesAllowed}.`
+        `Você excedeu as perícias livres. Limite atual: ${freeChoicesAllowed + trainingPowerChoices}.`
       );
       return;
     }
 
+    if (trainingRank[nextTraining] > trainingRank[skillStates[skillName]?.treino || "destreinado"]) {
+      const extra = Math.max(0, trainingPowerChoices - Math.max(0, manualCount - freeChoicesAllowed));
+      const proposed = trainingProgress(nextStates, classe, attrs.INT, nex, extra);
+      if (proposed.expert > proposed.maxExpert || proposed.veteran > proposed.maxVeteran) {
+        flashSkillsError("A ficha atingiu o limite de aumentos de Grau de Treinamento.");
+        return;
+      }
+    }
     setSkillsError("");
     setSkillStates(nextStates);
   }
@@ -1626,6 +1747,9 @@ export default function AppContent() {
       setPowerPicker({ slot, paranormal: true });
       return;
     }
+    if (paranormal && affinity.element && nex >= 50 && (slot === "versatility" || powerMilestones[slot] >= 50)) {
+      setAffinity(previous => previous.active ? previous : { ...previous, active: true });
+    }
     if (slot === "versatility") {
       setVersatility(paranormal
         ? { kind: "class", name: "Transcender", paranormal: option.nome }
@@ -1642,9 +1766,16 @@ export default function AppContent() {
         .filter((name, index) => index !== slot && activeClassPowerNames[index] === "Transcender");
       if (slot !== "versatility" && versatileParanormal) selectedElsewhere.push(versatileParanormal.nome);
       const repeatable = ["Aprender Ritual", "Resistir a Elemento", "Expansão de Conhecimento"];
-      return paranormalPowers
-        .filter(power => !selectedElsewhere.includes(power.nome) || repeatable.includes(power.nome))
-        .map(power => ({ ...power, id: power.nome }));
+      return paranormalPowers.flatMap(power => {
+        const copies = selectedElsewhere.filter(name => name === power.nome).length;
+        const canUpgrade = copies === 1 && activeAffinity && activeAffinity === power.elemento && power.desc.includes("Afinidade:");
+        if (copies && !canUpgrade && !repeatable.includes(power.nome)) return [];
+        return [{
+          ...power,
+          id: power.nome,
+          ...(canUpgrade && { subtitle: `${power.elemento} · Afinidade`, desc: power.desc.split("Afinidade:")[1].trim() }),
+        }];
+      });
     }
     const selectedElsewhere = activeClassPowerNames.filter((_, index) => index !== slot);
     if (slot !== "versatility" && versatilePower) selectedElsewhere.push(versatilePower.nome);
@@ -2525,6 +2656,45 @@ export default function AppContent() {
     );
   }
 
+  function renderRestPanel() {
+    return (
+      <details className="sheet-rule-panel">
+        <summary>Interlúdio · {restActionsUsed}/2 ações</summary>
+        <p>Use durante um interlúdio autorizado pelo mestre.</p>
+        <div className="sheet-rule-fields">
+          <label>Condição do descanso
+            <select value={rest.quality} onChange={event => setRest({ ...rest, quality: event.target.value })}>
+              <option value="precarious">Precária</option>
+              <option value="normal">Normal</option>
+              <option value="comfortable">Confortável</option>
+              <option value="luxury">Luxuosa</option>
+            </select>
+          </label>
+          <label>Outros participantes que relaxaram
+            <input type="number" min="0" max="100" value={rest.companions} disabled={rest.relaxed}
+              onChange={event => setRest({ ...rest, companions: Math.max(0, Math.min(100, Math.trunc(Number(event.target.value) || 0))) })} />
+          </label>
+        </div>
+        <div className="sheet-rule-actions">
+          <button type="button" style={styles.btnStep} disabled={!restAvailable || rest.slept} onClick={() => applyRest("slept")}>
+            {rest.slept ? "Já dormiu" : `Dormir · +${recovery.base} PV e PE`}
+          </button>
+          <button type="button" style={styles.btnStep} disabled={!restAvailable || rest.relaxed} onClick={() => applyRest("relaxed")}>
+            {rest.relaxed ? "Já relaxou" : `Relaxar · +${recovery.sanity} SAN`}
+          </button>
+          <button type="button" style={styles.btnStep} disabled={!restAvailable || rest.favoriteMeal || rest.relaxed}
+            onClick={() => setRest({ ...rest, favoriteMeal: true })}>
+            {rest.favoriteMeal ? "Prato favorito registrado" : "Prato favorito · +2 SAN ao relaxar"}
+          </button>
+          <button type="button" style={styles.btnStep} disabled={!restAvailable}
+            onClick={() => setRest({ ...rest, other: rest.other + 1 })}>Registrar outra ação</button>
+          <button type="button" style={styles.btnStep} disabled={restActionsUsed === 0}
+            onClick={() => setRest(STARTING_REST)}>Novo interlúdio</button>
+        </div>
+      </details>
+    );
+  }
+
   function renderCharacterPanel(actionTab, compact = false, section = "all") {
     const mandalaSize = compact
       ? Math.min(520, Math.floor((viewportWidth - 150) / 2))
@@ -2634,6 +2804,26 @@ export default function AppContent() {
                 color={colors.pe}
               />
               {renderSanity()}
+              {health.condition !== "normal" && (
+                <div className="sheet-vital-status" role="status">
+                  <strong>{healthStatus}</strong>
+                  {health.condition === "dying" && (
+                    <>
+                      {pvAtual <= 0 && <span>Inconsciente a 0 PV.</span>}
+                      {!combatScene && (
+                        <button type="button" style={styles.btnStep} onClick={() => setHealth(recordDyingTurn)}>
+                          Registrar início de turno
+                        </button>
+                      )}
+                      <button type="button" style={styles.btnStep}
+                        onClick={() => setHealth({ ...health, condition: pvAtual > 0 ? "normal" : "stable" })}>
+                        Confirmar estabilização
+                      </button>
+                      <small>Após sucesso em Medicina (DT 20) ou outro efeito que encerre a condição.</small>
+                    </>
+                  )}
+                </div>
+              )}
             </section>
 
             <div
@@ -2840,9 +3030,10 @@ export default function AppContent() {
                   >
                     <div style={{ textAlign: "center" }}>
                       <label style={{ ...styles.attrLabel, fontSize: "9px" }}>
-                        EQUIP.
+                        EQUIP. EXTRA
                       </label>
                       <input
+                        aria-label="Bônus manual de equipamento"
                         type="number"
                         value={defArmadura}
                         onChange={(e) =>
@@ -2850,6 +3041,7 @@ export default function AppContent() {
                         }
                         style={styles.inputSmall}
                       />
+                      {equipment.defense > 0 && <div style={styles.attrLabel}>EM USO +{equipment.defense}</div>}
                     </div>
                     <div style={{ textAlign: "center" }}>
                       <label style={{ ...styles.attrLabel, fontSize: "9px" }}>
@@ -2886,10 +3078,17 @@ export default function AppContent() {
                     <dt>Bloqueio</dt>
                     <dd>{rdBloqueio === null ? "Requer Fortitude treinada" : <><strong>{rdBloqueio}</strong> de RD corpo a corpo</>}</dd>
                   </div>
+                  <div>
+                    <dt>Contra-ataque</dt>
+                    <dd>{canCounter ? "Quando um ataque corpo a corpo contra você errar" : "Requer Luta treinada"}</dd>
+                  </div>
                 </dl>
-                <p>Uma reação especial de defesa por rodada. Declare antes da rolagem de ataque.</p>
+                <p>Uma reação especial de defesa por rodada. Declare Esquiva ou Bloqueio antes da rolagem de ataque.</p>
+                {equipment.heavyArmor && <p>Proteção pesada · RD 2 a balístico, corte, impacto e perfuração.</p>}
+                {withoutProtectionProficiency && <p>Proteção sem proficiência · −2d20 em testes de Força e Agilidade.</p>}
               </section>
 
+              {renderRestPanel()}
               {asaSheet && <ChromePanel key={selectedCharacterId} gear={gear} setGear={setGear} base={baseSAN} san={Math.min(sanAtual,maxSANCalculado)} setSan={setSanAtual} nex={nex} setNex={advanceWithVeil} />}
             </div>
           </div>
@@ -3263,6 +3462,30 @@ export default function AppContent() {
                   PODERES DA CLASSE
                 </h3>
                 {nex >= 50 && (
+                  <section className="sheet-rule-panel" aria-label="Afinidade elemental">
+                    <h4>Afinidade elemental</h4>
+                    {affinity.element ? (
+                      <p>{activeAffinity ? `Afinidade ativa com ${activeAffinity}. Dispensa componentes desse elemento. +20 em testes contra seus efeitos e −20 contra efeitos de ${OPPRESSOR_ELEMENTS[activeAffinity]}.`
+                        : `Conexão com ${affinity.element} registrada. A afinidade se ativa ao adquirir um poder paranormal por Transcender a partir de NEX 50%.`}</p>
+                    ) : (
+                      <div className="sheet-rule-fields">
+                        <label>Elemento de conexão
+                          <select value={affinityDraft} onChange={event => setAffinityDraft(event.target.value)}>
+                            <option value="">Selecione</option>
+                            {AFFINITY_ELEMENTS.map(element => <option key={element}>{element}</option>)}
+                          </select>
+                        </label>
+                        <button type="button" style={styles.btnStep} disabled={!affinityDraft}
+                          onClick={() => {
+                            const acquired = Boolean(versatileParanormal) || selectedParanormalPowers.some((name, index) =>
+                              name && activeClassPowerNames[index] === "Transcender" && powerMilestones[index] >= 50);
+                            setAffinity({ element: affinityDraft, active: acquired });
+                          }}>Confirmar conexão permanente</button>
+                      </div>
+                    )}
+                  </section>
+                )}
+                {nex >= 50 && (
                   <section aria-label="Versatilidade" style={{ ...styles.summaryCard, marginBottom: 12 }}>
                     <h4 style={{ margin: "0 0 6px" }}>Versatilidade · NEX 50%</h4>
                     <p style={{ fontSize: 12 }}>
@@ -3401,7 +3624,7 @@ export default function AppContent() {
                   </div>
                   <p className="sheet-skills-metrics">
                     <span><strong>Grau máximo</strong> {TRAINING_LABEL[trainingCap]}</span>
-                    <span><strong>Livres</strong> {freeChoicesUsed}/{freeChoicesAllowed}</span>
+                    <span><strong>Livres</strong> {freeChoicesUsed}/{freeChoicesAllowed + trainingPowerChoices}</span>
                     <span><strong>Treinadas</strong> {totalChosenTrained}/{expectedTrainedCount}</span>
                   </p>
                   <dl className="sheet-skills-sources">
@@ -3495,7 +3718,7 @@ export default function AppContent() {
                       </div>
                       <div>
                         <strong>Perícias livres:</strong> {freeChoicesUsed} /{" "}
-                        {freeChoicesAllowed}
+                        {freeChoicesAllowed + trainingPowerChoices}
                       </div>
                       <div>
                         <strong>Total treinadas:</strong> {totalChosenTrained} /{" "}
@@ -3519,6 +3742,12 @@ export default function AppContent() {
                     </button>
                   </div>
                 </div>
+              )}
+              {nex >= 35 && (
+                <p className="sheet-training-budget">
+                  <strong>Grau de Treinamento</strong> · Veterano ou superior {training.veteran}/{training.maxVeteran}
+                  {nex >= 70 && ` · Expert ${training.expert}/${training.maxExpert}`}
+                </p>
               )}
               <div
                 className="sheet-skills-table-frame"
@@ -3567,7 +3796,8 @@ export default function AppContent() {
                   </thead>
                   <tbody role="rowgroup">
                     {skillsCatalog.map((skill) => {
-                      const { auto, currentTraining, outros, bonus } = getSkillModifiers(skill.nome);
+                      const { auto, currentTraining, outros, fromEquipment, armorPenalty, bonus } = getSkillModifiers(skill.nome);
+                      const dicePenalty = withoutProtectionProficiency && ["AGI", "FOR"].includes(skill.attr);
                       const attrValue = attrs[skill.attr];
                       const theme = auto
                         ? TRAINING_THEME.auto
@@ -3626,8 +3856,10 @@ export default function AppContent() {
                               <span style={{ color: "#8f8f8f" }}>({attrValue})</span>
                             </span>
                             <span className="sheet-skill-dice-inline">({skill.attr}) ({attrValue})</span>
+                            {dicePenalty && <small title="Proteção sem proficiência"> −2d20</small>}
                           </td>
                           <td role="cell"
+                            title={[fromEquipment ? `Equipamento +${fromEquipment}` : "", armorPenalty ? "Proteção pesada −5" : ""].filter(Boolean).join(" · ") || undefined}
                             style={{
                               padding: "12px",
                               color: bonus > 0 ? theme.text : "#a0a0a0",
@@ -4049,6 +4281,7 @@ export default function AppContent() {
                           ))}
                         </select>
 
+                        {activeAffinity === ritual.elemento && <small>Afinidade · dispensa componentes.</small>}
                         {circleLocked && <small>Este círculo ainda não está disponível para a ficha.</small>}
                         <button
                           disabled={circleLocked}
@@ -4108,6 +4341,7 @@ export default function AppContent() {
         )}
         {actionTab === "combate" && (
           <div style={styles.container}>
+            {healthStatus && <p className="sheet-vital-status" role="status">{healthStatus}</p>}
             <div style={{ display: "flex", gap: "20px", flexWrap: "wrap" }}>
               {/* PAINEL DE RODADA (ESQUERDA) */}
               <div
@@ -5044,6 +5278,7 @@ export default function AppContent() {
                         </div>
                       )}
 
+                    {renderEquipmentControl(item)}
                     {/* Exibe o Painel de Detalhes de Combate/Uso se a arma/item tiver informações preenchidas */}
                     {(item.dano ||
                       item.critico ||
@@ -5701,7 +5936,7 @@ export default function AppContent() {
       >
         {syncIndicator}
         {/* ABA 1: STATUS (BIO-MONITOR) */}
-        {activeTab==='mesa' && <React.Suspense fallback={<p role="status">Abrindo a mesa virtual…</p>}><VirtualTabletop key={selectedMission} missionId={isUuid(selectedMission)?selectedMission:null} missionName={missions.find(m=>m.id===selectedMission)?.name} contentPack={contentPack} userId={user.id} manager={isDM} character={selectedCharacterId?{id:selectedCharacterId,name:nomePersonagem}:null} combat={missionCombat} onJoinCombat={joinCombat} onFinishOwnTurn={finishOwnTurn} onFinishCurrentTurn={finishCurrentTurn} onAdvanceRound={avancarRodada} renderCharacterPanel={renderCharacterPanel} renderCombatDirection={renderCombatDirection} workspace onExitWorkspace={() => {
+        {activeTab==='mesa' && <React.Suspense fallback={<p role="status">Abrindo a mesa virtual…</p>}><VirtualTabletop key={selectedMission} missionId={isUuid(selectedMission)?selectedMission:null} missionName={missions.find(m=>m.id===selectedMission)?.name} contentPack={contentPack} userId={user.id} manager={isDM} character={selectedCharacterId?{id:selectedCharacterId,name:nomePersonagem}:null} combat={missionCombat} healthStatus={healthStatus} onJoinCombat={joinCombat} onFinishOwnTurn={finishOwnTurn} onFinishCurrentTurn={finishCurrentTurn} onAdvanceRound={avancarRodada} renderCharacterPanel={renderCharacterPanel} renderCombatDirection={renderCombatDirection} workspace onExitWorkspace={() => {
           setTabletopPanel("");
           if (!setupComplete || !selectedCharacterId) setPreMissionReady(false);
           setActiveTab(tabletopReturnTab.current);
