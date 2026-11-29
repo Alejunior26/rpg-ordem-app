@@ -1,3 +1,5 @@
+import { cursedItemsCatalog } from "./cursedItems";
+
 export const NEX_VALUES = [
   5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80, 85, 90, 95, 99,
 ];
@@ -2036,6 +2038,7 @@ export const itemsCatalog = [
     grupo: "Itens Paranormais",
     desc: "Scanner de Manifestação Paranormal de (Elemento). Este item é composto por um dispositivo conectado a pequenos objetos amaldiçoados de uma entidade específica e adornado com uma série de sigilos. Ativar o scanner é uma ação padrão. Quando ativado, o scanner consome 1 PE por rodada do usuário, que sempre sabe a direção de todas as manifestações paranormais ativas (rituais, criaturas, itens amaldiçoados etc.) do elemento escolhido em alcance longo. Se o elemento principal de uma criatura for outro, mas ela tiver como complemento o elemento escolhido do scanner, também será detectada.",
   },
+  ...cursedItemsCatalog,
 ];
 
 

@@ -1,5 +1,5 @@
 import TabletopCombatDialog from "./components/TabletopCombatDialog";
-import PowerLibrary from "./components/PowerLibrary";
+import ChoiceLibrary from "./components/ChoiceLibrary";
 import { categoryLabels, maxRitualCircle, requisitionError, ritualLearningError } from "./domain/sheetLimits";
 import ChromePanel, { chromeLoad } from "./components/ChromePanel";
 import { useAuth } from "./auth/AuthProvider";
@@ -9,6 +9,11 @@ import { useMissionBestiary } from "./hooks/useMissionBestiary";
 import MissionLibrary, { BestiaryArtwork } from "./components/MissionLibrary";
 import ActionConditions from "./components/ActionConditions";
 import { resolveCombatMonster } from "./lib/combatBestiary";
+import { CURSED_ITEM_GROUP } from "./data/cursedItems";
+import {
+  AFFINITY_ELEMENTS, EQUIPMENT, STARTING_AFFINITY, STARTING_HEALTH, STARTING_REST,
+  gearBonuses, observeDyingTurn, recordDyingTurn, recoverResource, restRecovery, trainingProgress,
+} from "./domain/characterPlay";
 
 import {
   ATTR_KEYS,
@@ -29,6 +34,7 @@ import {
   originPowerName,
   originsData,
   paranormalPowers,
+  powerMilestones,
   rituaisCatalog,
   rulesByClass,
   skillsCatalog,
@@ -114,6 +120,47 @@ function monsterFromDraft(draft) {
     actions: parseMonsterActions(draft.actionsText),
   };
 }
+
+function itemCategoryAndSpace(item) {
+  const category = categoryLabels[item.cat] ?? item.cat;
+  return `Categoria ${category} · ${item.espacos} ${item.espacos === 1 ? "espaço" : "espaços"}`;
+}
+
+function itemCombatDetails(item) {
+  return [
+    item.dano && `Dano ${item.dano}`,
+    item.critico && `Crítico ${item.critico}`,
+    item.alcance && `Alcance ${item.alcance}`,
+    item.tipo && `Tipo ${item.tipo}`,
+  ].filter(Boolean).join(" · ");
+}
+
+const itemLibraryFilters = [
+  { id: "", label: "Todos" },
+  { id: "weapons", label: "Armas" },
+  { id: "ammo", label: "Munições" },
+  { id: "armor", label: "Proteções" },
+  { id: "general", label: "Geral" },
+  { id: "cursed", label: CURSED_ITEM_GROUP },
+];
+
+function itemLibraryGroup(group) {
+  if (group.startsWith("Armas ")) return "weapons";
+  if (group === "Munição") return "ammo";
+  if (group === "Proteção") return "armor";
+  if (group === CURSED_ITEM_GROUP) return "cursed";
+  return "general";
+}
+
+const itemLibraryOptions = itemsCatalog.map(item => ({
+  id: item.nome,
+  nome: item.nome,
+  subtitle: [item.grupo, item.elemento, itemCategoryAndSpace(item)].filter(Boolean).join(" · "),
+  details: itemCombatDetails(item),
+  desc: item.desc,
+  filter: itemLibraryGroup(item.grupo),
+  item,
+}));
 
 const styles = {
   selectField: {
@@ -491,6 +538,10 @@ export default function AppContent() {
   const [peAtual, setPeAtual] = useState(4);
   const [gear,setGear] = useState({installed:[], origin:"", chips:0});
   const [sanAtual, setSanAtual] = useState(12);
+  const [health, setHealth] = useState(STARTING_HEALTH);
+  const [rest, setRest] = useState(STARTING_REST);
+  const [affinity, setAffinity] = useState(STARTING_AFFINITY);
+  const [affinityDraft, setAffinityDraft] = useState("");
 
   const [classe, setClasse] = useState("Combatente");
   const [trilha, setTrilha] = useState(rulesByClass.Combatente.defaultTrilha);
@@ -583,6 +634,7 @@ export default function AppContent() {
   const [prestigio, setPrestigio] = useState(0);
   const [inventario, setInventario] = useState([]);
   const [itemAcquisition, setItemAcquisition] = useState("ordem");
+  const [itemLibraryOpen, setItemLibraryOpen] = useState(false);
 
   const [itemBaseSelecionado, setItemBaseSelecionado] = useState(null);
   const [modsSelecionadas, setModsSelecionadas] = useState([]);
@@ -625,16 +677,16 @@ export default function AppContent() {
     setSetupStep(1);
     setOriginLocked(false);
   }
-  const itemDescRef = useRef(null);
 
   const [expandedDesc, setExpandedDesc] = useState({});
   const [viewportWidth, setViewportWidth] = useState(
     typeof window !== "undefined" ? window.innerWidth : 1280
   );
 
-  const closeDialogs = useCallback(() => { setInfoModal(null); setIsRitualModalOpen(false); setNexPopup(null); setPowerPicker(null); }, []);
-  useDialogFocus(powerPicker ? "power-library" : infoModal ? "info" : isRitualModalOpen ? "ritual" : nexPopup ? "nex" : null, closeDialogs);
+  const closeDialogs = useCallback(() => { setInfoModal(null); setIsRitualModalOpen(false); setNexPopup(null); setPowerPicker(null); setItemLibraryOpen(false); }, []);
+  useDialogFocus(powerPicker ? "power-library" : itemLibraryOpen ? "item-library" : infoModal ? "info" : isRitualModalOpen ? "ritual" : nexPopup ? "nex" : null, closeDialogs);
   const [activeTab, setActiveTab] = useState("status");
+  const [archetypeSection, setArchetypeSection] = useState("profile");
   const [tabletopPanel, setTabletopPanel] = useState("");
   const tabletopReturnTab = useRef("status");
   const tabletopMode = activeTab === "mesa";
@@ -730,6 +782,9 @@ export default function AppContent() {
       peAtual: 4,
       gear: {installed:[], origin:"", chips:0},
       sanAtual: 12,
+      health: STARTING_HEALTH,
+      rest: STARTING_REST,
+      affinity: STARTING_AFFINITY,
       classe: "Combatente",
       trilha: rulesByClass.Combatente.defaultTrilha,
       classSkillChoices: ["", ""],
@@ -757,6 +812,9 @@ export default function AppContent() {
       pvAtual,
       peAtual,
       sanAtual,
+      health,
+      rest,
+      affinity,
       gear,
       classe,
       trilha,
@@ -777,6 +835,7 @@ export default function AppContent() {
     setNomePersonagem(data.nomePersonagem || "");
     setVersatility(data.versatility);
     setPowerPicker(null);
+    setItemLibraryOpen(false);
     setItemAcquisition("ordem");
     if (data.nex) {
       prevNexRef.current = data.nex;
@@ -793,6 +852,10 @@ export default function AppContent() {
     if (typeof data.peAtual === "number") setPeAtual(data.peAtual);
     setGear({...data.gear,installed:Array.isArray(data.gear?.installed)?data.gear.installed.filter(i=>[0,1,2].includes(i)):[]});
     if (typeof data.sanAtual === "number") setSanAtual(data.sanAtual);
+    setHealth({ ...STARTING_HEALTH, ...data.health });
+    setRest({ ...STARTING_REST, ...data.rest });
+    setAffinity({ ...STARTING_AFFINITY, ...data.affinity });
+    setAffinityDraft("");
     if (data.classe) setClasse(data.classe);
     if (data.trilha) setTrilha(data.trilha);
     if (Array.isArray(data.classSkillChoices)) setClassSkillChoices(data.classSkillChoices);
@@ -1046,6 +1109,7 @@ export default function AppContent() {
       alcance: itemBaseSelecionado.alcance || "",
       tipo: itemBaseSelecionado.tipo || "",
       desc: itemBaseSelecionado.desc || "",
+      ...(itemBaseSelecionado.elemento && { elemento: itemBaseSelecionado.elemento }),
     };
     let next = base;
     if (modsSelecionadas.length > 0) {
@@ -1056,12 +1120,7 @@ export default function AppContent() {
     }
     return next;
   }, [itemBaseSelecionado, modsSelecionadas, maldicoesSelecionadas]);
-
-  useEffect(() => {
-    if (!itemDescRef.current) return;
-    itemDescRef.current.style.height = "auto";
-    itemDescRef.current.style.height = `${itemDescRef.current.scrollHeight}px`;
-  }, [previewItem?.desc]);
+  const previewItemDetails = previewItem ? itemCombatDetails(previewItem) : "";
 
   useEffect(() => {
     if (canUseCursedItems) return;
@@ -1111,6 +1170,9 @@ export default function AppContent() {
     pvAtual,
     peAtual,
     sanAtual,
+    health,
+    rest,
+    affinity,
     gear,
     classe,
     trilha,
@@ -1141,9 +1203,15 @@ export default function AppContent() {
     }
     return contagem;
   }, [inventario]);
-  const itemLimitError = previewItem && itemAcquisition === "ordem"
-    ? requisitionError(previewItem.cat, categoriasUsadas, patenteInfo.limite)
-    : "";
+  const equipment = useMemo(() => gearBonuses(inventario), [inventario]);
+  let itemLimitError = "";
+  if (previewItem && itemBaseSelecionado.unico && inventario.some(item => item.nome === previewItem.nome)) {
+    itemLimitError = "Esta ficha já carrega esse item único.";
+  } else if (previewItem && itemAcquisition === "ordem") {
+    itemLimitError = itemBaseSelecionado.grupo === CURSED_ITEM_GROUP && !canUseCursedItems
+      ? "A requisição de itens amaldiçoados exige a patente de Agente Especial ou superior."
+      : requisitionError(previewItem.cat, categoriasUsadas, patenteInfo.limite);
+  }
   const occultist = classe === "Ocultista";
   const powerSlots = getPowerSlots(nex);
   const classPowerList = classPowers[classe] || [];
@@ -1161,6 +1229,16 @@ export default function AppContent() {
   const activeParanormalNames = selectedParanormalPowers.slice(0, powerSlots)
     .filter((name, index) => name && activeClassPowerNames[index] === "Transcender");
   if (versatileParanormal) activeParanormalNames.push(versatileParanormal.nome);
+  const activeAffinity = nex >= 50 && affinity.active ? affinity.element : "";
+  const affinityUpgraded = name => activeAffinity && activeParanormalNames.filter(power => power === name).length >= 2;
+  const trainingPowerChoices = 2 * ([...activeClassPowerNames, versatilePower?.nome]
+    .filter(power => power === "Treinamento em Perícia").length);
+  const hasHeavyProtection = nex >= 30 && classe === "Combatente" &&
+    (activeClassPowerNames.includes("Proteção Pesada") || versatilePower?.nome === "Proteção Pesada");
+  const withoutProtectionProficiency = inventario.some(item => item.equipped && (
+    (item.nome === "Proteção Leve" && occultist) ||
+    (["Proteção Pesada", "Escudo"].includes(item.nome) && !hasHeavyProtection)
+  ));
   const transcendCount = activeClassPowerNames.filter(power => power === "Transcender").length
     + Number(Boolean(versatileParanormal));
   const learnRitualSlots = Math.min(attrs.INT, activeParanormalNames.filter(p => p === "Aprender Ritual").length);
@@ -1256,7 +1334,7 @@ export default function AppContent() {
     classe === "Ocultista" && trilha === "Intuitivo" && nex >= 40
       ? limitePE + attrs.PRE
       : limitePE;
-  const defesaTotal = 10 + attrs.AGI + defArmadura + defOutros;
+  const defesaTotal = 10 + attrs.AGI + defArmadura + equipment.defense + defOutros;
 
   // 👇 NOVA MATEMÁTICA: LENDO OS PODERES PASSIVOS 👇
   const temSangueDeFerro = activeParanormalNames.includes("Sangue de Ferro");
@@ -1268,7 +1346,9 @@ export default function AppContent() {
 
   const bonusPV =
     (temSangueDeFerro ? nivel * 2 : 0) + (temCascaGrossa ? nivel * 1 : 0);
-  const bonusPE = temPotencialAprimorado ? nivel * 1 : 0;
+  const peByPower = Number(temPotencialAprimorado)
+    + Number(activeAffinity === "Morte" && affinityUpgraded("Potencial Aprimorado"));
+  const bonusPE = nivel * peByPower;
 
   const maxPVCalculado =
     regra.pvBase +
@@ -1290,12 +1370,45 @@ export default function AppContent() {
   const asaSheet = contentPack === "asa_tower_2077" &&
     playerCharacters.some(character => character.id === selectedCharacterId && character.missionId === selectedMission);
   const maxSANCalculado = asaSheet ? Math.max(1,baseSAN - 4 * chromeLoad(gear.installed)) : baseSAN;
+  const combatActor = combatParticipants.find(participant => participant.userId === user.id);
+  const joinedSheet = combatActor && (
+    combatActor.nome === nomePersonagem ||
+    playerCharacters.some(character => character.id === selectedCharacterId && character.name === combatActor.nome)
+  );
+  const combatScene = joinedSheet && missionCombat.state?.reset_at
+    ? `${selectedMission}:${missionCombat.state.reset_at}` : "";
+  const startedRound = combatScene && (turnOrder[turnIndex] === user.id || turnDoneBy.includes(user.id)) ? rodadaAtual : 0;
+  const healthStatus = {
+    dying: `Morrendo · ${health.turns}/3 turnos iniciados nesta cena.`,
+    stable: "Estabilizado · inconsciente enquanto estiver a 0 PV.",
+    dead: "Morto · 3 turnos iniciados morrendo nesta cena.",
+  }[health.condition];
+  useEffect(() => {
+    if (!preMissionReady || !selectedCharacterId || hydratedCharacterId !== selectedCharacterId) return;
+    setHealth(previous => observeDyingTurn(previous, pvAtual, combatScene, startedRound));
+  }, [preMissionReady, hydratedCharacterId, selectedCharacterId, pvAtual, combatScene, startedRound]);
+
+  const recovery = restRecovery(limitePE, rest);
+  const restActionsUsed = Number(rest.slept) + Number(rest.relaxed) + Number(rest.favoriteMeal) + rest.other;
+  const restAvailable = health.condition !== "dead" && health.condition !== "dying" && restActionsUsed < 2;
+
+  function applyRest(action) {
+    if (!restAvailable || rest[action]) return;
+    if (action === "slept") {
+      setPvAtual(current => recoverResource(current, maxPVCalculado, recovery.base));
+      setPeAtual(current => recoverResource(current, maxPECalculado, recovery.base));
+    } else {
+      setSanAtual(current => recoverResource(current, maxSANCalculado, recovery.sanity));
+    }
+    setRest(previous => ({ ...previous, [action]: true }));
+  }
+
   function advanceWithVeil(nextNex) {
     const steps = (nextNex - nex) / 5;
     const nextPVBonus = (temSangueDeFerro ? 2 * (nivel + steps) : 0)
       + (classe === "Combatente" && trilha === "Tropa de Choque" && nextNex >= 10 ? nivel + steps : 0);
     setPvAtual(current => current + steps * (regra.pvNivel + attrs.VIG) + nextPVBonus - bonusPV);
-    setPeAtual(current => current + steps * (regra.peNivel + attrs.PRE + (temPotencialAprimorado ? 1 : 0)));
+    setPeAtual(current => current + steps * (regra.peNivel + attrs.PRE + peByPower));
     const newSanCap = Math.max(1, baseSAN + steps * regra.sanNivel - 4 * chromeLoad(gear.installed));
     setSanAtual(current => Math.min(current,maxSANCalculado) + newSanCap - maxSANCalculado);
     setNex(nextNex);
@@ -1337,6 +1450,15 @@ export default function AppContent() {
   const originSkills = originsData[origin] ?? [];
   const fixedClassSkills = classSkillChoices.filter(Boolean);
   const freeChoicesAllowed = regra.freeChoicesBase + attrs.INT;
+  const reflexos = getSkillModifiers("Reflexos");
+  const fortitude = getSkillModifiers("Fortitude");
+  const luta = getSkillModifiers("Luta");
+  const canCounter = luta.currentTraining !== "destreinado";
+  const counterDice = attrs.FOR === 0 ? 2 : attrs.FOR;
+  const counterBonus = luta.bonus < 0 ? `− ${Math.abs(luta.bonus)}` : `+ ${luta.bonus}`;
+  const defesaEsquiva = reflexos.currentTraining === "destreinado" ? null : defesaTotal + reflexos.bonus;
+  const bonusCascaGrossa = temCascaGrossa || versatileTrail?.nome === "Casca Grossa" ? attrs.VIG : 0;
+  const rdBloqueio = fortitude.currentTraining === "destreinado" ? null : Math.max(0, fortitude.bonus + bonusCascaGrossa);
 
   const manualChosenSkills = useMemo(() => {
     const autoSkills = new Set([...originSkills, ...fixedClassSkills]);
@@ -1357,6 +1479,8 @@ export default function AppContent() {
 
   const expectedTrainedCount = 2 + fixedClassSkills.length + freeChoicesAllowed;
   const freeChoicesUsed = manualChosenSkills.length;
+  const extraPromotions = Math.max(0, trainingPowerChoices - Math.max(0, freeChoicesUsed - freeChoicesAllowed));
+  const training = trainingProgress(skillStates, classe, attrs.INT, nex, extraPromotions);
 
   function flashAttrError(message) {
     setAttrError(message);
@@ -1427,6 +1551,57 @@ export default function AppContent() {
     return (
       (originLocked && originSkills.includes(skillName)) ||
       fixedClassSkills.includes(skillName)
+    );
+  }
+
+  function getSkillModifiers(skillName) {
+    const auto = isAutoTrained(skillName);
+    const skill = skillStates[skillName];
+    const selectedTraining = skill?.treino || "destreinado";
+    const currentTraining = auto && selectedTraining === "destreinado" ? "treinado" : selectedTraining;
+    const outros = skill?.outros || 0;
+    const fromEquipment = equipment.skills[skillName] || 0;
+    const armorPenalty = equipment.heavyArmor && skillsCatalog.find(known => known.nome === skillName)?.carga ? 5 : 0;
+    const fromAffinity = skillName === "Fortitude" && activeAffinity === "Sangue" && affinityUpgraded("Sangue de Ferro") ? 5 : 0;
+    return { auto, currentTraining, outros, fromEquipment, armorPenalty, bonus: TRAINING_BONUS[currentTraining] + outros + fromEquipment + fromAffinity - armorPenalty };
+  }
+
+  function renderEquipmentControl(item) {
+    const config = EQUIPMENT[item.nome];
+    if (!config) return null;
+    const slotFull = !item.equipped && inventario.filter(gear =>
+      gear.equipped && EQUIPMENT[gear.nome]?.slot === config.slot
+    ).length >= config.limit;
+    const missingSkill = Boolean(config.skillBonus && !item.skillBonusSkill);
+
+    return (
+      <div className="sheet-rule-fields">
+        {config.skillBonus && (
+          <label>Perícia de {item.nome}
+            <select value={item.skillBonusSkill || ""}
+              onChange={event => {
+                const skill = event.target.value;
+                setInventario(previous => previous.map(gear => gear.id === item.id
+                  ? { ...gear, skillBonusSkill: skill, equipped: Boolean(skill) && gear.equipped }
+                  : gear));
+              }}>
+              <option value="">Selecione a perícia</option>
+              {skillsCatalog.filter(skill => !["Luta", "Pontaria"].includes(skill.nome)).map(skill =>
+                <option key={skill.nome} value={skill.nome}>{skill.nome}</option>
+              )}
+            </select>
+          </label>
+        )}
+        <button type="button" style={styles.btnStep}
+          aria-label={`${item.equipped ? "Desequipar" : "Equipar"} ${item.nome}`}
+          disabled={slotFull || missingSkill}
+          onClick={() => setInventario(previous => previous.map(gear => gear.id === item.id
+            ? { ...gear, equipped: !gear.equipped }
+            : gear))}>
+          {item.equipped ? "Desequipar" : "Equipar"}
+        </button>
+        {slotFull && <small>Limite em uso atingido. Desequipe outro item desse tipo.</small>}
+      </div>
     );
   }
 
@@ -1527,14 +1702,22 @@ export default function AppContent() {
     if (
       !autoSkills.has(skillName) &&
       nextTraining !== "destreinado" &&
-      manualCount > freeChoicesAllowed
+      manualCount > freeChoicesAllowed + trainingPowerChoices
     ) {
       flashSkillsError(
-        `Você excedeu as perícias livres da classe. Limite atual: ${freeChoicesAllowed}.`
+        `Você excedeu as perícias livres. Limite atual: ${freeChoicesAllowed + trainingPowerChoices}.`
       );
       return;
     }
 
+    if (trainingRank[nextTraining] > trainingRank[skillStates[skillName]?.treino || "destreinado"]) {
+      const extra = Math.max(0, trainingPowerChoices - Math.max(0, manualCount - freeChoicesAllowed));
+      const proposed = trainingProgress(nextStates, classe, attrs.INT, nex, extra);
+      if (proposed.expert > proposed.maxExpert || proposed.veteran > proposed.maxVeteran) {
+        flashSkillsError("A ficha atingiu o limite de aumentos de Grau de Treinamento.");
+        return;
+      }
+    }
     setSkillsError("");
     setSkillStates(nextStates);
   }
@@ -1567,6 +1750,9 @@ export default function AppContent() {
       setPowerPicker({ slot, paranormal: true });
       return;
     }
+    if (paranormal && affinity.element && nex >= 50 && (slot === "versatility" || powerMilestones[slot] >= 50)) {
+      setAffinity(previous => previous.active ? previous : { ...previous, active: true });
+    }
     if (slot === "versatility") {
       setVersatility(paranormal
         ? { kind: "class", name: "Transcender", paranormal: option.nome }
@@ -1583,9 +1769,16 @@ export default function AppContent() {
         .filter((name, index) => index !== slot && activeClassPowerNames[index] === "Transcender");
       if (slot !== "versatility" && versatileParanormal) selectedElsewhere.push(versatileParanormal.nome);
       const repeatable = ["Aprender Ritual", "Resistir a Elemento", "Expansão de Conhecimento"];
-      return paranormalPowers
-        .filter(power => !selectedElsewhere.includes(power.nome) || repeatable.includes(power.nome))
-        .map(power => ({ ...power, id: power.nome }));
+      return paranormalPowers.flatMap(power => {
+        const copies = selectedElsewhere.filter(name => name === power.nome).length;
+        const canUpgrade = copies === 1 && activeAffinity && activeAffinity === power.elemento && power.desc.includes("Afinidade:");
+        if (copies && !canUpgrade && !repeatable.includes(power.nome)) return [];
+        return [{
+          ...power,
+          id: power.nome,
+          ...(canUpgrade && { subtitle: `${power.elemento} · Afinidade`, desc: power.desc.split("Afinidade:")[1].trim() }),
+        }];
+      });
     }
     const selectedElsewhere = activeClassPowerNames.filter((_, index) => index !== slot);
     if (slot !== "versatility" && versatilePower) selectedElsewhere.push(versatilePower.nome);
@@ -2466,7 +2659,56 @@ export default function AppContent() {
     );
   }
 
-  function renderCharacterPanel(actionTab, compact = false) {
+  function renderRestPanel() {
+    return (
+      <details className="sheet-rule-panel">
+        <summary>Interlúdio · {restActionsUsed}/2 ações</summary>
+        <p>Use durante um interlúdio autorizado pelo mestre.</p>
+        <div className="sheet-rule-fields">
+          <label>Condição do descanso
+            <select value={rest.quality} onChange={event => setRest({ ...rest, quality: event.target.value })}>
+              <option value="precarious">Precária</option>
+              <option value="normal">Normal</option>
+              <option value="comfortable">Confortável</option>
+              <option value="luxury">Luxuosa</option>
+            </select>
+          </label>
+          <label>Outros participantes que relaxaram
+            <input type="number" min="0" max="100" value={rest.companions} disabled={rest.relaxed}
+              onChange={event => setRest({ ...rest, companions: Math.max(0, Math.min(100, Math.trunc(Number(event.target.value) || 0))) })} />
+          </label>
+        </div>
+        <div className="sheet-rule-actions">
+          <button type="button" style={styles.btnStep} disabled={!restAvailable || rest.slept} onClick={() => applyRest("slept")}>
+            {rest.slept ? "Já dormiu" : `Dormir · +${recovery.base} PV e PE`}
+          </button>
+          <button type="button" style={styles.btnStep} disabled={!restAvailable || rest.relaxed} onClick={() => applyRest("relaxed")}>
+            {rest.relaxed ? "Já relaxou" : `Relaxar · +${recovery.sanity} SAN`}
+          </button>
+          <button type="button" style={styles.btnStep} disabled={!restAvailable || rest.favoriteMeal || rest.relaxed}
+            onClick={() => setRest({ ...rest, favoriteMeal: true })}>
+            {rest.favoriteMeal ? "Prato favorito registrado" : "Prato favorito · +2 SAN ao relaxar"}
+          </button>
+          <button type="button" style={styles.btnStep} disabled={!restAvailable}
+            onClick={() => setRest({ ...rest, other: rest.other + 1 })}>Registrar outra ação</button>
+          <button type="button" style={styles.btnStep} disabled={restActionsUsed === 0}
+            onClick={() => setRest(STARTING_REST)}>Novo interlúdio</button>
+        </div>
+      </details>
+    );
+  }
+
+  function renderCharacterPanel(actionTab, compact = false, section = "all") {
+    const detailedSkillsButton = !isMobile && !tabletopMode && (
+      <button
+        type="button"
+        title="Ver perícias em detalhes"
+        style={{ ...styles.btnStep, color: colors.brand, borderColor: colors.border }}
+        onClick={() => setActiveTab("pericias")}
+      >
+        Ver detalhado
+      </button>
+    );
     const mandalaSize = compact
       ? Math.min(520, Math.floor((viewportWidth - 150) / 2))
       : isSmallMobile ? 320 : isMobile ? 390 : 520;
@@ -2491,6 +2733,9 @@ export default function AppContent() {
               <small style={{ color: "#4a4a4a" }}>
                 SYSTEM_VERSION: v6.0 [RULES_PATCHED]
               </small>
+              {!compact && detailedSkillsButton && (
+                <div className="sheet-bio-skills-link">{detailedSkillsButton}</div>
+              )}
             </div>
 
             {/* NOME DO PERSONAGEM - INPUT COM SUPABASE */}
@@ -2575,6 +2820,26 @@ export default function AppContent() {
                 color={colors.pe}
               />
               {renderSanity()}
+              {health.condition !== "normal" && (
+                <div className="sheet-vital-status" role="status">
+                  <strong>{healthStatus}</strong>
+                  {health.condition === "dying" && (
+                    <>
+                      {pvAtual <= 0 && <span>Inconsciente a 0 PV.</span>}
+                      {!combatScene && (
+                        <button type="button" style={styles.btnStep} onClick={() => setHealth(recordDyingTurn)}>
+                          Registrar início de turno
+                        </button>
+                      )}
+                      <button type="button" style={styles.btnStep}
+                        onClick={() => setHealth({ ...health, condition: pvAtual > 0 ? "normal" : "stable" })}>
+                        Confirmar estabilização
+                      </button>
+                      <small>Após sucesso em Medicina (DT 20) ou outro efeito que encerre a condição.</small>
+                    </>
+                  )}
+                </div>
+              )}
             </section>
 
             <div
@@ -2781,9 +3046,10 @@ export default function AppContent() {
                   >
                     <div style={{ textAlign: "center" }}>
                       <label style={{ ...styles.attrLabel, fontSize: "9px" }}>
-                        EQUIP.
+                        EQUIP. EXTRA
                       </label>
                       <input
+                        aria-label="Bônus manual de equipamento"
                         type="number"
                         value={defArmadura}
                         onChange={(e) =>
@@ -2791,6 +3057,7 @@ export default function AppContent() {
                         }
                         style={styles.inputSmall}
                       />
+                      {equipment.defense > 0 && <div style={styles.attrLabel}>EM USO +{equipment.defense}</div>}
                     </div>
                     <div style={{ textAlign: "center" }}>
                       <label style={{ ...styles.attrLabel, fontSize: "9px" }}>
@@ -2817,6 +3084,44 @@ export default function AppContent() {
                 </div>
               </div>
 
+              <section className="sheet-defense-reactions" aria-label="Reações de defesa">
+                <dl>
+                  <div>
+                    <dt>Esquiva</dt>
+                    <dd>
+                      {defesaEsquiva === null
+                        ? <><strong aria-hidden="true">—</strong><span className="reaction-detail">Requer Reflexos treinado</span></>
+                        : <><strong>{defesaEsquiva}</strong> de Defesa<span className="reaction-detail">Defesa total + bônus de Reflexos</span></>}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>Bloqueio</dt>
+                    <dd>
+                      {rdBloqueio === null
+                        ? <><strong aria-hidden="true">—</strong><span className="reaction-detail">Requer Fortitude treinada</span></>
+                        : <><strong>{rdBloqueio}</strong> de RD corpo a corpo<span className="reaction-detail">{bonusCascaGrossa ? "Fortitude + Vigor (Casca Grossa)" : "Bônus de Fortitude"}</span></>}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>Contra-ataque</dt>
+                    <dd>
+                      {canCounter ? (
+                        <>
+                          <strong>{counterDice}d20 {counterBonus}</strong>
+                          <span className="reaction-detail">Luta com FOR{attrs.FOR === 0 ? " · use o menor dado" : ""}</span>
+                          <span className="reaction-detail">Quando um ataque corpo a corpo contra você errar</span>
+                        </>
+                      ) : <><strong aria-hidden="true">—</strong><span className="reaction-detail">Requer Luta treinada</span></>}
+                    </dd>
+                  </div>
+                </dl>
+                <p>Uma reação especial de defesa por rodada. Declare Esquiva ou Bloqueio antes da rolagem de ataque.</p>
+                {canCounter && <p>No contra-ataque, ajuste a rolagem conforme a arma e os efeitos da cena.</p>}
+                {equipment.heavyArmor && <p>Proteção pesada · RD 2 a balístico, corte, impacto e perfuração.</p>}
+                {withoutProtectionProficiency && <p>Proteção sem proficiência · −2d20 em testes de Força e Agilidade.</p>}
+              </section>
+
+              {renderRestPanel()}
               {asaSheet && <ChromePanel key={selectedCharacterId} gear={gear} setGear={setGear} base={baseSAN} san={Math.min(sanAtual,maxSANCalculado)} setSan={setSanAtual} nex={nex} setNex={advanceWithVeil} />}
             </div>
           </div>
@@ -2825,7 +3130,8 @@ export default function AppContent() {
         {/* ABA 2: ARQUÉTIPO (CLASSE E ORIGEM) */}
         {actionTab === "classe" && (
           <div style={styles.container}>
-            <div style={styles.statusBox}>
+            <div style={isMobile ? { ...styles.statusBox, padding: "14px" } : styles.statusBox}>
+              {section !== "powers" && (<>
               <h2 style={styles.sectionTitle}>PROFILER_ARQUÉTIPO</h2>
               {profileError && (
                 <div
@@ -3045,13 +3351,16 @@ export default function AppContent() {
                   </button>
                 </div>
               </div>
+              </>)}
 
+              {section !== "profile" && (<>
               <div
                 style={{
                   display: "flex",
                   justifyContent: "space-between",
                   alignItems: "baseline",
-                  margin: "22px 0 15px",
+                  gap: section === "powers" ? "8px" : undefined,
+                  margin: section === "powers" ? "0 0 15px" : "22px 0 15px",
                 }}
               >
                 <h3
@@ -3186,6 +3495,30 @@ export default function AppContent() {
                   PODERES DA CLASSE
                 </h3>
                 {nex >= 50 && (
+                  <section className="sheet-rule-panel" aria-label="Afinidade elemental">
+                    <h4>Afinidade elemental</h4>
+                    {affinity.element ? (
+                      <p>{activeAffinity ? `Afinidade ativa com ${activeAffinity}. Dispensa componentes desse elemento. +20 em testes contra seus efeitos e −20 contra efeitos de ${OPPRESSOR_ELEMENTS[activeAffinity]}.`
+                        : `Conexão com ${affinity.element} registrada. A afinidade se ativa ao adquirir um poder paranormal por Transcender a partir de NEX 50%.`}</p>
+                    ) : (
+                      <div className="sheet-rule-fields">
+                        <label>Elemento de conexão
+                          <select value={affinityDraft} onChange={event => setAffinityDraft(event.target.value)}>
+                            <option value="">Selecione</option>
+                            {AFFINITY_ELEMENTS.map(element => <option key={element}>{element}</option>)}
+                          </select>
+                        </label>
+                        <button type="button" style={styles.btnStep} disabled={!affinityDraft}
+                          onClick={() => {
+                            const acquired = Boolean(versatileParanormal) || selectedParanormalPowers.some((name, index) =>
+                              name && activeClassPowerNames[index] === "Transcender" && powerMilestones[index] >= 50);
+                            setAffinity({ element: affinityDraft, active: acquired });
+                          }}>Confirmar conexão permanente</button>
+                      </div>
+                    )}
+                  </section>
+                )}
+                {nex >= 50 && (
                   <section aria-label="Versatilidade" style={{ ...styles.summaryCard, marginBottom: 12 }}>
                     <h4 style={{ margin: "0 0 6px" }}>Versatilidade · NEX 50%</h4>
                     <p style={{ fontSize: 12 }}>
@@ -3302,6 +3635,7 @@ export default function AppContent() {
                   })}
                 </div>
               </div>
+              </>)}
             </div>
           </div>
         )}
@@ -3309,21 +3643,33 @@ export default function AppContent() {
         {actionTab === "pericias" && (
           <div className="sheet-skills-panel" style={styles.container}>
             <div className="sheet-skills" style={styles.statusBox}>
+              {!compact && !isMobile && !tabletopMode && (
+                <button
+                  type="button"
+                  style={{ ...styles.btnStep, marginBottom: 12, color: colors.brand, borderColor: colors.border }}
+                  onClick={() => setActiveTab("status")}
+                >
+                  <span aria-hidden="true">← </span>Voltar ao Bio-Monitor
+                </button>
+              )}
               {compact ? (
                 <header className="sheet-skills-header">
                   <div className="sheet-skills-heading-row">
                     <h2>Perícias</h2>
-                    <button
-                      type="button"
-                      onClick={resetSkills}
-                      style={{ ...styles.btnStep, borderColor: colors.pv, color: colors.pv }}
-                    >
-                      Resetar perícias
-                    </button>
+                    <div className="sheet-skills-heading-actions">
+                      {detailedSkillsButton}
+                      <button
+                        type="button"
+                        onClick={resetSkills}
+                        style={{ ...styles.btnStep, borderColor: colors.pv, color: colors.pv }}
+                      >
+                        Resetar perícias
+                      </button>
+                    </div>
                   </div>
                   <p className="sheet-skills-metrics">
                     <span><strong>Grau máximo</strong> {TRAINING_LABEL[trainingCap]}</span>
-                    <span><strong>Livres</strong> {freeChoicesUsed}/{freeChoicesAllowed}</span>
+                    <span><strong>Livres</strong> {freeChoicesUsed}/{freeChoicesAllowed + trainingPowerChoices}</span>
                     <span><strong>Treinadas</strong> {totalChosenTrained}/{expectedTrainedCount}</span>
                   </p>
                   <dl className="sheet-skills-sources">
@@ -3417,7 +3763,7 @@ export default function AppContent() {
                       </div>
                       <div>
                         <strong>Perícias livres:</strong> {freeChoicesUsed} /{" "}
-                        {freeChoicesAllowed}
+                        {freeChoicesAllowed + trainingPowerChoices}
                       </div>
                       <div>
                         <strong>Total treinadas:</strong> {totalChosenTrained} /{" "}
@@ -3442,6 +3788,12 @@ export default function AppContent() {
                   </div>
                 </div>
               )}
+              {nex >= 35 && (
+                <p className="sheet-training-budget">
+                  <strong>Grau de Treinamento</strong> · Veterano ou superior {training.veteran}/{training.maxVeteran}
+                  {nex >= 70 && ` · Expert ${training.expert}/${training.maxExpert}`}
+                </p>
+              )}
               <div
                 className="sheet-skills-table-frame"
                 style={{
@@ -3452,16 +3804,17 @@ export default function AppContent() {
                 }}
               >
                 <table
+                  role="table"
                   aria-label="Tabela de perícias"
                   className="sheet-skills-table"
                   style={{
                     width: "100%",
                     borderCollapse: "collapse",
-                    minWidth: compact ? "475px" : isMobile ? "610px" : "760px",
+                    minWidth: compact ? "475px" : "760px",
                   }}
                 >
-                  <thead>
-                    <tr>
+                  <thead role="rowgroup">
+                    <tr role="row">
                       {[
                         "PERÍCIA",
                         "DADOS",
@@ -3471,6 +3824,7 @@ export default function AppContent() {
                         "GRAU",
                       ].map((header) => (
                         <th
+                          scope="col"
                           key={header}
                           style={{
                             textAlign: "left",
@@ -3485,16 +3839,10 @@ export default function AppContent() {
                       ))}
                     </tr>
                   </thead>
-                  <tbody>
+                  <tbody role="rowgroup">
                     {skillsCatalog.map((skill) => {
-                      const auto = isAutoTrained(skill.nome);
-                      const currentTraining = auto
-                        ? skillStates[skill.nome]?.treino === "destreinado"
-                          ? "treinado"
-                          : skillStates[skill.nome]?.treino || "treinado"
-                        : skillStates[skill.nome]?.treino || "destreinado";
-                      const outros = skillStates[skill.nome]?.outros || 0;
-                      const bonus = TRAINING_BONUS[currentTraining] + outros;
+                      const { auto, currentTraining, outros, fromEquipment, armorPenalty, bonus } = getSkillModifiers(skill.nome);
+                      const dicePenalty = withoutProtectionProficiency && ["AGI", "FOR"].includes(skill.attr);
                       const attrValue = attrs[skill.attr];
                       const theme = auto
                         ? TRAINING_THEME.auto
@@ -3504,13 +3852,14 @@ export default function AppContent() {
 
                       return (
                         <tr
+                          role="row"
                           key={skill.nome}
                           style={{
                             borderBottom: "1px solid rgba(255,255,255,0.05)",
                             boxShadow: auto ? TRAINING_THEME.auto.glow : "none",
                           }}
                         >
-                          <td style={{ padding: "12px" }}>
+                          <td role="cell" className="sheet-skill-name" style={{ padding: "12px" }}>
                             <div
                               style={{
                                 display: "flex",
@@ -3524,6 +3873,7 @@ export default function AppContent() {
                               }}
                             >
                               <span
+                                className="sheet-skill-mark"
                                 style={{
                                   color: theme.text,
                                   textShadow: theme.glow,
@@ -3538,7 +3888,7 @@ export default function AppContent() {
                               </span>
                             </div>
                           </td>
-                          <td
+                          <td role="cell"
                             style={{
                               padding: "12px",
                               color: auto
@@ -3546,12 +3896,15 @@ export default function AppContent() {
                                 : "#d8d8d8",
                             }}
                           >
-                            ( {skill.attr} ){" "}
-                            <span style={{ color: "#8f8f8f" }}>
-                              ({attrValue})
+                            <span className="sheet-skill-dice-wide">
+                              ( {skill.attr} ){" "}
+                              <span style={{ color: "#8f8f8f" }}>({attrValue})</span>
                             </span>
+                            <span className="sheet-skill-dice-inline">({skill.attr}) ({attrValue})</span>
+                            {dicePenalty && <small title="Proteção sem proficiência"> −2d20</small>}
                           </td>
-                          <td
+                          <td role="cell"
+                            title={[fromEquipment ? `Equipamento +${fromEquipment}` : "", armorPenalty ? "Proteção pesada −5" : ""].filter(Boolean).join(" · ") || undefined}
                             style={{
                               padding: "12px",
                               color: bonus > 0 ? theme.text : "#a0a0a0",
@@ -3563,7 +3916,7 @@ export default function AppContent() {
                           >
                             {bonus}
                           </td>
-                          <td style={{ padding: "12px" }}>
+                          <td role="cell" style={{ padding: "12px" }}>
                             <span
                               style={{
                                 color:
@@ -3579,8 +3932,9 @@ export default function AppContent() {
                               {TRAINING_LABEL[currentTraining]}
                             </span>
                           </td>
-                          <td style={{ padding: "12px" }}>
+                          <td role="cell" className="sheet-skill-other" style={{ padding: "12px" }}>
                             <input
+                              aria-label={`Outros bônus de ${skill.nome}`}
                               type="number"
                               value={outros}
                               onChange={(e) =>
@@ -3598,8 +3952,9 @@ export default function AppContent() {
                               }}
                             />
                           </td>
-                          <td style={{ padding: "12px" }}>
+                          <td role="cell" className="sheet-skill-grade" style={{ padding: "12px" }}>
                             <select
+                              aria-label={`Grau de ${skill.nome}`}
                               value={currentTraining}
                               onChange={(e) =>
                                 setSkillTraining(skill.nome, e.target.value)
@@ -3617,7 +3972,7 @@ export default function AppContent() {
                                     : "none",
                               }}
                             >
-                              <option value="destreinado">Destreinado</option>
+                              <option value="destreinado">{isSmallMobile ? "Sem treino" : "Destreinado"}</option>
                               <option value="treinado">Treinado</option>
                               <option value="veterano">Veterano</option>
                               <option value="expert">Expert</option>
@@ -3667,7 +4022,7 @@ export default function AppContent() {
         {/* ABA 4: RITUAIS */}
         {actionTab === "rituais" && (
           <div style={styles.container}>
-            <div style={styles.statusBox}>
+            <div style={isMobile ? { ...styles.statusBox, padding: "14px" } : styles.statusBox}>
               <h2 style={styles.sectionTitle}>MÓDULO_DE_RITUAIS</h2>
               {renderSanity()}
               <p>{ritualLimit ? `Círculo disponível até o ${ritualLimit}º` : "A ficha ainda não pode aprender rituais."}</p>
@@ -3971,6 +4326,7 @@ export default function AppContent() {
                           ))}
                         </select>
 
+                        {activeAffinity === ritual.elemento && <small>Afinidade · dispensa componentes.</small>}
                         {circleLocked && <small>Este círculo ainda não está disponível para a ficha.</small>}
                         <button
                           disabled={circleLocked}
@@ -4030,6 +4386,7 @@ export default function AppContent() {
         )}
         {actionTab === "combate" && (
           <div style={styles.container}>
+            {healthStatus && <p className="sheet-vital-status" role="status">{healthStatus}</p>}
             <div style={{ display: "flex", gap: "20px", flexWrap: "wrap" }}>
               {/* PAINEL DE RODADA (ESQUERDA) */}
               <div
@@ -4407,15 +4764,8 @@ export default function AppContent() {
               </div>
 
               {/* CARD DE CARGA E LIMITES */}
-              <div
-                style={{
-                  display: "flex",
-                  gap: "15px",
-                  marginBottom: "20px",
-                  flexWrap: "wrap",
-                }}
-              >
-                <div style={{ ...styles.summaryCard, flex: 1 }}>
+              <div className="sheet-inventory-summary">
+                <div style={styles.summaryCard}>
                   <div
                     style={{
                       display: "flex",
@@ -4468,51 +4818,32 @@ export default function AppContent() {
                   )}
                 </div>
 
-                <div style={{ ...styles.summaryCard, flex: 1 }}>
-                  <div
+                <section aria-label="Limites da patente" style={styles.summaryCard}>
+                  <h3
                     style={{
                       ...styles.attrLabel,
-                      marginBottom: "8px",
+                      margin: "0 0 8px",
                       textAlign: "center",
                     }}
                   >
                     LIMITES DA PATENTE
-                  </div>
-                  <div
-                    style={{ display: "flex", justifyContent: "space-around" }}
-                  >
+                  </h3>
+                  <dl className="sheet-inventory-rank-limits">
                     {["I", "II", "III", "IV"].map((cat) => {
                       const limite = patenteInfo.limite[cat];
                       const usado = categoriasUsadas[cat];
                       const estourou = usado > limite;
                       return (
-                        <div key={cat} style={{ textAlign: "center" }}>
-                          <div
-                            style={{
-                              color: "#fff",
-                              fontWeight: "bold",
-                              fontSize: "14px",
-                            }}
-                          >
-                            CAT {cat}
-                          </div>
-                          <div
-                            style={{
-                              color: estourou ? colors.pv : "#aaa",
-                              fontSize: "12px",
-                            }}
-                          >
-                            {usado} /{" "}
-                            {limite === 0 &&
-                            patenteInfo.nome !== "Agente Especial"
-                              ? "0"
-                              : limite}
-                          </div>
+                        <div key={cat}>
+                          <dt>CAT {cat}</dt>
+                          <dd style={{ color: estourou ? colors.pv : undefined }}>
+                            {usado} / {limite}
+                          </dd>
                         </div>
                       );
                     })}
-                  </div>
-                </div>
+                  </dl>
+                </section>
               </div>
 
               {/* 👇 CARD DE ADICIONAR ITEM (AUTOMÁTICO + MANUAL) 👇 */}
@@ -4527,207 +4858,24 @@ export default function AppContent() {
                   ARSENAL DA ORDEM (ADICIONAR ITEM)
                 </div>
 
-                {/* SELECT INTELIGENTE */}
-                <select
-                  onChange={(e) => {
-                    const selected = itemsCatalog.find(
-                      (i) => i.nome === e.target.value
-                    );
-                    if (selected) {
-                      setItemBaseSelecionado(selected);
-                      setModsSelecionadas([]);
-                      setMaldicoesSelecionadas([]);
-                    }
-                  }}
-                  style={{
-                    ...styles.selectField,
-                    marginBottom: "15px",
-                    borderColor: "#444",
-                    color: "#ddd",
-                  }}
-                  defaultValue=""
+                <button
+                  type="button"
+                  className="sheet-inventory-library-trigger"
+                  aria-haspopup="dialog"
+                  onClick={() => setItemLibraryOpen(true)}
                 >
-                  <option value="" disabled>
-                    Escolha um item do livro ou crie um customizado abaixo...
-                  </option>
-                  {[
-                    "Armas Corpo a Corpo",
-                    "Armas de Disparo",
-                    "Armas de Fogo",
-                    "Armas Pesadas",
-                    "Proteção",
-                    "Explosivos",
-                    "Acessórios",
-                    "Munição",
-                    "Itens Operacionais",
-                    "Itens Paranormais",
-                  ].map((grupo) => (
-                    <optgroup
-                      key={grupo}
-                      label={grupo}
-                      style={{ color: colors.brand }}
-                    >
-                      {itemsCatalog
-                        .filter((i) => i.grupo === grupo)
-                        .map((item) => (
-                          <option
-                            key={item.nome}
-                            value={item.nome}
-                            style={{ color: "#fff" }}
-                          >
-                            {item.nome} (Cat{" "}
-                            {item.cat === 0
-                              ? "0"
-                              : item.cat === 1
-                              ? "I"
-                              : item.cat === 2
-                              ? "II"
-                              : item.cat === 3
-                              ? "III"
-                              : "IV"}{" "}
-                            | {item.espacos} Espaços)
-                          </option>
-                        ))}
-                    </optgroup>
-                  ))}
-                </select>
+                  {previewItem ? "Trocar item na biblioteca" : "Abrir biblioteca de itens"}
+                </button>
 
-                <div
-                  style={{
-                    display: "flex",
-                    gap: "10px",
-                    flexWrap: "wrap",
-                    marginBottom: "10px",
-                  }}
-                >
-                  <input
-                    placeholder="Nome do item"
-                    value={previewItem?.nome || ""}
-                    readOnly
-                    style={{
-                      ...styles.selectField,
-                      flex: 3,
-                      minWidth: "150px",
-                      opacity: 0.8,
-                    }}
-                  />
-                  <select
-                    value={previewItem?.cat ?? 0}
-                    disabled
-                    style={{
-                      ...styles.selectField,
-                      flex: 1,
-                      minWidth: "90px",
-                      opacity: 0.8,
-                    }}
-                  >
-                    <option value={0}>Cat 0</option>
-                    <option value={1}>Cat I</option>
-                    <option value={2}>Cat II</option>
-                    <option value={3}>Cat III</option>
-                    <option value={4}>Cat IV</option>
-                  </select>
-                  <div
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      background: "#000",
-                      border: `1px solid ${colors.brand}33`,
-                      borderRadius: "8px",
-                      padding: "0 10px",
-                    }}
-                  >
-                    <span
-                      style={{
-                        fontSize: "10px",
-                        color: "#666",
-                        marginRight: "5px",
-                      }}
-                    >
-                      ESPAÇOS:
-                    </span>
-                    <input
-                      type="number"
-                      min={0}
-                      value={previewItem?.espacos ?? 0}
-                      readOnly
-                      style={{
-                        background: "none",
-                        border: "none",
-                        color: "#fff",
-                        width: "35px",
-                        outline: "none",
-                        textAlign: "center",
-                      }}
-                    />
-                  </div>
-                </div>
+                {previewItem && (
+                  <section className="sheet-inventory-preview" aria-label="Item selecionado">
+                    <h3>{previewItem.nome}</h3>
+                    <p>{[previewItem.elemento, itemCategoryAndSpace(previewItem)].filter(Boolean).join(" · ")}</p>
+                    {previewItemDetails && <p>{previewItemDetails}</p>}
+                    {previewItem.desc && <p>{previewItem.desc}</p>}
+                  </section>
+                )}
 
-                <div
-                  style={{
-                    display: "flex",
-                    gap: "10px",
-                    flexWrap: "wrap",
-                    marginBottom: "15px",
-                  }}
-                >
-                  <input
-                    placeholder="Dano (ex: 1d10)"
-                    value={previewItem?.dano || ""}
-                    readOnly
-                    style={{
-                      ...styles.selectField,
-                      flex: 1,
-                      minWidth: "100px",
-                      opacity: 0.8,
-                    }}
-                  />
-                  <input
-                    placeholder="Crítico (ex: 19)"
-                    value={previewItem?.critico || ""}
-                    readOnly
-                    style={{
-                      ...styles.selectField,
-                      flex: 1,
-                      minWidth: "100px",
-                      opacity: 0.8,
-                    }}
-                  />
-                  <input
-                    placeholder="Alcance/Tipo"
-                    value={
-                      [previewItem?.alcance, previewItem?.tipo]
-                        .filter(Boolean)
-                        .join(" / ")
-                    }
-                    readOnly
-                    style={{
-                      ...styles.selectField,
-                      flex: 1,
-                      minWidth: "100px",
-                      opacity: 0.8,
-                    }}
-                  />
-                </div>
-                <textarea
-                  ref={itemDescRef}
-                  placeholder="Descrição ou Efeito Específico (Opcional)"
-                  value={previewItem?.desc || ""}
-                  readOnly
-                  rows={3}
-                  onInput={(e) => {
-                    e.currentTarget.style.height = "auto";
-                    e.currentTarget.style.height = `${e.currentTarget.scrollHeight}px`;
-                  }}
-                  style={{
-                    ...styles.selectField,
-                    marginBottom: "15px",
-                    minHeight: "90px",
-                    resize: "none",
-                    overflow: "hidden",
-                    opacity: 0.9,
-                  }}
-                />
                 {modsDisponiveis.length > 0 && (
                   <div
                     style={{
@@ -5037,6 +5185,7 @@ export default function AppContent() {
                         }}
                       >
                         {item.nome.toUpperCase()}
+                        {item.elemento && <small style={{ display: "block", color: "#aaa" }}>{item.elemento}</small>}
                         {item.acquisition === "campo" && <small style={{ display: "block", color: "#aaa" }}>Achado ou autorizado pelo mestre</small>}
                       </strong>
                       <div
@@ -5148,6 +5297,7 @@ export default function AppContent() {
                         </div>
                       )}
 
+                    {renderEquipmentControl(item)}
                     {/* Exibe o Painel de Detalhes de Combate/Uso se a arma/item tiver informações preenchidas */}
                     {(item.dano ||
                       item.critico ||
@@ -5340,7 +5490,7 @@ export default function AppContent() {
       )}
       {/* 👆 FIM DA ANIMAÇÃO 👆 */}
       {powerPicker && (
-        <PowerLibrary
+        <ChoiceLibrary
           title={powerPicker.paranormal ? "Biblioteca de poderes paranormais" : powerPicker.slot === "versatility" ? "Biblioteca de Versatilidade" : "Biblioteca de poderes da classe"}
           options={powerOptions(powerPicker)}
           onSelect={choosePower}
@@ -5353,6 +5503,25 @@ export default function AppContent() {
           } : undefined}
           overlayStyle={styles.popupOverlay}
           panelStyle={styles.popupBox}
+        />
+      )}
+      {itemLibraryOpen && (
+        <ChoiceLibrary
+          title="Biblioteca de itens"
+          dialogName="item-library"
+          searchLabel="Buscar por nome, grupo ou categoria"
+          emptyMessage="Nenhum item encontrado."
+          filters={itemLibraryFilters}
+          options={itemLibraryOptions}
+          onSelect={option => {
+            setItemBaseSelecionado(option.item);
+            setModsSelecionadas([]);
+            setMaldicoesSelecionadas([]);
+            setItemLibraryOpen(false);
+          }}
+          onClose={() => setItemLibraryOpen(false)}
+          overlayStyle={styles.popupOverlay}
+          panelStyle={isMobile ? { ...styles.popupBox, padding: "14px" } : styles.popupBox}
         />
       )}
       {nexPopup && (
@@ -5664,6 +5833,8 @@ export default function AppContent() {
       {/* 👆 FIM DO MODAL DE RITUAIS 👆 */}
 
       {!tabletopMode && <nav
+        aria-label="Navegação da ficha"
+        className="asa-sheet-nav"
         style={{
           ...styles.sidebar,
           width: isMobile ? "58px" : "74px",
@@ -5672,6 +5843,7 @@ export default function AppContent() {
         }}
       >
         <div
+          className="asa-nav-brand"
           style={{
             color: colors.brand,
             fontWeight: "bold",
@@ -5689,7 +5861,7 @@ export default function AppContent() {
             fontSize: isMobile ? "22px" : styles.navBtn.fontSize,
             color: activeTab === "status" ? colors.brand : "#333",
           }}
-          title="Bio-Monitor"
+          title="Bio-Monitor" aria-current={activeTab === "status" ? "page" : undefined}
         >
           <TabGlyph tab="status" active={activeTab === "status"} />
         </button>
@@ -5706,17 +5878,19 @@ export default function AppContent() {
         >
           <TabGlyph tab="classe" active={activeTab === "classe"} />
         </button>
-        <button
-          onClick={() => setActiveTab("pericias")}
-          style={{
-            ...styles.navBtn,
-            fontSize: isMobile ? "22px" : styles.navBtn.fontSize,
-            color: activeTab === "pericias" ? colors.brand : "#333",
-          }}
-          title="Perícias"
-        >
-          <TabGlyph tab="pericias" active={activeTab === "pericias"} />
-        </button>
+        {isMobile && (
+          <button
+            onClick={() => setActiveTab("pericias")}
+            style={{
+              ...styles.navBtn,
+              fontSize: "22px",
+              color: activeTab === "pericias" ? colors.brand : "#333",
+            }}
+            title="Perícias" aria-current={activeTab === "pericias" ? "page" : undefined}
+          >
+            <TabGlyph tab="pericias" active={activeTab === "pericias"} />
+          </button>
+        )}
         <button
           onClick={() => setActiveTab("inventario")}
           style={{
@@ -5724,7 +5898,7 @@ export default function AppContent() {
             fontSize: isMobile ? "22px" : styles.navBtn.fontSize,
             color: activeTab === "inventario" ? colors.brand : "#333",
           }}
-          title="Inventário"
+          title="Inventário" aria-current={activeTab === "inventario" ? "page" : undefined}
         >
           <TabGlyph tab="inventario" active={activeTab === "inventario"} />
         </button>
@@ -5736,7 +5910,7 @@ export default function AppContent() {
               fontSize: isMobile ? "22px" : styles.navBtn.fontSize,
               color: activeTab === "bestiario" ? colors.brand : "#333",
             }}
-            title="Bestiario"
+            title="Bestiario" aria-current={activeTab === "bestiario" ? "page" : undefined}
           >
             <TabGlyph tab="bestiario" active={activeTab === "bestiario"} />
           </button>
@@ -5748,11 +5922,11 @@ export default function AppContent() {
             fontSize: isMobile ? "22px" : styles.navBtn.fontSize,
             color: activeTab === "combate" ? colors.brand : "#333",
           }}
-          title="Mesa de Combate"
+          title="Mesa de Combate" aria-current={activeTab === "combate" ? "page" : undefined}
         >
           <TabGlyph tab="combate" active={activeTab === "combate"} />
         </button>
-        <button type="button" onClick={()=>setActiveTab("materiais")} title="Materiais da missão" aria-label="Materiais da missão" style={{...styles.navBtn,color:activeTab==="materiais"?colors.brand:"#777",fontSize:"22px"}}>▤</button>
+        <button type="button" onClick={()=>setActiveTab("materiais")} title="Materiais da missão" aria-label="Materiais da missão" aria-current={activeTab === "materiais" ? "page" : undefined} style={{...styles.navBtn,color:activeTab==="materiais"?colors.brand:"#777",fontSize:"22px"}}>▤</button>
         <button type="button" onClick={() => { tabletopReturnTab.current = activeTab; setActiveTab("mesa"); }} title="Mesa virtual" aria-label="Mesa virtual" aria-current={activeTab==='mesa'?'page':undefined} style={{...styles.navBtn,color:activeTab==='mesa'?'#c6a2f5':'#777'}}>
           <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="m3 5 6-2 6 2 6-2v16l-6 2-6-2-6 2V5Z"/><path d="M9 3v16M15 5v16"/><circle cx="12" cy="11" r="2"/></svg>
         </button>
@@ -5764,18 +5938,18 @@ export default function AppContent() {
               fontSize: isMobile ? "22px" : styles.navBtn.fontSize,
               color: activeTab === "admin" ? colors.brand : "#333",
             }}
-            title="Admin"
+            title="Admin" aria-current={activeTab === "admin" ? "page" : undefined}
           >
             <TabGlyph tab="classe" active={activeTab === "admin"} />
           </button>
         )}
       </nav>}
 
-      <main className={tabletopMode ? "asa-tabletop-main" : undefined}
+      <main className={tabletopMode ? "asa-tabletop-main" : "asa-sheet-main"}
         style={{
           ...styles.mainContent,
-          marginLeft: tabletopMode ? 0 : isMobile ? "58px" : "74px",
-          width: tabletopMode ? "100%" : isMobile ? "calc(100% - 58px)" : "calc(100% - 74px)",
+          marginLeft: tabletopMode || isMobile ? 0 : "74px",
+          width: tabletopMode || isMobile ? "100%" : "calc(100% - 74px)",
           padding: tabletopMode ? 0 : activeTab === "classe" || showDesktopWorkspace
             ? (isMobile ? "62px 12px 12px" : "70px 20px 20px")
             : (isMobile ? "12px" : "20px"),
@@ -5783,7 +5957,7 @@ export default function AppContent() {
       >
         {syncIndicator}
         {/* ABA 1: STATUS (BIO-MONITOR) */}
-        {activeTab==='mesa' && <React.Suspense fallback={<p role="status">Abrindo a mesa virtual…</p>}><VirtualTabletop key={selectedMission} missionId={isUuid(selectedMission)?selectedMission:null} missionName={missions.find(m=>m.id===selectedMission)?.name} contentPack={contentPack} userId={user.id} manager={isDM} character={selectedCharacterId?{id:selectedCharacterId,name:nomePersonagem}:null} combat={missionCombat} onJoinCombat={joinCombat} onFinishOwnTurn={finishOwnTurn} onFinishCurrentTurn={finishCurrentTurn} onAdvanceRound={avancarRodada} renderCharacterPanel={renderCharacterPanel} renderCombatDirection={renderCombatDirection} workspace onExitWorkspace={() => {
+        {activeTab==='mesa' && <React.Suspense fallback={<p role="status">Abrindo a mesa virtual…</p>}><VirtualTabletop key={selectedMission} missionId={isUuid(selectedMission)?selectedMission:null} missionName={missions.find(m=>m.id===selectedMission)?.name} contentPack={contentPack} userId={user.id} manager={isDM} character={selectedCharacterId?{id:selectedCharacterId,name:nomePersonagem}:null} combat={missionCombat} healthStatus={healthStatus} onJoinCombat={joinCombat} onFinishOwnTurn={finishOwnTurn} onFinishCurrentTurn={finishCurrentTurn} onAdvanceRound={avancarRodada} renderCharacterPanel={renderCharacterPanel} renderCombatDirection={renderCombatDirection} workspace onExitWorkspace={() => {
           setTabletopPanel("");
           if (!setupComplete || !selectedCharacterId) setPreMissionReady(false);
           setActiveTab(tabletopReturnTab.current);
@@ -5812,13 +5986,35 @@ export default function AppContent() {
             <section className="sheet-workspace-skills" aria-label="Perícias da ficha">{renderCharacterPanel("pericias", true)}</section>
           </div>
         ) : renderCharacterPanel("status"))}
-        {workspaceTab === "classe" && (
+        {workspaceTab === "classe" && (isMobile ? (
+          <div className="sheet-archetype-mobile">
+            <div className="sheet-archetype-switcher" role="group" aria-label="Seções do Arquétipo">
+              {[
+                ["profile", "Personagem"],
+                ["powers", "Habilidades e Poderes"],
+                ["rituals", "Rituais"],
+              ].map(([section, label]) => (
+                <button
+                  key={section}
+                  type="button"
+                  aria-pressed={archetypeSection === section}
+                  onClick={() => setArchetypeSection(section)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            {archetypeSection === "rituals"
+              ? renderCharacterPanel("rituais")
+              : renderCharacterPanel("classe", false, archetypeSection)}
+          </div>
+        ) : (
           <div className="sheet-workspace sheet-archetype-rituals">
             <a className="sheet-rituals-jump" href="#ficha-rituais">Ir para Rituais</a>
             <section aria-label="Arquétipo">{renderCharacterPanel("classe")}</section>
             <section id="ficha-rituais" aria-label="Rituais">{renderCharacterPanel("rituais")}</section>
           </div>
-        )}
+        ))}
         {workspaceTab === "pericias" && renderCharacterPanel("pericias")}
         {workspaceTab === "bestiario" && isDM && (
           <div style={styles.container}>

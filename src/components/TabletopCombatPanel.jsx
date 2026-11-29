@@ -3,7 +3,7 @@ import { participantToken, tabletopCombatView } from '../domain/tabletopCombat';
 
 export default function TabletopCombatPanel({ combat, manager, preview, userId, character,
   scene, tokens, onFocusToken, onJoinCombat, onFinishOwnTurn, onFinishCurrentTurn,
-  onAdvanceRound, renderCharacterPanel, renderCombatDirection, onExitPreview }) {
+  onAdvanceRound, renderCharacterPanel, renderCombatDirection, onExitPreview, healthStatus }) {
   const [actionTab, setActionTab] = useState('rituais');
   const [expanded, setExpanded] = useState(false);
   const privileged = manager && !preview;
@@ -19,6 +19,7 @@ export default function TabletopCombatPanel({ combat, manager, preview, userId, 
     <div className="vt-combat-grid">
     <div className="vt-combat-overview">
     <p className="vt-combat-mode">{preview ? 'Prévia dos jogadores' : privileged ? 'Visão do mestre' : 'Visão do jogador'}</p>
+    {!preview && character?.id && healthStatus && <p className="sheet-vital-status" role="status">{healthStatus}</p>}
     {preview && manager && onExitPreview && <button type="button" onClick={onExitPreview}>Voltar à visão do mestre</button>}
     {combat.error && <div role="alert" className="vt-alert">{combat.error}<button type="button" onClick={() => combat.refresh()}>Reconectar combate</button></div>}
     {!state ? <p role="status">{combat.error ? 'Combate indisponível.' : 'Conectando ao combate…'}</p> : <>
