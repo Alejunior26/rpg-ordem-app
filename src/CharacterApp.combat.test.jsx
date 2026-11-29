@@ -224,6 +224,45 @@ it('shows one Archetype section at a time on mobile and keeps the Ritual Library
   }
 });
 
+it.each([390, 1440])('chooses inventory items from the library and respects requisition limits at %ipx', async (width) => {
+  const originalWidth = window.innerWidth;
+  window.innerWidth = width;
+  try {
+    render(<App/>);
+    await screen.findByDisplayValue('Agent A');
+    fireEvent.click(screen.getByText('Confirmar missão e personagem'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Inventário' }));
+    const launcher = screen.getByRole('button', { name: 'Abrir biblioteca de itens' });
+    launcher.focus();
+    fireEvent.click(launcher);
+
+    const library = within(screen.getByRole('dialog', { name: 'Biblioteca de itens' }));
+    const search = library.getByRole('searchbox');
+    fireEvent.change(search, { target: { value: 'precisao' } });
+    expect(library.queryByRole('heading', { name: 'Faca' })).toBeNull();
+    expect(library.getByText(/Categoria III · \d+ espaços/)).toBeTruthy();
+    expect(library.getByText(/Dano .* Crítico/)).toBeTruthy();
+    fireEvent.click(library.getByRole('button', { name: 'Escolher Fuzil de Precisão' }));
+
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(launcher);
+    const panel = within(screen.getByRole('region', { name: 'Item selecionado' }));
+    expect(panel.getByRole('heading', { name: 'Fuzil de Precisão' })).toBeTruthy();
+    const add = screen.getByRole('button', { name: /Adicionar à mochila/i });
+    expect(add.disabled).toBe(true);
+    expect(screen.getByText(/A patente não tem vaga de requisição/)).toBeTruthy();
+
+    fireEvent.change(screen.getByRole('combobox', { name: 'Origem do item' }), { target: { value: 'campo' } });
+    expect(add.disabled).toBe(false);
+    fireEvent.click(add);
+    expect(screen.queryByRole('region', { name: 'Item selecionado' })).toBeNull();
+    expect(screen.getByText('FUZIL DE PRECISÃO')).toBeTruthy();
+    expect(screen.getByRole('combobox', { name: 'Origem do item' }).value).toBe('ordem');
+  } finally {
+    window.innerWidth = originalWidth;
+  }
+});
+
 it('chooses Versatilidade without replacing the current trail and opens the paranormal library after Transcender', async () => {
   fake.sheet = { nex: 50, trilha: 'Tropa de Choque' };
   render(<App/>);

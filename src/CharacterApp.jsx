@@ -1,5 +1,5 @@
 import TabletopCombatDialog from "./components/TabletopCombatDialog";
-import PowerLibrary from "./components/PowerLibrary";
+import ChoiceLibrary from "./components/ChoiceLibrary";
 import { categoryLabels, maxRitualCircle, requisitionError, ritualLearningError } from "./domain/sheetLimits";
 import ChromePanel, { chromeLoad } from "./components/ChromePanel";
 import { useAuth } from "./auth/AuthProvider";
@@ -114,6 +114,29 @@ function monsterFromDraft(draft) {
     actions: parseMonsterActions(draft.actionsText),
   };
 }
+
+function itemCategoryAndSpace(item) {
+  const category = categoryLabels[item.cat] ?? item.cat;
+  return `Categoria ${category} · ${item.espacos} ${item.espacos === 1 ? "espaço" : "espaços"}`;
+}
+
+function itemCombatDetails(item) {
+  return [
+    item.dano && `Dano ${item.dano}`,
+    item.critico && `Crítico ${item.critico}`,
+    item.alcance && `Alcance ${item.alcance}`,
+    item.tipo && `Tipo ${item.tipo}`,
+  ].filter(Boolean).join(" · ");
+}
+
+const itemLibraryOptions = itemsCatalog.map(item => ({
+  id: item.nome,
+  nome: item.nome,
+  subtitle: `${item.grupo} · ${itemCategoryAndSpace(item)}`,
+  details: itemCombatDetails(item),
+  desc: item.desc,
+  item,
+}));
 
 const styles = {
   selectField: {
@@ -583,6 +606,7 @@ export default function AppContent() {
   const [prestigio, setPrestigio] = useState(0);
   const [inventario, setInventario] = useState([]);
   const [itemAcquisition, setItemAcquisition] = useState("ordem");
+  const [itemLibraryOpen, setItemLibraryOpen] = useState(false);
 
   const [itemBaseSelecionado, setItemBaseSelecionado] = useState(null);
   const [modsSelecionadas, setModsSelecionadas] = useState([]);
@@ -625,15 +649,14 @@ export default function AppContent() {
     setSetupStep(1);
     setOriginLocked(false);
   }
-  const itemDescRef = useRef(null);
 
   const [expandedDesc, setExpandedDesc] = useState({});
   const [viewportWidth, setViewportWidth] = useState(
     typeof window !== "undefined" ? window.innerWidth : 1280
   );
 
-  const closeDialogs = useCallback(() => { setInfoModal(null); setIsRitualModalOpen(false); setNexPopup(null); setPowerPicker(null); }, []);
-  useDialogFocus(powerPicker ? "power-library" : infoModal ? "info" : isRitualModalOpen ? "ritual" : nexPopup ? "nex" : null, closeDialogs);
+  const closeDialogs = useCallback(() => { setInfoModal(null); setIsRitualModalOpen(false); setNexPopup(null); setPowerPicker(null); setItemLibraryOpen(false); }, []);
+  useDialogFocus(powerPicker ? "power-library" : itemLibraryOpen ? "item-library" : infoModal ? "info" : isRitualModalOpen ? "ritual" : nexPopup ? "nex" : null, closeDialogs);
   const [activeTab, setActiveTab] = useState("status");
   const [archetypeSection, setArchetypeSection] = useState("profile");
   const [tabletopPanel, setTabletopPanel] = useState("");
@@ -778,6 +801,7 @@ export default function AppContent() {
     setNomePersonagem(data.nomePersonagem || "");
     setVersatility(data.versatility);
     setPowerPicker(null);
+    setItemLibraryOpen(false);
     setItemAcquisition("ordem");
     if (data.nex) {
       prevNexRef.current = data.nex;
@@ -1057,12 +1081,7 @@ export default function AppContent() {
     }
     return next;
   }, [itemBaseSelecionado, modsSelecionadas, maldicoesSelecionadas]);
-
-  useEffect(() => {
-    if (!itemDescRef.current) return;
-    itemDescRef.current.style.height = "auto";
-    itemDescRef.current.style.height = `${itemDescRef.current.scrollHeight}px`;
-  }, [previewItem?.desc]);
+  const previewItemDetails = previewItem ? itemCombatDetails(previewItem) : "";
 
   useEffect(() => {
     if (canUseCursedItems) return;
@@ -4540,207 +4559,24 @@ export default function AppContent() {
                   ARSENAL DA ORDEM (ADICIONAR ITEM)
                 </div>
 
-                {/* SELECT INTELIGENTE */}
-                <select
-                  onChange={(e) => {
-                    const selected = itemsCatalog.find(
-                      (i) => i.nome === e.target.value
-                    );
-                    if (selected) {
-                      setItemBaseSelecionado(selected);
-                      setModsSelecionadas([]);
-                      setMaldicoesSelecionadas([]);
-                    }
-                  }}
-                  style={{
-                    ...styles.selectField,
-                    marginBottom: "15px",
-                    borderColor: "#444",
-                    color: "#ddd",
-                  }}
-                  defaultValue=""
+                <button
+                  type="button"
+                  className="sheet-inventory-library-trigger"
+                  aria-haspopup="dialog"
+                  onClick={() => setItemLibraryOpen(true)}
                 >
-                  <option value="" disabled>
-                    Escolha um item do livro ou crie um customizado abaixo...
-                  </option>
-                  {[
-                    "Armas Corpo a Corpo",
-                    "Armas de Disparo",
-                    "Armas de Fogo",
-                    "Armas Pesadas",
-                    "Proteção",
-                    "Explosivos",
-                    "Acessórios",
-                    "Munição",
-                    "Itens Operacionais",
-                    "Itens Paranormais",
-                  ].map((grupo) => (
-                    <optgroup
-                      key={grupo}
-                      label={grupo}
-                      style={{ color: colors.brand }}
-                    >
-                      {itemsCatalog
-                        .filter((i) => i.grupo === grupo)
-                        .map((item) => (
-                          <option
-                            key={item.nome}
-                            value={item.nome}
-                            style={{ color: "#fff" }}
-                          >
-                            {item.nome} (Cat{" "}
-                            {item.cat === 0
-                              ? "0"
-                              : item.cat === 1
-                              ? "I"
-                              : item.cat === 2
-                              ? "II"
-                              : item.cat === 3
-                              ? "III"
-                              : "IV"}{" "}
-                            | {item.espacos} Espaços)
-                          </option>
-                        ))}
-                    </optgroup>
-                  ))}
-                </select>
+                  {previewItem ? "Trocar item na biblioteca" : "Abrir biblioteca de itens"}
+                </button>
 
-                <div
-                  style={{
-                    display: "flex",
-                    gap: "10px",
-                    flexWrap: "wrap",
-                    marginBottom: "10px",
-                  }}
-                >
-                  <input
-                    placeholder="Nome do item"
-                    value={previewItem?.nome || ""}
-                    readOnly
-                    style={{
-                      ...styles.selectField,
-                      flex: 3,
-                      minWidth: "150px",
-                      opacity: 0.8,
-                    }}
-                  />
-                  <select
-                    value={previewItem?.cat ?? 0}
-                    disabled
-                    style={{
-                      ...styles.selectField,
-                      flex: 1,
-                      minWidth: "90px",
-                      opacity: 0.8,
-                    }}
-                  >
-                    <option value={0}>Cat 0</option>
-                    <option value={1}>Cat I</option>
-                    <option value={2}>Cat II</option>
-                    <option value={3}>Cat III</option>
-                    <option value={4}>Cat IV</option>
-                  </select>
-                  <div
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      background: "#000",
-                      border: `1px solid ${colors.brand}33`,
-                      borderRadius: "8px",
-                      padding: "0 10px",
-                    }}
-                  >
-                    <span
-                      style={{
-                        fontSize: "10px",
-                        color: "#666",
-                        marginRight: "5px",
-                      }}
-                    >
-                      ESPAÇOS:
-                    </span>
-                    <input
-                      type="number"
-                      min={0}
-                      value={previewItem?.espacos ?? 0}
-                      readOnly
-                      style={{
-                        background: "none",
-                        border: "none",
-                        color: "#fff",
-                        width: "35px",
-                        outline: "none",
-                        textAlign: "center",
-                      }}
-                    />
-                  </div>
-                </div>
+                {previewItem && (
+                  <section className="sheet-inventory-preview" aria-label="Item selecionado">
+                    <h3>{previewItem.nome}</h3>
+                    <p>{itemCategoryAndSpace(previewItem)}</p>
+                    {previewItemDetails && <p>{previewItemDetails}</p>}
+                    {previewItem.desc && <p>{previewItem.desc}</p>}
+                  </section>
+                )}
 
-                <div
-                  style={{
-                    display: "flex",
-                    gap: "10px",
-                    flexWrap: "wrap",
-                    marginBottom: "15px",
-                  }}
-                >
-                  <input
-                    placeholder="Dano (ex: 1d10)"
-                    value={previewItem?.dano || ""}
-                    readOnly
-                    style={{
-                      ...styles.selectField,
-                      flex: 1,
-                      minWidth: "100px",
-                      opacity: 0.8,
-                    }}
-                  />
-                  <input
-                    placeholder="Crítico (ex: 19)"
-                    value={previewItem?.critico || ""}
-                    readOnly
-                    style={{
-                      ...styles.selectField,
-                      flex: 1,
-                      minWidth: "100px",
-                      opacity: 0.8,
-                    }}
-                  />
-                  <input
-                    placeholder="Alcance/Tipo"
-                    value={
-                      [previewItem?.alcance, previewItem?.tipo]
-                        .filter(Boolean)
-                        .join(" / ")
-                    }
-                    readOnly
-                    style={{
-                      ...styles.selectField,
-                      flex: 1,
-                      minWidth: "100px",
-                      opacity: 0.8,
-                    }}
-                  />
-                </div>
-                <textarea
-                  ref={itemDescRef}
-                  placeholder="Descrição ou Efeito Específico (Opcional)"
-                  value={previewItem?.desc || ""}
-                  readOnly
-                  rows={3}
-                  onInput={(e) => {
-                    e.currentTarget.style.height = "auto";
-                    e.currentTarget.style.height = `${e.currentTarget.scrollHeight}px`;
-                  }}
-                  style={{
-                    ...styles.selectField,
-                    marginBottom: "15px",
-                    minHeight: "90px",
-                    resize: "none",
-                    overflow: "hidden",
-                    opacity: 0.9,
-                  }}
-                />
                 {modsDisponiveis.length > 0 && (
                   <div
                     style={{
@@ -5353,7 +5189,7 @@ export default function AppContent() {
       )}
       {/* 👆 FIM DA ANIMAÇÃO 👆 */}
       {powerPicker && (
-        <PowerLibrary
+        <ChoiceLibrary
           title={powerPicker.paranormal ? "Biblioteca de poderes paranormais" : powerPicker.slot === "versatility" ? "Biblioteca de Versatilidade" : "Biblioteca de poderes da classe"}
           options={powerOptions(powerPicker)}
           onSelect={choosePower}
@@ -5366,6 +5202,24 @@ export default function AppContent() {
           } : undefined}
           overlayStyle={styles.popupOverlay}
           panelStyle={styles.popupBox}
+        />
+      )}
+      {itemLibraryOpen && (
+        <ChoiceLibrary
+          title="Biblioteca de itens"
+          dialogName="item-library"
+          searchLabel="Buscar por nome, grupo ou categoria"
+          emptyMessage="Nenhum item encontrado."
+          options={itemLibraryOptions}
+          onSelect={option => {
+            setItemBaseSelecionado(option.item);
+            setModsSelecionadas([]);
+            setMaldicoesSelecionadas([]);
+            setItemLibraryOpen(false);
+          }}
+          onClose={() => setItemLibraryOpen(false)}
+          overlayStyle={styles.popupOverlay}
+          panelStyle={isMobile ? { ...styles.popupBox, padding: "14px" } : styles.popupBox}
         />
       )}
       {nexPopup && (
