@@ -635,6 +635,7 @@ export default function AppContent() {
   const closeDialogs = useCallback(() => { setInfoModal(null); setIsRitualModalOpen(false); setNexPopup(null); setPowerPicker(null); }, []);
   useDialogFocus(powerPicker ? "power-library" : infoModal ? "info" : isRitualModalOpen ? "ritual" : nexPopup ? "nex" : null, closeDialogs);
   const [activeTab, setActiveTab] = useState("status");
+  const [archetypeSection, setArchetypeSection] = useState("profile");
   const [tabletopPanel, setTabletopPanel] = useState("");
   const tabletopReturnTab = useRef("status");
   const tabletopMode = activeTab === "mesa";
@@ -2466,7 +2467,7 @@ export default function AppContent() {
     );
   }
 
-  function renderCharacterPanel(actionTab, compact = false) {
+  function renderCharacterPanel(actionTab, compact = false, section = "all") {
     const mandalaSize = compact
       ? Math.min(520, Math.floor((viewportWidth - 150) / 2))
       : isSmallMobile ? 320 : isMobile ? 390 : 520;
@@ -2825,7 +2826,8 @@ export default function AppContent() {
         {/* ABA 2: ARQUÉTIPO (CLASSE E ORIGEM) */}
         {actionTab === "classe" && (
           <div style={styles.container}>
-            <div style={styles.statusBox}>
+            <div style={isMobile ? { ...styles.statusBox, padding: "14px" } : styles.statusBox}>
+              {section !== "powers" && (<>
               <h2 style={styles.sectionTitle}>PROFILER_ARQUÉTIPO</h2>
               {profileError && (
                 <div
@@ -3045,13 +3047,16 @@ export default function AppContent() {
                   </button>
                 </div>
               </div>
+              </>)}
 
+              {section !== "profile" && (<>
               <div
                 style={{
                   display: "flex",
                   justifyContent: "space-between",
                   alignItems: "baseline",
-                  margin: "22px 0 15px",
+                  gap: section === "powers" ? "8px" : undefined,
+                  margin: section === "powers" ? "0 0 15px" : "22px 0 15px",
                 }}
               >
                 <h3
@@ -3302,6 +3307,7 @@ export default function AppContent() {
                   })}
                 </div>
               </div>
+              </>)}
             </div>
           </div>
         )}
@@ -3674,7 +3680,7 @@ export default function AppContent() {
         {/* ABA 4: RITUAIS */}
         {actionTab === "rituais" && (
           <div style={styles.container}>
-            <div style={styles.statusBox}>
+            <div style={isMobile ? { ...styles.statusBox, padding: "14px" } : styles.statusBox}>
               <h2 style={styles.sectionTitle}>MÓDULO_DE_RITUAIS</h2>
               {renderSanity()}
               <p>{ritualLimit ? `Círculo disponível até o ${ritualLimit}º` : "A ficha ainda não pode aprender rituais."}</p>
@@ -5822,13 +5828,35 @@ export default function AppContent() {
             <section className="sheet-workspace-skills" aria-label="Perícias da ficha">{renderCharacterPanel("pericias", true)}</section>
           </div>
         ) : renderCharacterPanel("status"))}
-        {workspaceTab === "classe" && (
+        {workspaceTab === "classe" && (isMobile ? (
+          <div className="sheet-archetype-mobile">
+            <div className="sheet-archetype-switcher" role="group" aria-label="Seções do Arquétipo">
+              {[
+                ["profile", "Personagem"],
+                ["powers", "Habilidades e Poderes"],
+                ["rituals", "Rituais"],
+              ].map(([section, label]) => (
+                <button
+                  key={section}
+                  type="button"
+                  aria-pressed={archetypeSection === section}
+                  onClick={() => setArchetypeSection(section)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            {archetypeSection === "rituals"
+              ? renderCharacterPanel("rituais")
+              : renderCharacterPanel("classe", false, archetypeSection)}
+          </div>
+        ) : (
           <div className="sheet-workspace sheet-archetype-rituals">
             <a className="sheet-rituals-jump" href="#ficha-rituais">Ir para Rituais</a>
             <section aria-label="Arquétipo">{renderCharacterPanel("classe")}</section>
             <section id="ficha-rituais" aria-label="Rituais">{renderCharacterPanel("rituais")}</section>
           </div>
-        )}
+        ))}
         {workspaceTab === "pericias" && renderCharacterPanel("pericias")}
         {workspaceTab === "bestiario" && isDM && (
           <div style={styles.container}>

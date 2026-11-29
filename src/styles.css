@@ -57,6 +57,33 @@ button:disabled { opacity: .55; cursor: not-allowed; }
 }
 
 .sheet-workspace > section { min-width: 0; }
+
+.sheet-archetype-mobile {
+  width: 100%;
+  min-width: 0;
+}
+.sheet-archetype-switcher {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr) minmax(0, .8fr);
+  gap: 6px;
+  margin-bottom: 12px;
+}
+.sheet-archetype-switcher button {
+  min-height: 44px;
+  padding: 6px 4px;
+  color: #b9c9d4;
+  background: #111319;
+  border: 1px solid #38444d;
+  border-radius: 8px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.sheet-archetype-switcher button[aria-pressed="true"] {
+  color: #00e5ff;
+  border-color: #00e5ff;
+  background: #10252e;
+}
+
 .sheet-workspace-skills,
 .sheet-workspace-skills > fieldset,
 .sheet-workspace-skills .sheet-skills {

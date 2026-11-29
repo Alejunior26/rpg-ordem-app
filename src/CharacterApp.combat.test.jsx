@@ -193,6 +193,37 @@ it('opens Archetype and Rituals from a single character navigation entry', async
   expect(screen.getByRole('dialog')).toBeTruthy();
 });
 
+it('shows one Archetype section at a time on mobile and keeps the Ritual Library usable', async () => {
+  const originalWidth = window.innerWidth;
+  window.innerWidth = 390;
+  try {
+    render(<App/>);
+    await screen.findByDisplayValue('Agent A');
+    fireEvent.click(screen.getByText('Confirmar missão e personagem'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Arquétipo e Rituais' }));
+
+    const tabs = within(screen.getByRole('group', { name: 'Seções do Arquétipo' }));
+    expect(tabs.getByRole('button', { name: 'Personagem', pressed: true })).toBeTruthy();
+    expect(screen.getByText('PROFILER_ARQUÉTIPO')).toBeTruthy();
+    expect(screen.queryByText('HABILIDADES DESBLOQUEADAS')).toBeNull();
+    expect(screen.queryByText('MÓDULO_DE_RITUAIS')).toBeNull();
+
+    fireEvent.click(tabs.getByRole('button', { name: 'Habilidades e Poderes' }));
+    expect(screen.getByText('HABILIDADES DESBLOQUEADAS')).toBeTruthy();
+    expect(screen.getByText('PODERES DA CLASSE')).toBeTruthy();
+    expect(screen.queryByText('PROFILER_ARQUÉTIPO')).toBeNull();
+    expect(screen.queryByText('MÓDULO_DE_RITUAIS')).toBeNull();
+
+    fireEvent.click(tabs.getByRole('button', { name: 'Rituais' }));
+    expect(screen.getByText('MÓDULO_DE_RITUAIS')).toBeTruthy();
+    expect(screen.queryByText('HABILIDADES DESBLOQUEADAS')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /explorar biblioteca/i }));
+    expect(screen.getByRole('dialog')).toBeTruthy();
+  } finally {
+    window.innerWidth = originalWidth;
+  }
+});
+
 it('chooses Versatilidade without replacing the current trail and opens the paranormal library after Transcender', async () => {
   fake.sheet = { nex: 50, trilha: 'Tropa de Choque' };
   render(<App/>);
