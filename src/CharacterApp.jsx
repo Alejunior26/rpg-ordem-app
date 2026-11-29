@@ -129,12 +129,34 @@ function itemCombatDetails(item) {
   ].filter(Boolean).join(" · ");
 }
 
+const itemLibraryFilters = [
+  { id: "", label: "Todos" },
+  { id: "weapons", label: "Armas" },
+  { id: "ammo", label: "Munições" },
+  { id: "armor", label: "Proteções" },
+  { id: "general", label: "Geral" },
+  {
+    id: "cursed",
+    label: "Itens Amaldiçoados",
+    emptyMessage: "Para aplicar uma maldição, escolha um item compatível e veja as opções na ficha do item.",
+  },
+];
+
+function itemLibraryGroup(group) {
+  if (group.startsWith("Armas ")) return "weapons";
+  if (group === "Munição") return "ammo";
+  if (group === "Proteção") return "armor";
+  if (group === "Itens Amaldiçoados") return "cursed";
+  return "general";
+}
+
 const itemLibraryOptions = itemsCatalog.map(item => ({
   id: item.nome,
   nome: item.nome,
   subtitle: `${item.grupo} · ${itemCategoryAndSpace(item)}`,
   details: itemCombatDetails(item),
   desc: item.desc,
+  filter: itemLibraryGroup(item.grupo),
   item,
 }));
 
@@ -5210,6 +5232,7 @@ export default function AppContent() {
           dialogName="item-library"
           searchLabel="Buscar por nome, grupo ou categoria"
           emptyMessage="Nenhum item encontrado."
+          filters={itemLibraryFilters}
           options={itemLibraryOptions}
           onSelect={option => {
             setItemBaseSelecionado(option.item);

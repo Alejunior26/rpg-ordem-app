@@ -5,12 +5,18 @@ export default function ChoiceLibrary({
   dialogName = "power-library",
   searchLabel = "Buscar por nome, elemento ou trilha",
   emptyMessage = "Nenhum poder encontrado.",
+  filters = [],
 }) {
   const [query, setQuery] = useState("");
+  const [activeFilter, setActiveFilter] = useState("");
   const searchInput = useRef(null);
   const normalize = value => value.toLocaleLowerCase("pt-BR").normalize("NFD").replace(/\p{Diacritic}/gu, "");
   const search = normalize(query.trim());
-  const visible = options.filter(option => normalize([option.nome, option.elemento, option.subtitle].filter(Boolean).join(" ")).includes(search));
+  const visible = options.filter(option =>
+    (!activeFilter || option.filter === activeFilter) &&
+    normalize([option.nome, option.elemento, option.subtitle].filter(Boolean).join(" ")).includes(search)
+  );
+  const filterEmptyMessage = !search && filters.find(filter => filter.id === activeFilter)?.emptyMessage;
 
   function changeStep(action) {
     setQuery("");
@@ -26,10 +32,24 @@ export default function ChoiceLibrary({
           <h2>{title}</h2>
           <button type="button" onClick={onClose}>Fechar</button>
         </header>
+        {filters.length > 0 && (
+          <div className="choice-library-filters" role="group" aria-label="Filtrar por categoria">
+            {filters.map(filter => (
+              <button
+                key={filter.id}
+                type="button"
+                aria-pressed={activeFilter === filter.id}
+                onClick={() => setActiveFilter(filter.id)}
+              >
+                {filter.label}
+              </button>
+            ))}
+          </div>
+        )}
         <label className="choice-library-search">{searchLabel}
           <input ref={searchInput} type="search" value={query} onChange={event => setQuery(event.target.value)} />
         </label>
-        <div className="choice-library-options">
+        <div className="choice-library-options" key={activeFilter}>
           {visible.map(option => (
             <article key={option.id}>
               <h3>{option.nome}</h3>
@@ -39,7 +59,7 @@ export default function ChoiceLibrary({
               <button type="button" aria-label={`Escolher ${option.nome}`} onClick={() => changeStep(() => onSelect(option))}>Escolher</button>
             </article>
           ))}
-          {visible.length === 0 && <p>{emptyMessage}</p>}
+          {visible.length === 0 && <p>{filterEmptyMessage || emptyMessage}</p>}
         </div>
         <footer className="choice-library-header">
           {onBack && <button type="button" onClick={() => changeStep(onBack)}>Voltar à escolha anterior</button>}

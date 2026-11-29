@@ -155,6 +155,27 @@ button:disabled { opacity: .55; cursor: not-allowed; }
 }
 .choice-library button { cursor: pointer; }
 .choice-library-search input { min-width: 0; }
+.choice-library-filters {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  column-gap: 10px;
+  border-bottom: 1px solid #304652;
+}
+.choice-library-filters button {
+  min-height: 40px;
+  padding: 4px 6px;
+  color: #b9c9d4;
+  background: transparent;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  font-size: 13px;
+}
+.choice-library-filters button[aria-pressed="true"] {
+  color: #7cefff;
+  border-bottom-color: #00e5ff;
+}
 
 .sheet-inventory-library-trigger {
   width: 100%;

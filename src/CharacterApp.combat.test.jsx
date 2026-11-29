@@ -238,7 +238,24 @@ it.each([390, 1440])('chooses inventory items from the library and respects requ
 
     const library = within(screen.getByRole('dialog', { name: 'Biblioteca de itens' }));
     const search = library.getByRole('searchbox');
+    const filters = within(library.getByRole('group', { name: 'Filtrar por categoria' }));
+    expect(filters.getByRole('button', { name: 'Todos', pressed: true })).toBeTruthy();
+    for (const [filter, item] of [
+      ['Munições', 'Balas Curtas (Pacote)'],
+      ['Proteções', 'Proteção Leve'],
+      ['Geral', 'Kit de Perícia'],
+    ]) {
+      fireEvent.click(filters.getByRole('button', { name: filter }));
+      expect(library.getByRole('heading', { name: item, exact: true })).toBeTruthy();
+      expect(library.queryByRole('heading', { name: 'Faca' })).toBeNull();
+    }
+    fireEvent.click(filters.getByRole('button', { name: 'Itens Amaldiçoados' }));
+    expect(library.getByText(/Para aplicar uma maldição/)).toBeTruthy();
+
+    fireEvent.click(filters.getByRole('button', { name: 'Munições' }));
     fireEvent.change(search, { target: { value: 'precisao' } });
+    expect(library.getByText('Nenhum item encontrado.')).toBeTruthy();
+    fireEvent.click(filters.getByRole('button', { name: 'Armas' }));
     expect(library.queryByRole('heading', { name: 'Faca' })).toBeNull();
     expect(library.getByText(/Categoria III · \d+ espaços/)).toBeTruthy();
     expect(library.getByText(/Dano .* Crítico/)).toBeTruthy();
