@@ -9,6 +9,7 @@ import { useMissionBestiary } from "./hooks/useMissionBestiary";
 import MissionLibrary, { BestiaryArtwork } from "./components/MissionLibrary";
 import ActionConditions from "./components/ActionConditions";
 import { resolveCombatMonster } from "./lib/combatBestiary";
+import { CURSED_ITEM_GROUP } from "./data/cursedItems";
 
 import {
   ATTR_KEYS,
@@ -135,25 +136,21 @@ const itemLibraryFilters = [
   { id: "ammo", label: "Munições" },
   { id: "armor", label: "Proteções" },
   { id: "general", label: "Geral" },
-  {
-    id: "cursed",
-    label: "Itens Amaldiçoados",
-    emptyMessage: "Para aplicar uma maldição, escolha um item compatível e veja as opções na ficha do item.",
-  },
+  { id: "cursed", label: CURSED_ITEM_GROUP },
 ];
 
 function itemLibraryGroup(group) {
   if (group.startsWith("Armas ")) return "weapons";
   if (group === "Munição") return "ammo";
   if (group === "Proteção") return "armor";
-  if (group === "Itens Amaldiçoados") return "cursed";
+  if (group === CURSED_ITEM_GROUP) return "cursed";
   return "general";
 }
 
 const itemLibraryOptions = itemsCatalog.map(item => ({
   id: item.nome,
   nome: item.nome,
-  subtitle: `${item.grupo} · ${itemCategoryAndSpace(item)}`,
+  subtitle: [item.grupo, item.elemento, itemCategoryAndSpace(item)].filter(Boolean).join(" · "),
   details: itemCombatDetails(item),
   desc: item.desc,
   filter: itemLibraryGroup(item.grupo),
@@ -1093,6 +1090,7 @@ export default function AppContent() {
       alcance: itemBaseSelecionado.alcance || "",
       tipo: itemBaseSelecionado.tipo || "",
       desc: itemBaseSelecionado.desc || "",
+      ...(itemBaseSelecionado.elemento && { elemento: itemBaseSelecionado.elemento }),
     };
     let next = base;
     if (modsSelecionadas.length > 0) {
@@ -1183,9 +1181,14 @@ export default function AppContent() {
     }
     return contagem;
   }, [inventario]);
-  const itemLimitError = previewItem && itemAcquisition === "ordem"
-    ? requisitionError(previewItem.cat, categoriasUsadas, patenteInfo.limite)
-    : "";
+  let itemLimitError = "";
+  if (previewItem && itemBaseSelecionado.unico && inventario.some(item => item.nome === previewItem.nome)) {
+    itemLimitError = "Esta ficha já carrega esse item único.";
+  } else if (previewItem && itemAcquisition === "ordem") {
+    itemLimitError = itemBaseSelecionado.grupo === CURSED_ITEM_GROUP && !canUseCursedItems
+      ? "A requisição de itens amaldiçoados exige a patente de Agente Especial ou superior."
+      : requisitionError(previewItem.cat, categoriasUsadas, patenteInfo.limite);
+  }
   const occultist = classe === "Ocultista";
   const powerSlots = getPowerSlots(nex);
   const classPowerList = classPowers[classe] || [];
@@ -4593,7 +4596,7 @@ export default function AppContent() {
                 {previewItem && (
                   <section className="sheet-inventory-preview" aria-label="Item selecionado">
                     <h3>{previewItem.nome}</h3>
-                    <p>{itemCategoryAndSpace(previewItem)}</p>
+                    <p>{[previewItem.elemento, itemCategoryAndSpace(previewItem)].filter(Boolean).join(" · ")}</p>
                     {previewItemDetails && <p>{previewItemDetails}</p>}
                     {previewItem.desc && <p>{previewItem.desc}</p>}
                   </section>
@@ -4908,6 +4911,7 @@ export default function AppContent() {
                         }}
                       >
                         {item.nome.toUpperCase()}
+                        {item.elemento && <small style={{ display: "block", color: "#aaa" }}>{item.elemento}</small>}
                         {item.acquisition === "campo" && <small style={{ display: "block", color: "#aaa" }}>Achado ou autorizado pelo mestre</small>}
                       </strong>
                       <div

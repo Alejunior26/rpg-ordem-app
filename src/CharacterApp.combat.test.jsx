@@ -250,7 +250,10 @@ it.each([390, 1440])('chooses inventory items from the library and respects requ
       expect(library.queryByRole('heading', { name: 'Faca' })).toBeNull();
     }
     fireEvent.click(filters.getByRole('button', { name: 'Itens Amaldiçoados' }));
-    expect(library.getByText(/Para aplicar uma maldição/)).toBeTruthy();
+    expect(library.getAllByRole('article')).toHaveLength(32);
+    expect(library.getByRole('heading', { name: 'Faixas da Vidência' })).toBeTruthy();
+    expect(library.getByRole('heading', { name: 'Vislumbre do Fim' })).toBeTruthy();
+    expect(library.queryByRole('heading', { name: 'Faca' })).toBeNull();
 
     fireEvent.click(filters.getByRole('button', { name: 'Munições' }));
     fireEvent.change(search, { target: { value: 'precisao' } });
@@ -278,6 +281,44 @@ it.each([390, 1440])('chooses inventory items from the library and respects requ
   } finally {
     window.innerWidth = originalWidth;
   }
+});
+
+it('adds cursed gear through the inventory with circle-specific categories and unique-item checks', async () => {
+  render(<App/>);
+  await screen.findByDisplayValue('Agent A');
+  fireEvent.click(screen.getByText('Confirmar missão e personagem'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Inventário' }));
+
+  function openCursedCatalog() {
+    fireEvent.click(screen.getByRole('button', { name: /biblioteca de itens|trocar item/i }));
+    const library = within(screen.getByRole('dialog', { name: 'Biblioteca de itens' }));
+    fireEvent.click(library.getByRole('button', { name: 'Itens Amaldiçoados' }));
+    return library;
+  }
+
+  const library = openCursedCatalog();
+  fireEvent.change(library.getByRole('searchbox'), { target: { value: 'selos paranormais' } });
+  expect(library.getAllByRole('article')).toHaveLength(4);
+  ['I', 'II', 'III', 'IV'].forEach((category, index) => {
+    const entry = library.getByRole('heading', { name: `Selos Paranormais · ${index + 1}º círculo` }).closest('article');
+    expect(within(entry).getByText(new RegExp(`Categoria ${category} · 1 espaço$`))).toBeTruthy();
+  });
+  fireEvent.click(library.getByRole('button', { name: 'Escolher Selos Paranormais · 1º círculo' }));
+  const add = screen.getByRole('button', { name: /Adicionar à mochila/i });
+  const origin = screen.getByRole('combobox', { name: 'Origem do item' });
+  expect(add.disabled).toBe(true);
+  expect(screen.getByText(/Agente Especial ou superior/)).toBeTruthy();
+  fireEvent.change(origin, { target: { value: 'campo' } });
+  fireEvent.click(add);
+  expect(screen.getByText('SELOS PARANORMAIS · 1º CÍRCULO')).toBeTruthy();
+
+  fireEvent.click(openCursedCatalog().getByRole('button', { name: 'Escolher Jaqueta de Veríssimo' }));
+  expect(screen.getByText('Medo · Categoria IV · 1 espaço')).toBeTruthy();
+  fireEvent.change(origin, { target: { value: 'campo' } });
+  fireEvent.click(add);
+  fireEvent.click(openCursedCatalog().getByRole('button', { name: 'Escolher Jaqueta de Veríssimo' }));
+  expect(screen.getByText('Esta ficha já carrega esse item único.')).toBeTruthy();
+  expect(add.disabled).toBe(true);
 });
 
 it('chooses Versatilidade without replacing the current trail and opens the paranormal library after Transcender', async () => {

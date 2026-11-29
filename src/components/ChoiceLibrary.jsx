@@ -16,7 +16,6 @@ export default function ChoiceLibrary({
     (!activeFilter || option.filter === activeFilter) &&
     normalize([option.nome, option.elemento, option.subtitle].filter(Boolean).join(" ")).includes(search)
   );
-  const filterEmptyMessage = !search && filters.find(filter => filter.id === activeFilter)?.emptyMessage;
 
   function changeStep(action) {
     setQuery("");
@@ -59,7 +58,7 @@ export default function ChoiceLibrary({
               <button type="button" aria-label={`Escolher ${option.nome}`} onClick={() => changeStep(() => onSelect(option))}>Escolher</button>
             </article>
           ))}
-          {visible.length === 0 && <p>{filterEmptyMessage || emptyMessage}</p>}
+          {visible.length === 0 && <p>{emptyMessage}</p>}
         </div>
         <footer className="choice-library-header">
           {onBack && <button type="button" onClick={() => changeStep(onBack)}>Voltar à escolha anterior</button>}
