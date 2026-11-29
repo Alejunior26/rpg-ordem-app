@@ -1,5 +1,6 @@
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { supabase } from "../lib/supabase";
+import { readRecoveryLink, redeemRecoveryLink } from "./recovery";
 
 const AuthContext = createContext();
 const AUTH_BYPASS_ENABLED = import.meta.env.DEV && process.env.REACT_APP_BYPASS_AUTH === "true";
@@ -9,8 +10,13 @@ const DEV_ADMIN_USER = {
 };
 const AUTH_REDIRECT_URL =
   process.env.REACT_APP_AUTH_REDIRECT_URL || window.location.origin;
-const SIGNUP_CONFIRM_REDIRECT = `${AUTH_REDIRECT_URL}?auth=confirmed`;
-const PASSWORD_RECOVERY_REDIRECT = `${AUTH_REDIRECT_URL}?auth=recovery`;
+function authRedirect(action) {
+  const url = new URL(AUTH_REDIRECT_URL, window.location.origin);
+  url.searchParams.set("auth", action);
+  return url.href;
+}
+const SIGNUP_CONFIRM_REDIRECT = authRedirect("confirmed");
+const PASSWORD_RECOVERY_REDIRECT = authRedirect("recovery");
 
 function normalizeRole(value) {
   if (value === "adm") return "admin";
@@ -19,32 +25,20 @@ function normalizeRole(value) {
   return "player";
 }
 
-function isPasswordRecoveryUrl() {
-  if (typeof window === "undefined") return false;
-  const searchParams = new URLSearchParams(window.location.search);
-  const hashRaw = window.location.hash.startsWith("#")
-    ? window.location.hash.slice(1)
-    : window.location.hash;
-  const hashParams = new URLSearchParams(hashRaw);
-
-  return (
-    searchParams.get("auth") === "recovery" ||
-    searchParams.get("type") === "recovery" ||
-    hashParams.get("type") === "recovery"
-  );
-}
-
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [role, setRole] = useState("player"); // Ja comeca com fallback seguro
   const [loading, setLoading] = useState(true);
-  const [passwordRecovery, setPasswordRecovery] = useState(isPasswordRecoveryUrl);
+  const [recoveryLink] = useState(() => readRecoveryLink(window.location.href));
+  const [recovery, setRecovery] = useState(() => ({ status: recoveryLink ? "pending" : "idle" }));
+  const recoveryAttempt = useRef(null);
 
   useEffect(() => {
     if (AUTH_BYPASS_ENABLED) {
       setUser(DEV_ADMIN_USER);
       setRole("admin");
       setLoading(false);
+      setRecovery({ status: "idle" });
       console.warn("AUTH BYPASS ativo: login remoto desabilitado em desenvolvimento.");
       return;
     }
@@ -83,9 +77,6 @@ export function AuthProvider({ children }) {
     // 1. Pega a sessão inicial assim que abre o app
     supabase.auth.getSession().then(({ data: { session } }) => {
       if (disposed || authEventSeen) return;
-      if (isPasswordRecoveryUrl()) {
-        setPasswordRecovery(true);
-      }
       const currentUser = session?.user ?? null;
       setUser((previous) => previous?.id === currentUser?.id ? previous : currentUser);
       fetchProfileAndStopLoading(currentUser);
@@ -96,14 +87,28 @@ export function AuthProvider({ children }) {
       (event, session) => {
         if (disposed) return;
         authEventSeen = true;
-        if (event === "PASSWORD_RECOVERY") {
-          setPasswordRecovery(true);
+        if (event === "PASSWORD_RECOVERY" && session?.user && !recoveryLink) {
+          setRecovery({ status: "ready", userId: session.user.id });
+        } else if (event === "SIGNED_OUT" || event === "SIGNED_IN") {
+          setRecovery(previous => previous.status === "ready" && previous.userId !== session?.user?.id
+            ? { status: "invalid" }
+            : previous);
         }
         const currentUser = session?.user ?? null;
         setUser((previous) => previous?.id === currentUser?.id ? previous : currentUser);
         fetchProfileAndStopLoading(currentUser);
       }
     );
+
+    if (recoveryLink) {
+      recoveryAttempt.current ??= redeemRecoveryLink(supabase.auth, recoveryLink).catch(() => ({ data: null }));
+      recoveryAttempt.current.then(({ data, error }) => {
+        if (disposed) return;
+        window.history.replaceState(window.history.state, "", window.location.pathname);
+        const recoveryUser = !error && data?.session?.user;
+        setRecovery(recoveryUser ? { status: "ready", userId: recoveryUser.id } : { status: "invalid" });
+      });
+    }
 
     return () => {
       disposed = true;
@@ -112,7 +117,7 @@ export function AuthProvider({ children }) {
         listener.subscription.unsubscribe();
       }
     };
-  }, []);
+  }, [recoveryLink]);
 
   // 🔐 login
   async function signIn(email, password) {
@@ -203,11 +208,19 @@ export function AuthProvider({ children }) {
     }
 
     try {
+      const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+      if (recovery.status !== "ready" || sessionError || sessionData?.session?.user?.id !== recovery.userId) {
+        setRecovery({ status: "invalid" });
+        return { error: { message: "A sessão de recuperação expirou. Solicite um novo link." } };
+      }
       const { data, error } = await supabase.auth.updateUser({
         password: newPassword,
       });
       if (!error) {
-        setPasswordRecovery(false);
+        setRecovery({ status: "idle" });
+      } else if (error.name === "AuthSessionMissingError" || error.code === "session_not_found") {
+        setRecovery({ status: "invalid" });
+        return { data, error: { message: "A sessão de recuperação expirou. Solicite um novo link." } };
       }
       return { data, error };
     } catch (error) {
@@ -216,7 +229,7 @@ export function AuthProvider({ children }) {
   }
 
   function dismissPasswordRecovery() {
-    setPasswordRecovery(false);
+    setRecovery({ status: "idle" });
   }
 
   return (
@@ -224,8 +237,9 @@ export function AuthProvider({ children }) {
       value={{
         user,
         role,
-        loading,
-        passwordRecovery,
+        loading: loading || recovery.status === "pending",
+        passwordRecovery: recovery.status === "ready",
+        recoveryFailed: recovery.status === "invalid",
         signIn,
         signUp,
         signOut,
