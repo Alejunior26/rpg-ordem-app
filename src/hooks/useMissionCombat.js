@@ -82,6 +82,30 @@ export function useMissionCombat(missionId) {
     } finally { scope.running = false; patch({ busy: false }); }
   }
 
+  async function spendEffort(params, expected) {
+    if (!missionId || !live() || !scope.state || scope.running ||
+      scope.state.version !== expected.version) {
+      throw new Error("combat changed: refresh and try again");
+    }
+    scope.running = true;
+    patch({ busy: true });
+    try {
+      const { data, error } = await supabase.rpc("asa_spend_turn_pe", {
+        ...params, p_mission_id: missionId, p_expected_version: expected.version,
+      });
+      if (error || !data?.character) throw error || new Error("O gasto não foi confirmado.");
+      accept(data.state);
+      if (live()) void refresh();
+      return data.character;
+    } catch (error) {
+      if (live() && error?.code === "40001") void refresh();
+      throw error;
+    } finally {
+      scope.running = false;
+      patch({ busy: false });
+    }
+  }
+
   async function appendLogs(rows) {
     if (!missionId || !live() || scope.logging) return { error: new Error('Aguarde a ação ou selecione uma missão.') };
     scope.logging = true; patch({ logBusy: true });
@@ -112,5 +136,5 @@ export function useMissionCombat(missionId) {
     } catch { patch({ error: 'Não foi possível carregar ações anteriores. Tente novamente.' }); }
     finally { scope.history = false; patch({ historyBusy: false }); }
   }
-  return { ...(snapshot.scope === scope ? snapshot : empty), action, appendLogs, refresh, loadMoreLogs };
+  return { ...(snapshot.scope === scope ? snapshot : empty), action, spendEffort, appendLogs, refresh, loadMoreLogs };
 }

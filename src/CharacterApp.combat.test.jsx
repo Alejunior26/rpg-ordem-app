@@ -2,7 +2,7 @@ import React from 'react';
 import { render, screen, fireEvent, waitFor, cleanup, act, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import App from './App';
-const fake = vi.hoisted(() => ({ user: {id: '00000000-0000-4000-8000-000000000001', email: 'player@example.test'}, rpc: vi.fn(), channels: [], logs: [], role: 'player', sheet: {}, state: null, logError: null, noCharacters: false, contentPack: 'generic', bestiary: [], profiles: [], characterOwner: null }));
+const fake = vi.hoisted(() => ({ user: {id: '00000000-0000-4000-8000-000000000001', email: 'player@example.test'}, rpc: vi.fn(), channels: [], logs: [], role: 'player', sheet: {}, state: null, logError: null, noCharacters: false, contentPack: 'generic', bestiary: [], profiles: [], characterOwner: null, missionCreator: null, combatTurns: true, createdMission: null, missingCombatColumn: false }));
 const userId = '00000000-0000-4000-8000-000000000001';
 const missionId = '00000000-0000-4000-8000-000000000010';
 const characterId = '00000000-0000-4000-8000-000000000020';
@@ -15,12 +15,19 @@ vi.mock('./lib/supabase', () => ({supabase: {
   removeChannel: vi.fn(),
   from: (table) => {
     let insert;
+    let columns;
     const filters = [];
-    const builder = {select(){return this;},eq(k,v){filters.push([k,v]);return this;},gte(){return this;},order(){return this;},limit(){return this;},insert(rows){insert=rows; return this;},single() {
-      return Promise.resolve({ data: { id: '00000000-0000-4000-8000-000000000021', revision: 0, ...insert[0] }, error: null });
+    const builder = {select(value){columns=value;return this;},eq(k,v){filters.push([k,v]);return this;},gte(){return this;},order(){return this;},limit(){return this;},insert(rows){insert=rows; return this;},single() {
+      const row = Array.isArray(insert) ? insert[0] : insert;
+      if (table === 'missions') fake.createdMission = row;
+      return Promise.resolve({ data: { id: '00000000-0000-4000-8000-000000000021', revision: 0, ...row }, error: null });
     },then(resolve) {
-      const mission={id:missionId,name:'Missão de teste',content_pack:fake.contentPack};
-      let data=table==='missions'?[mission]:table==='characters'?(fake.noCharacters?[]:[{id:characterId,owner_id:fake.characterOwner || userId,name:'Agent A',mission_id:missionId,revision:0,sheet_json:{nomePersonagem:'Agent A',pvAtual:11,setupComplete:true,...fake.sheet}}]):table==='profiles'?fake.profiles:table==='asa_combat_log'?fake.logs:table==='asa_mission_bestiary'?fake.bestiary.map(data=>({mission_id:missionId,data})):[];
+      if (table === 'missions' && fake.missingCombatColumn && columns?.includes('combat_turns_enabled')) {
+        return Promise.resolve({ data: null, error: { code: '42703', message: 'column missions.combat_turns_enabled does not exist' } }).then(resolve);
+      }
+      const mission={id:missionId,name:'Missão de teste',content_pack:fake.contentPack,created_by:fake.missionCreator,
+        ...(!fake.missingCombatColumn && {combat_turns_enabled:fake.combatTurns})};
+      let data=table==='missions'?[mission]:table==='characters'?(fake.noCharacters?[]:[{id:characterId,owner_id:fake.characterOwner || userId,name:'Agent A',mission_id:missionId,revision:0,power_details:fake.sheet.powerDetails,powers:fake.sheet.selectedPowers,sheet_json:{nomePersonagem:'Agent A',pvAtual:11,setupComplete:true,...fake.sheet}}]):table==='profiles'?fake.profiles:table==='asa_combat_log'?fake.logs:table==='asa_mission_bestiary'?fake.bestiary.map(data=>({mission_id:missionId,data})):[];
       if(insert) {data=insert.map((r,i)=>({...r,id:fake.logs.length+i+1,author_id:userId})); fake.logs=[...data,...fake.logs];}
       if(table!=='asa_combat_log') for(const [k,v] of filters) data=data.filter(r=>r[k]===v);
       return Promise.resolve({data,error:insert?fake.logError:null}).then(resolve);
@@ -28,7 +35,7 @@ vi.mock('./lib/supabase', () => ({supabase: {
   },
 }}));
 beforeEach(() => {
-  window.localStorage.clear(); fake.role='player'; fake.sheet={}; fake.channels=[]; fake.logs=[]; fake.logError=null; fake.noCharacters=false; fake.contentPack='generic'; fake.bestiary=[]; fake.profiles=[]; fake.characterOwner=null;
+  window.localStorage.clear(); fake.role='player'; fake.sheet={}; fake.channels=[]; fake.logs=[]; fake.logError=null; fake.noCharacters=false; fake.contentPack='generic'; fake.bestiary=[]; fake.profiles=[]; fake.characterOwner=null; fake.missionCreator=null; fake.combatTurns=true; fake.createdMission=null; fake.missingCombatColumn=false;
   fake.state={mission_id:missionId,version:1,rodada:3,participants:[],turn_order:[],turn_index:0,turn_done_by:[],reset_at:'2026-01-01'};
   fake.rpc.mockReset(); fake.rpc.mockImplementation(async(name,p)=>{
     if(name==='asa_save_character') return {data:{revision:p.p_expected_revision+1}};
@@ -39,6 +46,78 @@ beforeEach(() => {
   });
 });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+it('creates a campaign with voice combat when selected', async () => {
+  fake.role = 'dm';
+  render(<App/>);
+  await screen.findByDisplayValue('Agent A');
+  fireEvent.click(screen.getByRole('button', { name: '+ Criar missão' }));
+  const dialog = within(screen.getByRole('dialog', { name: 'Criar campanha' }));
+  expect(dialog.getByRole('radio', { name: /pela mesa virtual/i }).checked).toBe(true);
+  fireEvent.change(dialog.getByLabelText('Nome da campanha'), { target: { value: 'Arquivo Fantasma' } });
+  fireEvent.click(dialog.getByRole('radio', { name: /por voz/i }));
+  fireEvent.click(dialog.getByRole('button', { name: 'Criar campanha' }));
+  await screen.findByRole('option', { name: 'Arquivo Fantasma' });
+  expect(fake.createdMission).toMatchObject({ name: 'Arquivo Fantasma', combat_turns_enabled: false });
+});
+
+it('loads campaigns and characters when the combat settings column is not available', async () => {
+  fake.role = 'dm';
+  fake.missingCombatColumn = true;
+  render(<App/>);
+  await screen.findByDisplayValue('Agent A');
+  expect(screen.getByRole('option', { name: 'Missão de teste' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '+ Criar missão' }));
+  const dialog = within(screen.getByRole('dialog', { name: 'Criar campanha' }));
+  expect(dialog.queryByRole('radio')).toBeNull();
+  fireEvent.change(dialog.getByLabelText('Nome da campanha'), { target: { value: 'Campanha compatível' } });
+  fireEvent.click(dialog.getByRole('button', { name: 'Criar campanha' }));
+  await screen.findByRole('option', { name: 'Campanha compatível' });
+  expect(fake.createdMission).not.toHaveProperty('combat_turns_enabled');
+});
+
+it('blocks conjuration before and between rounds and accumulates PE during an active turn', async () => {
+  fake.sheet = { nex: 5, classe: 'Ocultista', peAtual: 6, rituaisSelecionados: ['Arma Atroz'] };
+  fake.state = { ...fake.state, participants: [{ userId, characterId, nome:'Agent A' }], turn_effort: {} };
+  fake.rpc.mockImplementation(async (name,p) => {
+    if (name === 'asa_save_character') return { data: { revision: p.p_expected_revision + 1 } };
+    if (name === 'asa_spend_turn_pe') {
+      fake.state = { ...fake.state, version: 3, turn_effort: { [userId]: { total: 1, ability: 0 } } };
+      return { data: { state: fake.state, character: { revision: p.p_expected_revision + 1,
+        sheet_json: { ...fake.sheet, peAtual: 5 } } } };
+    }
+    return { data: name === 'asa_combat_action' ? fake.state : [] };
+  });
+  render(<App/>);
+  await screen.findByDisplayValue('Agent A');
+  fireEvent.click(screen.getByText('Confirmar missão e personagem'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Habilidades, Poderes e Rituais' }));
+  const cast = screen.getByRole('button', { name: 'Conjurar Arma Atroz' });
+  expect(cast.disabled).toBe(true);
+  expect(screen.getByText(/o mestre precisa iniciar a rodada/i)).toBeTruthy();
+  fireEvent.click(cast);
+  expect(fake.logs).toHaveLength(0);
+  expect(fake.rpc.mock.calls.some(([name]) => name === 'asa_spend_turn_pe')).toBe(false);
+
+  fake.state = { ...fake.state, version: 2, turn_order: [userId] };
+  const refresh = () => act(async () => fake.channels.find(channel => channel.name === `combat:${missionId}`).handlers[0].handler());
+  await refresh();
+  expect(cast.disabled).toBe(false);
+  fireEvent.click(cast);
+  expect(await screen.findByText('PE gastos neste turno · 1/1')).toBeTruthy();
+  expect(cast.disabled).toBe(true);
+  expect(fake.rpc).toHaveBeenCalledWith('asa_spend_turn_pe', expect.objectContaining({
+    p_character_id: characterId, p_expected_version: 2, p_cost: 1, p_kind: 'ritual',
+  }));
+  fake.state = { ...fake.state, version: 4, turn_done_by: [userId], turn_effort: {} };
+  await refresh();
+  expect(cast.disabled).toBe(true);
+  expect(screen.getByText(/aguarde o mestre iniciar a próxima rodada/i)).toBeTruthy();
+
+  fake.state = { ...fake.state, version: 5, rodada: fake.state.rodada + 1, turn_done_by: [] };
+  await refresh();
+  expect(cast.disabled).toBe(false);
+});
+
 it('initializes a second sheet at NEX 5 with the selected class resources full', async () => {
   fake.sheet = { nex: 50, pvAtual: 1, peAtual: 1, sanAtual: 1 };
   vi.spyOn(window, 'prompt').mockReturnValue('Agente Novo');
@@ -192,7 +271,7 @@ it.each(['dm', 'admin'])('lets a %s without a personal character add an NPC and 
   const joined=fake.rpc.mock.calls.find(([n,p])=>n==='asa_combat_action'&&p.p_event==='JOIN')[1];
   expect(joined.p_payload.userId).toMatch(/^npc:/);
   expect(joined.p_payload.characterId).toBeUndefined();
-  const define=screen.getByRole('button',{name:'Definir ordem selecionada'});
+  const define=screen.getByRole('button',{name:'Iniciar rodada com esta ordem'});
   await waitFor(()=>expect(define.matches(':disabled')).toBe(false));
   fireEvent.click(define);
   await waitFor(()=>expect(fake.rpc.mock.calls.some(([n,p])=>n==='asa_combat_action'&&p.p_event==='SET_ORDER')).toBe(true));
@@ -337,6 +416,182 @@ it('enforces the class and Intellect quota for skill promotions', async () => {
   fireEvent.change(grade('Reflexos'), { target: { value: 'treinado' } });
   fireEvent.change(grade('Atletismo'), { target: { value: 'veterano' } });
   expect(grade('Atletismo').value).toBe('veterano');
+});
+
+it('offers a replacement training slot when class and origin both grant Pontaria', async () => {
+  fake.sheet = {
+    origin: 'Militar', originLocked: true, classSkillChoices: ['Pontaria', 'Reflexos'],
+    attrs: { FOR: 2, AGI: 2, INT: 0, VIG: 2, PRE: 2 },
+    skillStates: { Atletismo: { treino: 'treinado', outros: 0 } },
+  };
+  render(<App/>);
+  await screen.findByDisplayValue('Agent A');
+  fireEvent.click(screen.getByText('Confirmar missão e personagem'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Ver detalhado' }));
+  expect(screen.getByText(/4\s*\/\s*5/)).toBeTruthy();
+  const grade = screen.getByRole('combobox', { name: 'Grau de Acrobacia' });
+  fireEvent.change(grade, { target: { value: 'treinado' } });
+  expect(grade.value).toBe('treinado');
+  expect(screen.getByText(/5\s*\/\s*5/)).toBeTruthy();
+  const extra = screen.getByRole('combobox', { name: 'Grau de Investigação' });
+  fireEvent.change(extra, { target: { value: 'treinado' } });
+  expect(extra.value).toBe('destreinado');
+});
+
+it('links two training choices to their power and restores the underlying grades on removal', async () => {
+  fake.sheet = {
+    nex: 45, origin: 'Militar', originLocked: true, classSkillChoices: ['Pontaria', 'Reflexos'],
+    selectedPowers: ['', '', 'Treinamento em Perícia'],
+  };
+  render(<App/>);
+  await screen.findByDisplayValue('Agent A');
+  fireEvent.click(screen.getByText('Confirmar missão e personagem'));
+  const powers = await screen.findByRole('button', { name: 'Habilidades, Poderes e Rituais' });
+  fireEvent.click(powers);
+  fireEvent.change(screen.getByLabelText('1ª perícia de Treinamento em Perícia'), { target: { value: 'Pontaria:veterano' } });
+  const second = screen.getByLabelText('2ª perícia de Treinamento em Perícia');
+  expect(within(second).queryByRole('option', { name: /Pontaria/ })).toBeNull();
+  fireEvent.change(second, { target: { value: 'Atletismo:treinado' } });
+  fireEvent.click(screen.getByTitle('Bio-Monitor'));
+  fireEvent.click(screen.getByRole('button', { name: 'Ver detalhado' }));
+  const grade = name => screen.getByRole('combobox', { name: `Grau de ${name}` }).value;
+  expect(grade('Pontaria')).toBe('veterano');
+  expect(grade('Atletismo')).toBe('treinado');
+  fireEvent.click(powers);
+  fireEvent.click(screen.getByRole('button', { name: 'Trocar Treinamento em Perícia' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Remover escolha atual' }));
+  fireEvent.click(screen.getByTitle('Bio-Monitor'));
+  fireEvent.click(screen.getByRole('button', { name: 'Ver detalhado' }));
+  expect(grade('Pontaria')).toBe('treinado');
+  expect(grade('Atletismo')).toBe('destreinado');
+});
+
+it('requires a Knowledge power and validates other-class choices in Expansão de Conhecimento', async () => {
+  fake.sheet = { nex: 30, selectedPowers: ['Transcender'], selectedParanormalPowers: ['Sensitivo'] };
+  render(<App/>);
+  await screen.findByDisplayValue('Agent A');
+  fireEvent.click(screen.getByText('Confirmar missão e personagem'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Habilidades, Poderes e Rituais' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Trocar Sensitivo' }));
+  expect(screen.getByRole('button', { name: 'Escolher Expansão de Conhecimento' }).disabled).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: 'Fechar' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Abrir biblioteca de poderes' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Escolher Transcender' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Escolher Expansão de Conhecimento' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Escolher poder de outra classe' }));
+  const library = within(screen.getByRole('dialog', { name: 'Poderes de outras classes' }));
+  expect(library.queryByRole('button', { name: 'Escolher Armamento Pesado' })).toBeNull();
+  expect(library.getByRole('button', { name: 'Escolher Hacker' }).disabled).toBe(true);
+  fireEvent.click(library.getByRole('button', { name: 'Escolher Balística Avançada' }));
+  expect(screen.getByText('Balística Avançada · Especialista')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Trocar Sensitivo' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Escolher Afortunado' }));
+  expect(screen.queryByText('Balística Avançada · Especialista')).toBeNull();
+});
+
+it.each([[0, 15, false], [3, 60, false], [4, 75, true]])('validates training in slot %i acquired at NEX %i', async (slot, milestone, expertAllowed) => {
+  fake.sheet = {
+    nex: 90, origin: 'Militar', classSkillChoices: ['Pontaria', 'Reflexos'],
+    selectedPowers: Array.from({ length: slot + 1 }, (_, index) => index === slot ? 'Treinamento em Perícia' : ''),
+    skillStates: { Pontaria: { treino: 'veterano', outros: 0 } },
+  };
+  render(<App/>);
+  await screen.findByDisplayValue('Agent A');
+  fireEvent.click(screen.getByText('Confirmar missão e personagem'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Habilidades, Poderes e Rituais' }));
+  expect(screen.getByText(`PODER ${slot + 1} · NEX ${milestone}%`)).toBeTruthy();
+  const choices = within(screen.getByLabelText('1ª perícia de Treinamento em Perícia'));
+  expect(Boolean(choices.queryByRole('option', { name: /Pontaria.*Expert/ }))).toBe(expertAllowed);
+});
+
+it('blocks future powers or prerequisites in earlier slots', async () => {
+  fake.sheet = { nex: 60, selectedPowers: ['', 'Transcender'], selectedParanormalPowers: ['', 'Sensitivo'] };
+  render(<App/>);
+  await screen.findByDisplayValue('Agent A');
+  fireEvent.click(screen.getByText('Confirmar missão e personagem'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Habilidades, Poderes e Rituais' }));
+  const buttons = screen.getAllByRole('button', { name: 'Abrir biblioteca de poderes' });
+  fireEvent.click(buttons[0]);
+  expect(screen.getByRole('button', { name: 'Escolher Segurar o Gatilho' }).disabled).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: 'Escolher Transcender' }));
+  expect(screen.getByRole('button', { name: 'Escolher Expansão de Conhecimento' }).disabled).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: 'Fechar' }));
+  fireEvent.click(buttons.at(-1));
+  expect(screen.getByRole('button', { name: 'Escolher Segurar o Gatilho' }).disabled).toBe(false);
+});
+
+it('confirms both training choices and hides unlock from the ordinary owner', async () => {
+  fake.sheet = {
+    nex: 30, selectedPowers: ['Treinamento em Perícia'],
+    powerDetails: { 0: { training: [{ skill: 'Pontaria', grade: 'veterano' }] } },
+  };
+  render(<App/>);
+  await screen.findByDisplayValue('Agent A');
+  fireEvent.click(screen.getByText('Confirmar missão e personagem'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Habilidades, Poderes e Rituais' }));
+  const power = within(screen.getByText('PODER 1 · NEX 15%').parentElement);
+  const confirm = power.getByRole('button', { name: 'Confirmar escolha' });
+  expect(confirm.disabled).toBe(true);
+  const first = power.getByLabelText('1ª perícia de Treinamento em Perícia');
+  const second = power.getByLabelText('2ª perícia de Treinamento em Perícia');
+  expect(within(first).getByRole('option', { name: /Veterano indisponível/ }).disabled).toBe(true);
+  fireEvent.change(first, { target: { value: 'Atletismo:treinado' } });
+  fireEvent.change(second, { target: { value: 'Acrobacia:treinado' } });
+  expect(confirm.disabled).toBe(false);
+  fireEvent.click(confirm);
+  expect(power.getByText('Escolha confirmada')).toBeTruthy();
+  expect(power.getByRole('button', { name: 'Trocar Treinamento em Perícia' }).disabled).toBe(true);
+  expect(first.disabled && second.disabled).toBe(true);
+  expect(power.queryByRole('button', { name: 'Desbloquear escolha' })).toBeNull();
+});
+
+it.each([true, false])('only the DM of the linked mission can unlock another player’s choice (matching: %s)', async linked => {
+  const player = '00000000-0000-4000-8000-000000000042';
+  fake.role = 'dm';
+  fake.characterOwner = player;
+  fake.missionCreator = linked ? userId : player;
+  fake.profiles = [{id:player, email:'owner@example.test', role:'player'}];
+  fake.sheet = { selectedPowers: ['Artista Marcial'], powerDetails: {0: {locked:true}} };
+  fake.rpc.mockImplementation(async(name) => name === 'asa_unlock_character_power'
+    ? {data:{revision:1,sheet_json:{powerDetails:{0:{}}}}}
+    : {data:[]});
+  render(<App/>);
+  fireEvent.click(await screen.findByRole('button', { name: 'Gerenciar personagens e missões' }));
+  await screen.findByText('Agent A');
+  if (!linked) {
+    expect(screen.queryByRole('button', { name: 'Desbloquear Artista Marcial' })).toBeNull();
+    return;
+  }
+  fireEvent.click(screen.getByRole('button', { name: 'Desbloquear Artista Marcial' }));
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Desbloquear Artista Marcial' })).toBeNull());
+  expect(fake.rpc).toHaveBeenCalledWith('asa_unlock_character_power', {
+    p_character_id:characterId, p_slot:'0', p_expected_revision:0,
+  });
+});
+
+it('grants a separate other-class power when Expansão de Conhecimento is chosen again with affinity', async () => {
+  fake.sheet = {
+    nex: 60,
+    affinity: { element: 'Conhecimento', active: true },
+    selectedPowers: ['Transcender', 'Transcender'],
+    selectedParanormalPowers: ['Sensitivo', 'Expansão de Conhecimento'],
+    powerDetails: { 1: { expandedPower: 'Balística Avançada' } },
+  };
+  render(<App/>);
+  await screen.findByDisplayValue('Agent A');
+  fireEvent.click(screen.getByText('Confirmar missão e personagem'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Habilidades, Poderes e Rituais' }));
+  fireEvent.click(screen.getAllByRole('button', { name: 'Abrir biblioteca de poderes' }).at(-1));
+  fireEvent.click(screen.getByRole('button', { name: 'Escolher Transcender' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Escolher Expansão de Conhecimento' }));
+  const [base, upgrade] = screen.getAllByRole('region', { name: 'Expansão de Conhecimento' });
+  expect(within(base).getByText('Balística Avançada · Especialista')).toBeTruthy();
+  expect(within(upgrade).getByText('Expansão de Conhecimento · Afinidade')).toBeTruthy();
+  fireEvent.click(within(upgrade).getByRole('button', { name: 'Escolher poder de outra classe' }));
+  const library = within(screen.getByRole('dialog', { name: 'Poderes de outras classes' }));
+  expect(library.queryByRole('button', { name: 'Escolher Balística Avançada' })).toBeNull();
+  fireEvent.click(library.getByRole('button', { name: 'Escolher Nerd' }));
+  expect(within(upgrade).getByText('Nerd · Especialista')).toBeTruthy();
 });
 
 it('applies and removes Defense and skill bonuses from equipment in use', async () => {
@@ -724,6 +979,73 @@ it('edits a saved weapon in place, using its base stats and the current A Favori
   fireEvent.click(screen.getByRole('button', { name: 'Salvar melhorias' }));
   expect(weapon.queryByText('MOD: Calibre Grosso')).toBeNull();
   expect(weapon.getByText('1d12', { exact: false })).toBeTruthy();
+});
+
+it.each([['Conduíte', 2], ['Graduado', 3]])('limits second-circle rituals at NEX 30 for %s', async (trilha, limit) => {
+  fake.sheet = { nex: 30, classe: 'Ocultista', trilha };
+  render(<App />);
+  await screen.findByDisplayValue('Agent A');
+  fireEvent.click(screen.getByText('Confirmar missão e personagem'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Habilidades, Poderes e Rituais' }));
+  const counts = screen.getByRole('region', { name: 'Limites de rituais por círculo' });
+  expect(counts.textContent).toContain(`2º círculo · 0/${limit}`);
+  fireEvent.click(screen.getByRole('button', { name: /explorar biblioteca/i }));
+  const library = within(screen.getByRole('dialog'));
+  fireEvent.change(library.getByRole('option', { name: '2º Círculo' }).closest('select'), { target: { value: '2' } });
+  for (let learned = 0; learned < limit; learned++) {
+    const next = library.getAllByRole('button', { name: /aprender/i })[0];
+    expect(next.disabled).toBe(false);
+    fireEvent.click(next);
+  }
+  expect(library.getAllByRole('button', { name: /aprender/i }).every(button => button.disabled)).toBe(true);
+  expect(counts.textContent).toContain(`2º círculo · ${limit}/${limit}`);
+  fireEvent.change(library.getByRole('option', { name: '1º Círculo' }).closest('select'), { target: { value: '1' } });
+  expect(library.getAllByRole('button', { name: /aprender/i })[0].disabled).toBe(false);
+});
+
+it.each([
+  [20, "", false, false, false],
+  [30, "", false, true, false],
+  [55, "Sangue", false, true, false],
+  [55, "Energia", true, true, false],
+  [55, "Sangue", true, true, true],
+])('checks the advanced forms of Arma Atroz at NEX %i in voice mode without initiative', async (nex, element, active, discente, verdadeira) => {
+  fake.combatTurns = false;
+  fake.sheet = { nex, classe: 'Ocultista', trilha: 'Conduíte', peAtual: 30,
+    affinity: { element, active }, rituaisSelecionados: ['Arma Atroz'] };
+  render(<App />);
+  await screen.findByDisplayValue('Agent A');
+  fireEvent.click(screen.getByText('Confirmar missão e personagem'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Habilidades, Poderes e Rituais' }));
+  const form = screen.getByLabelText('Forma de Arma Atroz');
+  expect(within(form).getByRole('option', { name: /discente/i }).disabled).toBe(!discente);
+  expect(within(form).getByRole('option', { name: /verdadeira/i }).disabled).toBe(!verdadeira);
+  if (!verdadeira) {
+    expect(screen.getByText(/Verdadeira ·.*afinidade ativa com Sangue/)).toBeTruthy();
+  } else {
+    vi.spyOn(window, 'alert').mockImplementation(() => {});
+    fireEvent.change(form, { target: { value: 'verdadeiro' } });
+    fireEvent.click(screen.getByRole('button', { name: /conjurar/i }));
+    await waitFor(() => expect(fake.logs.some(entry => entry.acao.includes('(VERDADEIRO)') && entry.acao.includes('[-6 PE]'))).toBe(true));
+  }
+});
+
+it('blocks Discente at NEX 30 even when there is enough PE to pay for it', async () => {
+  const spells = ['Aprimorar Mente', 'Detecção de Ameaças', 'Esconder dos Olhos'];
+  fake.sheet = { nex: 30, classe: 'Ocultista', trilha: 'Graduado',
+    peAtual: 30, rituaisSelecionados: spells };
+  render(<App />);
+  await screen.findByDisplayValue('Agent A');
+  fireEvent.click(screen.getByText('Confirmar missão e personagem'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Habilidades, Poderes e Rituais' }));
+  for (const spell of spells) {
+    const form = screen.getByLabelText(`Forma de ${spell}`);
+    expect(within(form).getByRole('option', { name: /discente/i }).disabled).toBe(true);
+    fireEvent.change(form, { target: { value: 'discente' } });
+    expect(form.value).toBe('basico');
+  }
+  expect(screen.getAllByText('Discente · Requer acesso ao 3º círculo.')).toHaveLength(3);
+  expect(fake.logs).toHaveLength(0);
 });
 
 it.each([390, 1440])('chooses inventory items from the library and respects requisition limits at %ipx', async (width) => {

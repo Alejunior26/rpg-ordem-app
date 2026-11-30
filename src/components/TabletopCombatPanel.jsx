@@ -3,7 +3,8 @@ import { participantToken, tabletopCombatView } from '../domain/tabletopCombat';
 
 export default function TabletopCombatPanel({ combat, manager, preview, userId, character,
   scene, tokens, onFocusToken, onJoinCombat, onFinishOwnTurn, onFinishCurrentTurn,
-  onAdvanceRound, renderCharacterPanel, renderCombatDirection, onExitPreview, healthStatus }) {
+  onAdvanceRound, renderCharacterPanel, renderCombatDirection, onExitPreview, healthStatus,
+  combatTurnsEnabled = true, turnEffortControls }) {
   const [actionTab, setActionTab] = useState('rituais');
   const [expanded, setExpanded] = useState(false);
   const privileged = manager && !preview;
@@ -15,15 +16,16 @@ export default function TabletopCombatPanel({ combat, manager, preview, userId, 
   const locked = combat.busy || combat.logBusy || !state || preview;
   const canAdvance = state?.turn_order?.length > 0 && state.turn_order.every((id) => done.includes(id));
   return <section className="vt-card vt-combat">
-    <h3>Combate · Rodada {state?.rodada || '—'}</h3>
+    <h3>{combatTurnsEnabled ? `Combate · Rodada ${state?.rodada || '—'}` : 'Combate por voz'}</h3>
     <div className="vt-combat-grid">
     <div className="vt-combat-overview">
     <p className="vt-combat-mode">{preview ? 'Prévia dos jogadores' : privileged ? 'Visão do mestre' : 'Visão do jogador'}</p>
     {!preview && character?.id && healthStatus && <p className="sheet-vital-status" role="status">{healthStatus}</p>}
     {preview && manager && onExitPreview && <button type="button" onClick={onExitPreview}>Voltar à visão do mestre</button>}
     {combat.error && <div role="alert" className="vt-alert">{combat.error}<button type="button" onClick={() => combat.refresh()}>Reconectar combate</button></div>}
-    {!state ? <p role="status">{combat.error ? 'Combate indisponível.' : 'Conectando ao combate…'}</p> : <>
-      <p className="vt-combat-turn" aria-live="polite">Turno: {view.current?.nome || (state.turn_order?.length ? 'Aguardando a mesa' : 'Ordem ainda não definida')}{canAdvance ? ' · Rodada concluída' : ''}</p>
+    {!combatTurnsEnabled ? <p>A iniciativa e os gastos por turno são conduzidos pelo mestre.</p> :
+      !state ? <p role="status">{combat.error ? 'Combate indisponível.' : 'Conectando ao combate…'}</p> : <>
+      <p className="vt-combat-turn" aria-live="polite">Turno: {view.current?.nome || (state.turn_order?.length ? 'Aguardando a mesa' : 'Aguardando início da rodada')}{canAdvance ? ' · Rodada concluída' : ''}</p>
       {!view.order.length && <p className="vt-muted">Nenhum participante na ordem visível.</p>}
       <ol className="vt-initiative" aria-label="Ordem de iniciativa">
         {view.order.map((p) => {
@@ -40,19 +42,20 @@ export default function TabletopCombatPanel({ combat, manager, preview, userId, 
         {privileged && <>
           <button type="button" disabled={locked || !view.currentId || done.includes(view.currentId)} onClick={onFinishCurrentTurn}>Encerrar turno atual (Mestre)</button>
           <button type="button" disabled={locked || !canAdvance} onClick={onAdvanceRound}>Avançar rodada</button>
-          {!state.turn_order?.length && <p className="vt-muted">Adicione participantes e defina a ordem em “Direção do combate” para começar.</p>}
+          {!state.turn_order?.length && <p className="vt-muted">Adicione participantes, monte a ordem em “Direção do combate” e clique em “Iniciar rodada com esta ordem”.</p>}
         </>}
       </div>}
     </>}
     {combat.busy && <p role="status">Salvando ação…</p>}
     </div>
     <div className="vt-combat-workspace">
-    {privileged && renderCombatDirection && <details className="vt-combat-direction" open>
+    {combatTurnsEnabled && privileged && renderCombatDirection && <details className="vt-combat-direction" open>
       <summary>Direção do combate (Mestre)</summary>
       <fieldset disabled={locked} className="vt-action-content">
         {renderCombatDirection()}
       </fieldset>
     </details>}
+    {combatTurnsEnabled && !preview && character?.id && turnEffortControls}
     {!preview && character?.id && renderCharacterPanel && <details className="vt-action-drawer" open={!manager}>
       <summary>Ações e ficha na mesa</summary>
       <label>Área de ação<select aria-label="Área de ação" value={actionTab} onChange={(e) => setActionTab(e.target.value)}>
@@ -70,7 +73,7 @@ export default function TabletopCombatPanel({ combat, manager, preview, userId, 
       {!view.logs.length && <p className="vt-muted">Nenhuma ação pública disponível.</p>}
       <ol aria-label="Histórico de ações" className="vt-history-list">
         {(expanded ? view.logs : view.logs.slice(0, 4)).map((log) => <li key={log.id}>
-          <strong>{log.personagem}</strong><small>Rodada {log.rodada}</small><p>{log.acao}</p>
+          <strong>{log.personagem}</strong>{combatTurnsEnabled && <small>Rodada {log.rodada}</small>}<p>{log.acao}</p>
         </li>)}
       </ol>
       <button type="button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{expanded ? 'Recolher histórico' : 'Expandir histórico'}</button>

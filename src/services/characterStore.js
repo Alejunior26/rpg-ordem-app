@@ -85,6 +85,38 @@ export function createCharacterSaveQueue({ save, storage, ownerId, onStatus = ()
       })();
       try { return await running; } finally { running = null; }
     },
+    async transact(id, operation, rebase) {
+      while (running || pending.has(id)) {
+        if (!(await this.flush(id))) return null;
+      }
+      if (conflicts.has(id)) return null;
+
+      const task = (async () => {
+        const result = await operation(revisions.get(id));
+        revisions.set(id, result.revision);
+        confirmed.set(id, JSON.stringify(result.sheet_json));
+        const next = pending.get(id);
+        if (next) {
+          next.revision = result.revision;
+          next.snapshot = rebase(next.snapshot);
+          stash(id, next);
+        }
+        return result;
+      })();
+      running = task.then(() => true, () => false);
+      try {
+        return await task;
+      } catch (error) {
+        if (error?.code === "40001" && error.message?.startsWith("sheet conflict")) {
+          conflicts.add(id);
+          reportConflict();
+        }
+        throw error;
+      } finally {
+        running = null;
+        if (pending.size) void this.flush();
+      }
+    },
     hasPending() { return pending.size > 0; },
     revisionFor(id) { return revisions.get(id); },
     exportPending() { return Object.fromEntries(pending); },

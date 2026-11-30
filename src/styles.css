@@ -122,6 +122,11 @@ button:disabled { opacity: .55; cursor: not-allowed; }
 .sheet-weapon-attack { border: 1px solid #304652; padding: 8px 10px; border-radius: 6px; }
 .sheet-weapon-attack summary { color: #9de7ec; cursor: pointer; }
 .sheet-weapon-attack p { margin: 6px 0 0; }
+.sheet-ritual-limits { margin-bottom: 16px; color: #c6d6dd; font-size: 12px; }
+.sheet-ritual-limits ul { display: flex; flex-wrap: wrap; gap: 6px 16px; list-style: none; padding: 0; margin: 0 0 6px; }
+.sheet-ritual-limits small { color: #a7bcc6; font-size: 11px; }
+.sheet-ritual-element { display: grid; gap: 5px; margin: 8px 0; font-size: 12px; }
+.sheet-ritual-prerequisite { display: block; margin-top: 5px; color: #ffb9a5; font-size: 11px; line-height: 1.4; }
 .sheet-favorite-choice { display: flex; align-items: center; gap: 8px; font-size: 13px; color: #d9f5f7; }
 .sheet-favorite-choice input { accent-color: #00e5ff; }
 .sheet-favorite-tag { display: block; color: #9de7ec; font-size: 11px; margin-top: 4px; }
