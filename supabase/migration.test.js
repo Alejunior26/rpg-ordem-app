@@ -32,6 +32,7 @@ beforeAll(async () => {
   await db.exec(migration);
   // A second application must be safe and preserve existing records.
   await db.exec(migration);
+  await db.exec(readFileSync(new URL('./migrations/20261130002000_admin_character_mission_links.sql',import.meta.url),'utf8'));
 });
 afterAll(async()=>{await db?.close();});
 describe('campaign migration and authorization',()=>{
@@ -84,5 +85,24 @@ describe('campaign migration and authorization',()=>{
     expect((await as(a,'select * from asa_mission_roster($1)',[m1])).map(x=>x.id).sort()).toEqual([admin,a].sort());
     await expect(as(b,'select * from asa_mission_roster($1)',[m1])).rejects.toThrow(/access denied/);
     await expect(as(a,'select * from asa_assign_character_mission($1,$2,0)',[ca,m1])).rejects.toThrow(/conflict/);
+  });
+  it('allows independent sheets and limits administrative mission links to admins',async()=>{
+    const [draft]=await as(a,"insert into characters(name) values('Independent Agent') returning id,mission_id,revision");
+    expect(draft.mission_id).toBeNull();
+    await as(a,"select asa_save_character($1,0,'Independent Agent','{}')",[draft.id]);
+    await expect(as(a,"insert into missions(name) values('Forged mission')")).rejects.toThrow();
+    await expect(as(a,'select asa_admin_link_character_mission($1,$2,null)',[draft.id,m2])).rejects.toThrow(/admin role/);
+    await expect(as(null,'select asa_admin_link_character_mission($1,$2,null)',[draft.id,m2])).rejects.toThrow(/permission denied/);
+    await expect(as(a,'select asa_assign_character_mission($1,$2,1)',[draft.id,m2])).rejects.toThrow(/mission access denied/);
+    expect(await as(b,'select id from characters where id=$1',[draft.id])).toEqual([]);
+    await as(admin,'select asa_admin_link_character_mission($1,$2,null)',[draft.id,m2]);
+    await as(admin,'select asa_admin_link_character_mission($1,$2,null)',[draft.id,m2]);
+    expect(await as(a,'select mission_id,revision from characters where id=$1',[draft.id])).toEqual([{mission_id:m2,revision:1}]);
+    expect(await as(a,'select id from missions where id=$1',[m2])).toEqual([{id:m2}]);
+    expect(await as(a,'select mission_id from asa_mission_members where user_id=$1 and mission_id=$2',[a,m2])).toEqual([{mission_id:m2}]);
+    await expect(as(admin,'select asa_admin_link_character_mission($1,$2,null)',[draft.id,m1])).rejects.toThrow(/link changed/);
+    const [saved]=await as(a,"select * from asa_save_character($1,1,'Independent Agent','{}')",[draft.id]);
+    expect(saved.mission_id).toBe(m2);
+    expect(saved.revision).toBe(2);
   });
 });
