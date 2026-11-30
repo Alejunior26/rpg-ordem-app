@@ -194,6 +194,9 @@ button:disabled { opacity: .55; cursor: not-allowed; }
 .sheet-upgrade-action, .sheet-transfer-owner { display: grid; gap: 8px; margin-top: 12px; }
 .sheet-upgrade-action button { justify-self: end; }
 .sheet-transfer-owner button { justify-self: start; }
+.sheet-transfer-owner button:disabled { opacity: .5; cursor: not-allowed !important; }
+.sheet-transfer-owner small { color: #b9c9d4; }
+.sheet-transfer-error { margin: 0; color: #ffadbb; font-size: 12px; overflow-wrap: anywhere; }
 @media (max-width: 520px) {
   .sheet-character-profile { grid-template-columns: minmax(0, 1fr); }
   .sheet-profile-portrait { width: min(100%, 180px); justify-self: center; }
