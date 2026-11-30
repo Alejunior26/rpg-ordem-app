@@ -2,7 +2,7 @@ import React from 'react';
 import { render, screen, fireEvent, waitFor, cleanup, act, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import App from './App';
-const fake = vi.hoisted(() => ({ user: {id: '00000000-0000-4000-8000-000000000001', email: 'player@example.test'}, rpc: vi.fn(), channels: [], logs: [], role: 'player', sheet: {}, state: null, logError: null, noCharacters: false, contentPack: 'generic', bestiary: [] }));
+const fake = vi.hoisted(() => ({ user: {id: '00000000-0000-4000-8000-000000000001', email: 'player@example.test'}, rpc: vi.fn(), channels: [], logs: [], role: 'player', sheet: {}, state: null, logError: null, noCharacters: false, contentPack: 'generic', bestiary: [], profiles: [], characterOwner: null }));
 const userId = '00000000-0000-4000-8000-000000000001';
 const missionId = '00000000-0000-4000-8000-000000000010';
 const characterId = '00000000-0000-4000-8000-000000000020';
@@ -20,7 +20,7 @@ vi.mock('./lib/supabase', () => ({supabase: {
       return Promise.resolve({ data: { id: '00000000-0000-4000-8000-000000000021', revision: 0, ...insert[0] }, error: null });
     },then(resolve) {
       const mission={id:missionId,name:'Missão de teste',content_pack:fake.contentPack};
-      let data=table==='missions'?[mission]:table==='characters'?(fake.noCharacters?[]:[{id:characterId,owner_id:userId,name:'Agent A',mission_id:missionId,revision:0,sheet_json:{nomePersonagem:'Agent A',pvAtual:11,setupComplete:true,...fake.sheet}}]):table==='asa_combat_log'?fake.logs:table==='asa_mission_bestiary'?fake.bestiary.map(data=>({mission_id:missionId,data})):[];
+      let data=table==='missions'?[mission]:table==='characters'?(fake.noCharacters?[]:[{id:characterId,owner_id:fake.characterOwner || userId,name:'Agent A',mission_id:missionId,revision:0,sheet_json:{nomePersonagem:'Agent A',pvAtual:11,setupComplete:true,...fake.sheet}}]):table==='profiles'?fake.profiles:table==='asa_combat_log'?fake.logs:table==='asa_mission_bestiary'?fake.bestiary.map(data=>({mission_id:missionId,data})):[];
       if(insert) {data=insert.map((r,i)=>({...r,id:fake.logs.length+i+1,author_id:userId})); fake.logs=[...data,...fake.logs];}
       if(table!=='asa_combat_log') for(const [k,v] of filters) data=data.filter(r=>r[k]===v);
       return Promise.resolve({data,error:insert?fake.logError:null}).then(resolve);
@@ -28,7 +28,7 @@ vi.mock('./lib/supabase', () => ({supabase: {
   },
 }}));
 beforeEach(() => {
-  window.localStorage.clear(); fake.role='player'; fake.sheet={}; fake.channels=[]; fake.logs=[]; fake.logError=null; fake.noCharacters=false; fake.contentPack='generic'; fake.bestiary=[];
+  window.localStorage.clear(); fake.role='player'; fake.sheet={}; fake.channels=[]; fake.logs=[]; fake.logError=null; fake.noCharacters=false; fake.contentPack='generic'; fake.bestiary=[]; fake.profiles=[]; fake.characterOwner=null;
   fake.state={mission_id:missionId,version:1,rodada:3,participants:[],turn_order:[],turn_index:0,turn_done_by:[],reset_at:'2026-01-01'};
   fake.rpc.mockReset(); fake.rpc.mockImplementation(async(name,p)=>{
     if(name==='asa_save_character') return {data:{revision:p.p_expected_revision+1}};
@@ -84,6 +84,42 @@ it('allows clearing and typing an attribute on mobile before validating it on bl
   } finally {
     window.innerWidth = originalWidth;
   }
+});
+
+it('requires a different recipient before transfer and shows feedback for server errors and success', async () => {
+  const nextOwner = '00000000-0000-4000-8000-000000000002';
+  fake.role = 'admin';
+  fake.profiles = [
+    { id: userId, email: 'admin@example.test', role: 'admin' },
+    { id: nextOwner, email: 'recipient@example.test', role: 'player' },
+  ];
+  let transferAttempts = 0;
+  fake.rpc.mockImplementation(async (name, args) => {
+    if (name !== 'asa_admin_transfer_character') return { data: [] };
+    if (++transferAttempts === 1) return { error: { code: '40001' } };
+    fake.characterOwner = args.p_new_owner_id;
+    return { data: null };
+  });
+  render(<App />);
+  await screen.findByDisplayValue('Agent A');
+  fireEvent.click(screen.getByRole('button', { name: 'Gerenciar personagens e missões' }));
+  const destination = await screen.findByLabelText('Nova conta para Agent A');
+  const submit = screen.getByRole('button', { name: 'Transferir ficha' });
+  expect(destination.value).toBe('');
+  expect(within(destination).queryByRole('option', { name: 'admin@example.test' })).toBeNull();
+  expect(submit.disabled).toBe(true);
+  fireEvent.click(submit);
+  expect(transferAttempts).toBe(0);
+  fireEvent.change(destination, { target: { value: nextOwner } });
+  expect(submit.disabled).toBe(false);
+  fireEvent.click(submit);
+  expect((await screen.findByRole('alert')).textContent).toContain('O dono da ficha mudou em outra sessão.');
+  fireEvent.click(submit);
+  expect(await screen.findByText('Ficha de Agent A transferida para recipient@example.test.')).toBeTruthy();
+  expect(fake.rpc).toHaveBeenCalledWith('asa_admin_transfer_character', {
+    p_character_id: characterId, p_previous_owner_id: userId, p_new_owner_id: nextOwner,
+  });
+  expect((await screen.findByLabelText('Nova conta para Agent A')).value).toBe('');
 });
 
 async function openTable() {

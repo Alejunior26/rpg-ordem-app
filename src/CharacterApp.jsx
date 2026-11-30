@@ -608,7 +608,10 @@ export default function AppContent() {
   const [adminLoading, setAdminLoading] = useState(false);
   const [linkingCharacterId, setLinkingCharacterId] = useState("");
   const [transferringCharacterId, setTransferringCharacterId] = useState("");
+  const [transferDestinations, setTransferDestinations] = useState({});
+  const [transferError, setTransferError] = useState(null);
   const [adminNotice, setAdminNotice] = useState("");
+  const adminNoticeRef = useRef(null);
   const actionIdentity = useRef(null);
   actionIdentity.current = `${selectedMission}:${selectedCharacterId}`;
   const missionCombat = useMissionCombat(isUuid(selectedMission) ? selectedMission : null);
@@ -791,6 +794,10 @@ export default function AppContent() {
   useEffect(() => {
     if (activeTab === "admin") loadAdminPanelData();
   }, [activeTab, isDM]);
+
+  useEffect(() => {
+    if (adminNotice) adminNoticeRef.current?.focus();
+  }, [adminNotice]);
 
   function getActiveCharacterName() {
     const selected = playerCharacters.find((c) => c.id === selectedCharacterId);
@@ -1011,31 +1018,44 @@ export default function AppContent() {
   }
 
   async function transferCharacter(character, nextOwnerId) {
-    if (!isAdmin || !nextOwnerId || nextOwnerId === character.owner_id || transferringCharacterId) return;
+    if (!isAdmin || transferringCharacterId || !nextOwnerId || nextOwnerId === character.owner_id) return;
+    const destination = adminProfiles.find(profile => profile.id === nextOwnerId);
+    if (!destination) return;
+    const report = message => setTransferError({ id: character.id, message });
     setTransferringCharacterId(character.id);
+    setTransferError(null);
     setCampaignError("");
     setAdminNotice("");
     try {
-      if (character.owner_id === user.id && !(await saveQueue.flush(character.id))) return;
+      if (character.owner_id === user.id && !(await saveQueue.flush(character.id))) {
+        report("Salve as alterações pendentes da ficha antes de transferir.");
+        return;
+      }
       const { error } = await supabase.rpc("asa_admin_transfer_character", {
         p_character_id: character.id,
         p_previous_owner_id: character.owner_id,
         p_new_owner_id: nextOwnerId,
       });
       if (error) {
-        setCampaignError(error.code === "40001"
-          ? "O dono da ficha mudou em outra sessão. Atualize o painel e tente novamente."
-          : "Não foi possível transferir a ficha.");
+        report({
+          "40001": "O dono da ficha mudou em outra sessão. Atualize o painel e tente novamente.",
+          "42501": "A transferência exige uma sessão de administrador ativa.",
+          P0002: "A ficha ou a conta de destino não está mais disponível. Atualize o painel.",
+        }[error.code] || "O servidor recusou a transferência. Atualize o painel e tente novamente.");
         return;
       }
-      await loadAdminPanelData();
-      if (character.owner_id === user.id || nextOwnerId === user.id) await loadRemoteCampaignData();
-      setAdminNotice(`Ficha de ${character.name} transferida.`);
     } catch {
-      setCampaignError("Não foi possível confirmar a transferência. Atualize o painel antes de tentar novamente.");
+      report("A conexão caiu durante a transferência. Atualize o painel para conferir o dono atual.");
+      return;
     } finally {
       setTransferringCharacterId("");
     }
+
+    setAdminCharacters(previous => previous.map(item => item.id === character.id ? { ...item, owner_id: nextOwnerId } : item));
+    setTransferDestinations(previous => ({ ...previous, [character.id]: "" }));
+    setAdminNotice(`Ficha de ${character.name} transferida para ${destination.email || destination.nome_personagem || "a conta selecionada"}.`);
+    await loadAdminPanelData();
+    if (character.owner_id === user.id || nextOwnerId === user.id) await loadRemoteCampaignData();
   }
 
   async function setMissionAccess(profileId, allowed) {
@@ -1047,19 +1067,23 @@ export default function AppContent() {
   async function loadAdminPanelData() {
     if (!isDM) return;
     setAdminLoading(true);
-    const [{ data: profiles, error: profileFailure }, { data: characters, error: characterFailure }] = await Promise.all([
-      supabase.from("profiles").select("id, email, role, nome_personagem").order("email"),
-      supabase
-        .from("characters")
-        .select("id, owner_id, name, mission_id, nex:sheet_json->nex, classe:sheet_json->>classe, trilha:sheet_json->>trilha")
-        .order("updated_at", { ascending: false }),
-    ]);
-    const memberResult = await supabase.from("asa_mission_members").select("mission_id, user_id");
-    setMissionMembers(memberResult.data || []);
-    if (profileFailure || characterFailure || memberResult.error) setCampaignError("Falha ao carregar parte do painel administrativo.");
-    setAdminProfiles(profiles || []);
-    setAdminCharacters(characters || []);
-    setAdminLoading(false);
+    try {
+      const [profiles, characters, members] = await Promise.all([
+        supabase.from("profiles").select("id, email, role, nome_personagem").order("email"),
+        supabase.from("characters")
+          .select("id, owner_id, name, mission_id, nex:sheet_json->nex, classe:sheet_json->>classe, trilha:sheet_json->>trilha")
+          .order("updated_at", { ascending: false }),
+        supabase.from("asa_mission_members").select("mission_id, user_id"),
+      ]);
+      if (!profiles.error) setAdminProfiles(profiles.data || []);
+      if (!characters.error) setAdminCharacters(characters.data || []);
+      if (!members.error) setMissionMembers(members.data || []);
+      if (profiles.error || characters.error || members.error) setCampaignError("Falha ao carregar parte do painel administrativo.");
+    } catch {
+      setCampaignError("Não foi possível atualizar o painel administrativo.");
+    } finally {
+      setAdminLoading(false);
+    }
   }
 
   async function updateProfileRole(profileId, nextRole) {
@@ -6612,7 +6636,7 @@ export default function AppContent() {
                 </button>
               </div>
 
-              {adminNotice && <p role="status">{adminNotice}</p>}
+              {adminNotice && <p role="status" tabIndex={-1} ref={adminNoticeRef}>{adminNotice}</p>}
               {adminLoading && (
                 <div style={{ color: colors.muted, marginBottom: "14px" }}>
                   Carregando dados administrativos...
@@ -6656,7 +6680,12 @@ export default function AppContent() {
                             Nenhum personagem salvo no Supabase.
                           </div>
                         )}
-                        {chars.map((char) => (
+                        {chars.map(char => {
+                          const destinations = adminProfiles.filter(owner => owner.id !== char.owner_id);
+                          const destination = destinations.find(owner => owner.id === transferDestinations[char.id]);
+                          const transferring = transferringCharacterId === char.id;
+                          const busy = adminLoading || Boolean(linkingCharacterId || transferringCharacterId);
+                          return (
                             <div
                               key={char.id}
                               style={{
@@ -6687,27 +6716,35 @@ export default function AppContent() {
                                 </label>
                               )}
                               {isAdmin && (
-                                <form className="sheet-transfer-owner" onSubmit={event => {
+                                <form className="sheet-transfer-owner" aria-busy={transferring} onSubmit={event => {
                                   event.preventDefault();
-                                  void transferCharacter(char, new FormData(event.currentTarget).get("owner"));
+                                  if (destination) void transferCharacter(char, destination.id);
                                 }}>
                                   <label>
-                                    <span style={styles.attrLabel}>Dono de {char.name}</span>
-                                    <select name="owner" defaultValue={char.owner_id} style={styles.selectField}
-                                      disabled={adminLoading || Boolean(linkingCharacterId || transferringCharacterId)}>
-                                      {adminProfiles.map(owner => (
+                                    <span style={styles.attrLabel}>Nova conta para {char.name}</span>
+                                    <select value={destination?.id || ""} style={styles.selectField}
+                                      disabled={busy || !destinations.length}
+                                      onChange={event => {
+                                        const nextOwnerId = event.target.value;
+                                        setTransferDestinations(previous => ({ ...previous, [char.id]: nextOwnerId }));
+                                        if (transferError?.id === char.id) setTransferError(null);
+                                      }}>
+                                      <option value="">Selecione a conta de destino</option>
+                                      {destinations.map(owner => (
                                         <option key={owner.id} value={owner.id}>{owner.email || owner.nome_personagem || owner.id}</option>
                                       ))}
                                     </select>
                                   </label>
-                                  <button type="submit" style={styles.btnStep}
-                                    disabled={adminLoading || Boolean(linkingCharacterId || transferringCharacterId)}>
-                                    Transferir ficha
+                                  <button type="submit" style={styles.btnStep} disabled={busy || !destination}>
+                                    {transferring ? "Transferindo…" : "Transferir ficha"}
                                   </button>
+                                  {!destinations.length && <small>Nenhuma outra conta cadastrada está disponível para receber a ficha.</small>}
+                                  {transferError?.id === char.id && <p className="sheet-transfer-error" role="alert">{transferError.message}</p>}
                                 </form>
                               )}
                             </div>
-                        ))}
+                          );
+                        })}
                       </div>
                     </div>
                   );
