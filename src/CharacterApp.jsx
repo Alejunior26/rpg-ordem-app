@@ -578,6 +578,7 @@ export default function AppContent() {
   const [adminProfiles, setAdminProfiles] = useState([]);
   const [adminCharacters, setAdminCharacters] = useState([]);
   const [adminLoading, setAdminLoading] = useState(false);
+  const [linkingCharacterId, setLinkingCharacterId] = useState("");
   const actionIdentity = useRef(null);
   actionIdentity.current = `${selectedMission}:${selectedCharacterId}`;
   const missionCombat = useMissionCombat(isUuid(selectedMission) ? selectedMission : null);
@@ -618,6 +619,8 @@ export default function AppContent() {
 
   function switchCharacter(id) {
     setSelectedCharacterId(id);
+    const missionId = playerCharacters.find(character => character.id === id)?.missionId;
+    setSelectedMission(missions.some(mission => mission.id === missionId) ? missionId : "");
   }
 
 
@@ -868,19 +871,17 @@ export default function AppContent() {
     if (Array.isArray(data.inventario)) setInventario(data.inventario);
   }
 
-  async function createRemoteCharacter(characterName, missionName = selectedMission, initialSnapshot = null) {
+  async function createRemoteCharacter(characterName) {
     const cleanName = characterName?.trim();
     if (!cleanName) return null;
-    const mission = missions.find((item) => item.id === missionName);
-    if (!mission) { setCampaignError("Escolha uma missão disponível antes de criar o personagem."); return null; }
     const { data, error } = await supabase
       .from("characters")
       .insert([
         {
           owner_id: user.id,
-          mission_id: mission?.id || null,
+          mission_id: null,
           name: cleanName,
-          sheet_json: initialSnapshot || createInitialCharacterSnapshot(cleanName),
+          sheet_json: createInitialCharacterSnapshot(cleanName),
         },
       ])
       .select("id, name, mission_id, sheet_json, owner_id, revision")
@@ -912,7 +913,9 @@ export default function AppContent() {
       const missionRows = missionResult.data || [];
       const rows = characterResult.data || [];
       setMissions(missionRows);
-      setSelectedMission((prev) => missionRows.some((m) => m.id === prev) ? prev : missionRows[0]?.id || "");
+      const linkedMissionId = (rows.find(character => character.id === selectedCharacterId) || rows[0])?.mission_id;
+      setSelectedMission((prev) => missionRows.some(mission => mission.id === prev) ? prev
+        : missionRows.some(mission => mission.id === linkedMissionId) ? linkedMissionId : "");
       setPlayerCharacters(rows.map((item) => ({ id: item.id, nome: item.name, missionId: item.mission_id, remote: true })));
       setCharacterSheets(Object.fromEntries(rows.map((item) => [item.id, saveQueue.seed(item.id, item.revision, item.sheet_json || {})])));
       setSelectedCharacterId((prev) => rows.some((c) => c.id === prev) ? prev : rows[0]?.id || "");
@@ -926,11 +929,38 @@ export default function AppContent() {
   }
 
   async function createMission() {
+    if (!isDM) return;
     const name = window.prompt("Nome da missão:")?.trim();
     if (!name) return;
     const { data, error } = await supabase.from("missions").insert({ name, created_by: user.id, content_pack: "generic" }).select("id, name, description, content_pack").single();
     if (error) { setCampaignError("Não foi possível criar a missão."); return; }
     setMissions((prev) => [...prev, data]); setSelectedMission(data.id);
+    setCampaignError("");
+  }
+
+  async function linkCharacterToMission(character, missionId) {
+    if (!isAdmin || !missionId || linkingCharacterId) return;
+    setLinkingCharacterId(character.id);
+    setCampaignError("");
+    try {
+      const { error } = await supabase.rpc("asa_admin_link_character_mission", {
+        p_character_id: character.id,
+        p_mission_id: missionId,
+        p_previous_mission_id: character.mission_id ?? null,
+      });
+      if (error) {
+        setCampaignError(error.code === "40001"
+          ? "O vínculo mudou em outra sessão. Atualize o painel e tente novamente."
+          : "Não foi possível vincular o personagem à missão.");
+        return;
+      }
+      setPlayerCharacters(previous => previous.map(item => item.id === character.id ? { ...item, missionId } : item));
+      await loadAdminPanelData();
+    } catch {
+      setCampaignError("Não foi possível confirmar o vínculo à missão. Atualize o painel antes de tentar novamente.");
+    } finally {
+      setLinkingCharacterId("");
+    }
   }
 
   async function setMissionAccess(profileId, allowed) {
@@ -1134,7 +1164,8 @@ export default function AppContent() {
   }, [selectedCharacterId, playerCharacters]);
 
   useEffect(() => {
-    if (!selectedMission || (!selectedCharacterId && !(isDM && activeTab === 'mesa'))) {
+    const administrativeView = isDM && (activeTab === "admin" || (activeTab === "mesa" && isUuid(selectedMission)));
+    if (!selectedCharacterId && !administrativeView) {
       setPreMissionReady(false);
     }
   }, [selectedMission, selectedCharacterId, isDM, activeTab]);
@@ -1367,8 +1398,10 @@ export default function AppContent() {
     (nivel - 1) * regra.sanNivel -
     transcendCount * regra.sanNivel;
 
-  const asaSheet = contentPack === "asa_tower_2077" &&
+  const hasMission = isUuid(selectedMission);
+  const characterInMission = hasMission &&
     playerCharacters.some(character => character.id === selectedCharacterId && character.missionId === selectedMission);
+  const asaSheet = contentPack === "asa_tower_2077" && characterInMission;
   const maxSANCalculado = asaSheet ? Math.max(1,baseSAN - 4 * chromeLoad(gear.installed)) : baseSAN;
   const combatActor = combatParticipants.find(participant => participant.userId === user.id);
   const joinedSheet = combatActor && (
@@ -1860,11 +1893,12 @@ export default function AppContent() {
           <div style={{ ...styles.container, maxWidth: "760px", width: "100%" }}>
             {syncIndicator}
             <div style={styles.statusBox}>
-            <h2 style={styles.sectionTitle}>PRÉ-MISSÃO</h2>
+            <h2 style={styles.sectionTitle}>PERSONAGENS E MISSÕES</h2>
             <div style={{ marginBottom: "16px" }}>
-              <div style={{ ...styles.attrLabel, marginBottom: "8px" }}>MISSÃO</div>
+              <div style={{ ...styles.attrLabel, marginBottom: "8px" }}>MISSÃO (OPCIONAL)</div>
               {isDM && <button type="button" onClick={createMission} style={styles.btnStep}>+ Criar missão</button>}
-              {remoteCharactersReady && !missions.length && <p>Você ainda não tem acesso a uma missão. Peça ao mestre para liberar seu acesso.</p>}
+              {remoteCharactersReady && !missions.length && <p>Você pode criar e editar sua ficha sem missão.</p>}
+              {remoteCharactersReady && <button type="button" onClick={loadRemoteCampaignData} style={styles.btnStep}>Atualizar lista</button>}
               {!remoteCharactersReady && <button type="button" onClick={loadRemoteCampaignData} style={styles.btnStep}>Tentar carregar campanhas</button>}
               <select
                 aria-label="Missão"
@@ -1872,7 +1906,7 @@ export default function AppContent() {
                 onChange={(e) => setSelectedMission(e.target.value)}
                 style={styles.selectField}
               >
-                <option value="">Selecione a missão</option>
+                <option value="">Sem missão</option>
                 {missions.map((mission) => (
                   <option key={mission.id} value={mission.id}>
                     {mission.name || mission}
@@ -1972,13 +2006,12 @@ export default function AppContent() {
                       return;
                     }
                     if (!(await saveQueue.flush())) return;
-                    const created = await createRemoteCharacter(requestedName, selectedMission, createInitialCharacterSnapshot(requestedName));
-                    if (created) {
-                      setSelectedCharacterId(created.id);
-                      return;
-                    }
-                    return;
+                    const created = await createRemoteCharacter(requestedName);
+                    if (!created) return;
+                    setSelectedCharacterId(created.id);
+                    setSelectedMission("");
                   }}
+                  disabled={!remoteCharactersReady}
                   style={{ ...styles.btnStep }}
                 >
                   + Adicionar personagem
@@ -1994,12 +2027,14 @@ export default function AppContent() {
                       return;
                     }
                     if (!(await saveQueue.flush())) return;
-                    const freshSnapshot = createInitialCharacterSnapshot(requestedName);
-                    const created = await createRemoteCharacter(requestedName, selectedMission, freshSnapshot);
+                    const created = await createRemoteCharacter(requestedName);
                     if (!created) return;
                     setSelectedCharacterId(created.id);
+                    setSelectedMission("");
+                    setActiveTab("status");
                     setPreMissionReady(true);
                   }}
+                  disabled={!remoteCharactersReady}
                   style={{ ...styles.btnStep, borderColor: colors.brand, color: colors.brand }}
                 >
                   Novo personagem (ir criar ficha)
@@ -2007,18 +2042,16 @@ export default function AppContent() {
               </div>
             </div>
             <button
+              type="button"
+              disabled={!remoteCharactersReady || !selectedChar}
               onClick={async () => {
-                if (!selectedMission) {
-                  alert("Escolha a missão para continuar.");
-                  return;
-                }
                 if (!selectedChar?.nome?.trim()) {
                   alert("Selecione um personagem com nome.");
                   return;
                 }
                 const chosenName = selectedChar.nome.trim();
                 if (!(await saveQueue.flush(selectedCharacterId))) return;
-                if (selectedChar.missionId !== selectedMission) {
+                if (hasMission && selectedChar.missionId !== selectedMission) {
                   const { data: assigned, error: assignError } = await supabase.rpc("asa_assign_character_mission", { p_character_id: selectedCharacterId, p_mission_id: selectedMission, p_expected_revision: saveQueue.revisionFor(selectedCharacterId) });
                   if (assignError) { setCampaignError("Não foi possível vincular o personagem à missão."); return; }
                   saveQueue.seed(assigned.id, assigned.revision, assigned.sheet_json);
@@ -2039,9 +2072,10 @@ export default function AppContent() {
                 fontWeight: "bold",
               }}
             >
-              Confirmar missão e personagem
+              {hasMission ? "Confirmar missão e personagem" : "Abrir ficha"}
             </button>
             {isDM && <button type="button" disabled={!isUuid(selectedMission)} onClick={() => { setActiveTab('mesa'); setPreMissionReady(true); }} style={{...styles.btnStep,width:'100%',marginTop:12,borderColor:'#b990ee',color:'#dfc6ff'}}>Abrir mesa virtual como mestre</button>}
+            {isDM && <button type="button" onClick={() => { setActiveTab("admin"); setPreMissionReady(true); }} style={{ ...styles.btnStep, width: "100%", marginTop: 12 }}>Gerenciar personagens e missões</button>}
           </div>
         </div>
         </div>
@@ -2049,7 +2083,7 @@ export default function AppContent() {
     );
   }
 
-  if (!setupComplete && !(isDM && activeTab === 'mesa')) {
+  if (!setupComplete && !(isDM && (activeTab === "mesa" || activeTab === "admin"))) {
     return (
       <div className="with-sync campaign-background" style={styles.body}>
         <button
@@ -5902,6 +5936,7 @@ export default function AppContent() {
         >
           <TabGlyph tab="inventario" active={activeTab === "inventario"} />
         </button>
+        {hasMission && <>
         {isDM && (
           <button
             onClick={() => setActiveTab("bestiario")}
@@ -5930,6 +5965,7 @@ export default function AppContent() {
         <button type="button" onClick={() => { tabletopReturnTab.current = activeTab; setActiveTab("mesa"); }} title="Mesa virtual" aria-label="Mesa virtual" aria-current={activeTab==='mesa'?'page':undefined} style={{...styles.navBtn,color:activeTab==='mesa'?'#c6a2f5':'#777'}}>
           <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="m3 5 6-2 6 2 6-2v16l-6 2-6-2-6 2V5Z"/><path d="M9 3v16M15 5v16"/><circle cx="12" cy="11" r="2"/></svg>
         </button>
+        </>}
         {isDM && (
           <button
             onClick={() => setActiveTab("admin")}
@@ -5957,7 +5993,7 @@ export default function AppContent() {
       >
         {syncIndicator}
         {/* ABA 1: STATUS (BIO-MONITOR) */}
-        {activeTab==='mesa' && <React.Suspense fallback={<p role="status">Abrindo a mesa virtual…</p>}><VirtualTabletop key={selectedMission} missionId={isUuid(selectedMission)?selectedMission:null} missionName={missions.find(m=>m.id===selectedMission)?.name} contentPack={contentPack} userId={user.id} manager={isDM} character={selectedCharacterId?{id:selectedCharacterId,name:nomePersonagem}:null} combat={missionCombat} healthStatus={healthStatus} onJoinCombat={joinCombat} onFinishOwnTurn={finishOwnTurn} onFinishCurrentTurn={finishCurrentTurn} onAdvanceRound={avancarRodada} renderCharacterPanel={renderCharacterPanel} renderCombatDirection={renderCombatDirection} workspace onExitWorkspace={() => {
+        {activeTab==='mesa' && <React.Suspense fallback={<p role="status">Abrindo a mesa virtual…</p>}><VirtualTabletop key={selectedMission} missionId={isUuid(selectedMission)?selectedMission:null} missionName={missions.find(m=>m.id===selectedMission)?.name} contentPack={contentPack} userId={user.id} manager={isDM} character={characterInMission ? {id:selectedCharacterId,name:nomePersonagem} : null} combat={missionCombat} healthStatus={healthStatus} onJoinCombat={joinCombat} onFinishOwnTurn={finishOwnTurn} onFinishCurrentTurn={finishCurrentTurn} onAdvanceRound={avancarRodada} renderCharacterPanel={renderCharacterPanel} renderCombatDirection={renderCombatDirection} workspace onExitWorkspace={() => {
           setTabletopPanel("");
           if (!setupComplete || !selectedCharacterId) setPreMissionReady(false);
           setActiveTab(tabletopReturnTab.current);
@@ -6364,6 +6400,20 @@ export default function AppContent() {
                               <div style={{ color: "#aaa", fontSize: "12px", lineHeight: 1.6 }}>
                                 NEX {sheet.nex || 5}% | {sheet.classe || "Classe indefinida"} | {sheet.trilha || "Trilha indefinida"}
                               </div>
+                              {isAdmin && (
+                                <label style={{ display: "grid", gap: 6, marginTop: 8 }}>
+                                  <span style={styles.attrLabel}>Missão de {char.name}</span>
+                                  <select
+                                    style={styles.selectField}
+                                    value={char.mission_id || ""}
+                                    disabled={adminLoading || Boolean(linkingCharacterId)}
+                                    onChange={event => { void linkCharacterToMission(char, event.target.value); }}
+                                  >
+                                    <option value="" disabled>Sem missão</option>
+                                    {missions.map(mission => <option key={mission.id} value={mission.id}>{mission.name}</option>)}
+                                  </select>
+                                </label>
+                              )}
                             </div>
                           );
                         })}
