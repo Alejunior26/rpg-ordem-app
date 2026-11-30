@@ -39,7 +39,15 @@ export default function LoginPage() {
     try {
       const { error }=await resetPassword(email.trim()); if(error) throw error;
       setFeedback("Solicitação enviada. Se houver uma conta com esse e-mail, confira sua caixa de entrada.");
-    } catch { setFeedback("Não foi possível solicitar a recuperação. Confira a conexão e tente novamente."); }
+    } catch (error) {
+      if (error?.code === "over_email_send_rate_limit") {
+        setFeedback("Limite temporário de e-mails atingido. Use o link mais recente que recebeu ou aguarde antes de pedir outro.");
+      } else if (error?.code === "over_request_rate_limit" || error?.status === 429) {
+        setFeedback("Foram feitas muitas solicitações. Aguarde alguns minutos antes de tentar novamente.");
+      } else {
+        setFeedback("Não foi possível solicitar a recuperação. Tente novamente em instantes.");
+      }
+    }
     finally { setPending(false); }
   }
   return <div className="auth-background" style={styles.container}>
