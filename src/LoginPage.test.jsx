@@ -14,3 +14,16 @@ it('submits the labelled login form and reports errors inline',async()=>{
   await waitFor(()=>expect(auth.signIn).toHaveBeenCalledWith('agent@example.test','sample-password'));
   expect(await screen.findByText('E-mail ou senha incorretos.')).toBeTruthy();
 });
+
+it.each([
+  [{ code: 'over_email_send_rate_limit', status: 429 }, /Limite temporário de e-mails atingido/],
+  [{ code: 'over_request_rate_limit', status: 429 }, /Foram feitas muitas solicitações/],
+  [{ status: 500 }, /Não foi possível solicitar a recuperação/],
+])('explains recovery failures without exposing the raw error (%j)', async (error, message) => {
+  auth.resetPassword.mockResolvedValue({ error });
+  render(<LoginPage />);
+  fireEvent.change(screen.getByLabelText('E-mail'), { target: { value: 'agent@example.test' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Esqueci minha senha' }));
+  expect(await screen.findByText(message)).toBeTruthy();
+  expect(auth.resetPassword).toHaveBeenCalledWith('agent@example.test');
+});
