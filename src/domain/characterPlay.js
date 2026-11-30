@@ -3,6 +3,17 @@ export const STARTING_AFFINITY = { element: "", active: false };
 export const STARTING_HEALTH = { condition: "normal", scene: "", round: 0, turns: 0 };
 export const STARTING_REST = { quality: "normal", slept: false, relaxed: false, companions: 0, favoriteMeal: false, other: 0 };
 
+const resistanceSkills = ["Fortitude", "Reflexos", "Vontade"];
+
+export function passiveSkillBonuses(skill, powers, bloodOfIronAffinity) {
+  return [
+    powers.includes("Precognição") && resistanceSkills.includes(skill) && { source: "Precognição", value: 2 },
+    powers.includes("Sensitivo") && ["Diplomacia", "Intimidação", "Intuição"].includes(skill) && { source: "Sensitivo", value: 5 },
+    powers.includes("Visão do Oculto") && skill === "Percepção" && { source: "Visão do Oculto", value: 5 },
+    bloodOfIronAffinity && skill === "Fortitude" && { source: "Sangue de Ferro com afinidade", value: 5 },
+  ].filter(Boolean);
+}
+
 const trainingBase = { Combatente: 2, Especialista: 5, Ocultista: 3 };
 
 export function trainingProgress(skills, classe, intellect, nex, extraChoices = 0) {
@@ -27,21 +38,65 @@ export const EQUIPMENT = {
   Utensílio: { slot: "tool", limit: 2, skillBonus: 2 },
 };
 
+export function equipmentSlot(item) {
+  return EQUIPMENT[item.nome] || (item.nome === "Kit de Perícia" && item.modificacoes?.includes("Função Adicional") ? EQUIPMENT.Utensílio : null);
+}
+
+export function equipmentSkillFields(item) {
+  return [
+    equipmentSlot(item)?.skillBonus && item.nome !== "Kit de Perícia" &&
+      { field: "skillBonusSkill", label: `Perícia de ${item.nome}`, excluded: item.modificacoes?.includes("Função Adicional") ? item.extraSkill : "", requiredForEquip: true },
+    item.modificacoes?.includes("Função Adicional") &&
+      { field: "extraSkill", label: "Perícia da Função Adicional", excluded: item.skillBonusSkill, requiredForEquip: true },
+    item.modificacoes?.includes("Instrumental") &&
+      { field: "kitSkill", label: "Perícia do kit instrumental" },
+  ].filter(Boolean);
+}
+
 export function gearBonuses(inventory) {
   let defense = 0;
   let heavyArmor = false;
+  let physicalResistance = 0;
+  let generalResistance = 0;
+  let ignoreStealthPenalty = false;
   const skills = {};
+  const curses = new Set();
+  const resistances = {};
+  const addSkillBonus = (skill, bonus) => {
+    if (skill) skills[skill] = Math.max(skills[skill] || 0, bonus);
+  };
   for (const item of inventory) {
-    const gear = EQUIPMENT[item.nome];
+    const gear = equipmentSlot(item);
     if (!item.equipped || !gear) continue;
-    defense += gear.defense || 0;
-    heavyArmor ||= item.nome === "Proteção Pesada";
-    if (item.skillBonusSkill && gear.skillBonus) {
-      const skill = item.skillBonusSkill;
-      skills[skill] = Math.max(skills[skill] || 0, gear.skillBonus);
+    const mods = item.modificacoes || [];
+    const effects = item.maldicoes || [];
+    const heavy = item.nome === "Proteção Pesada";
+    heavyArmor ||= heavy;
+    defense += (gear.defense || 0) + (mods.includes("Reforçada") ? 2 : 0);
+    if (heavy) physicalResistance = mods.includes("Blindada") ? 5 : 2;
+    if (effects.includes("Cinética")) generalResistance = Math.max(generalResistance, heavy ? 5 : 2);
+    if (gear.skillBonus) {
+      addSkillBonus(item.skillBonusSkill, mods.includes("Aprimorado") ? 5 : gear.skillBonus);
+      if (mods.includes("Função Adicional")) {
+        addSkillBonus(item.extraSkill, mods.includes("Aprimorado (função adicional)") ? 5 : 2);
+      }
+    }
+    for (const curse of effects) {
+      if (curses.has(curse)) continue;
+      curses.add(curse);
+      if (curse === "Cinética" || curse === "Letárgica") defense += 2;
+      if (curse === "Defesa") defense += 5;
+      if (curse === "Lépida") addSkillBonus("Atletismo", 10);
+      if (curse === "Sombria") {
+        addSkillBonus("Furtividade", 5);
+        ignoreStealthPenalty = true;
+      }
+      const resistance = { Profética: "Conhecimento", Voltaica: "Energia", Repulsiva: "Morte", Regenerativa: "Sangue", "Escudo Mental": "mental" }[curse]
+        || /^Proteção Elemental \(([^)]+)\)$/.exec(curse)?.[1];
+      if (resistance) resistances[resistance] = 10;
     }
   }
-  return { defense, skills, heavyArmor };
+  return { defense, skills, heavyArmor, physicalResistance, generalResistance, resistances, ignoreStealthPenalty, movement: curses.has("Lépida") ? 3 : 0 };
 }
 
 export function observeDyingTurn(health, pv, scene, startedRound) {

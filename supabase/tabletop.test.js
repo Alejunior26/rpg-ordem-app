@@ -76,6 +76,7 @@ beforeAll(async () => {
       "utf8",
     ),
   );
+  await db.exec(readFileSync(new URL("./migrations/20261130142309_admin_character_owner_transfer.sql", import.meta.url), "utf8"));
   await as(
     admin,
     `insert into asa_tabletop_scenes(id,mission_id,name,map_path) values($1,$2,'Cozinha',$3),($4,$2,'Laboratório',$5),($6,$7,'Outra campanha',null)`,
@@ -104,6 +105,42 @@ beforeAll(async () => {
 afterAll(async () => {
   await db?.close();
 });
+describe("character ownership transfer", () => {
+  it("preserves the sheet and token, grants mission access and rejects unauthorized or stale writes", async () => {
+    const character = id(90), token = id(91);
+    const [scene] = await as(admin, "insert into asa_tabletop_scenes(mission_id,name) values($1,'Transfer') returning id", [m2]);
+    const sheet = { nex: 5, description: "Operadora", portrait: "data:image/webp;base64,AAAA" };
+    await as(admin, "insert into characters(id,name,mission_id,sheet_json) values($1,'Operadora',$2,$3)", [character,m2,JSON.stringify(sheet)]);
+    await as(admin, "insert into asa_tabletop_tokens(id,scene_id,mission_id,kind,character_id,owner_id,name,x,y) values($1,$2,$3,'player',$4,$5,'Operadora',2,3)", [token,scene.id,m2,character,admin]);
+    const transfer = (caller, previous, next) => as(caller, "select asa_admin_transfer_character($1,$2,$3)", [character,previous,next]);
+    await expect(transfer(null, admin, b)).rejects.toThrow(/permission denied/);
+    await expect(transfer(a, admin, b)).rejects.toThrow(/admin role required/);
+    await expect(transfer(admin, a, b)).rejects.toThrow(/owner changed/);
+    await transfer(admin, admin, b);
+    await transfer(admin, admin, b);
+    expect(await as(b, "select owner_id, mission_id, revision, sheet_json from characters where id=$1", [character]))
+      .toEqual([{ owner_id: b, mission_id: m2, revision: 1, sheet_json: sheet }]);
+    expect(await as(b, "select id from missions where id=$1", [m2])).toEqual([{ id: m2 }]);
+    expect(await as(admin, "select owner_id, x, y from asa_tabletop_tokens where id=$1", [token]))
+      .toEqual([{ owner_id: b, x: 2, y: 3 }]);
+    await expect(as(admin, "select asa_save_character($1,0,'Old owner','{}')", [character])).rejects.toThrow(/not owned/);
+    await expect(as(b, "select asa_save_character($1,0,'Stale draft','{}')", [character])).rejects.toThrow(/sheet conflict/);
+    await expect(as(b, "select asa_save_character($1,1,'Novo nome',$2)", [character,JSON.stringify(sheet)])).resolves.toHaveLength(1);
+    await db.query("delete from public.asa_tabletop_tokens where id=$1", [token]);
+    await db.query("delete from public.characters where id=$1", [character]);
+    await db.query("delete from public.asa_mission_members where mission_id=$1 and user_id=$2", [m2,b]);
+    await db.query("delete from public.asa_tabletop_scenes where id=$1", [scene.id]);
+  });
+
+  it("transfers a standalone sheet without assigning a mission", async () => {
+    const [draft] = await as(a, "insert into characters(name) values('Avulsa') returning id");
+    await as(admin, "select asa_admin_transfer_character($1,$2,$3)", [draft.id,a,b]);
+    expect(await as(a, "select id from characters where id=$1", [draft.id])).toEqual([]);
+    expect(await as(b, "select mission_id from characters where id=$1", [draft.id])).toEqual([{ mission_id: null }]);
+    await as(b, "delete from characters where id=$1", [draft.id]);
+  });
+});
+
 describe("private tabletop and movement authorization", () => {
   it("keeps prepared maps and hidden enemy names/positions out of player queries and storage", async () => {
     expect(
