@@ -25,6 +25,10 @@ export const MOD_RULES = {
     "Tática",
     "Visão de Calor",
   ],
+  "Proteção:Proteção Leve": ["Discreta", "Reforçada"],
+  "Proteção:Proteção Pesada": ["Antibombas", "Blindada", "Reforçada"],
+  "Proteção:Escudo": ["Reforçada"],
+  "Acessórios": ["Aprimorado", "Discreto", "Função Adicional", "Instrumental"],
   "Munição:Balas Curtas (Pacote)": ["Dum Dum", "Explosiva"],
   "Munição:Balas Longas (Pacote)": ["Dum Dum", "Explosiva"],
 };
@@ -48,6 +52,14 @@ export const MOD_EFFECTS = {
 };
 
 export const MOD_FULL_DESC = {
+  Antibombas: "+5 em resistência contra efeitos de área. Exclusiva de proteção pesada.",
+  Blindada: "Eleva a RD física da proteção pesada a 5 e aumenta o espaço ocupado em 1.",
+  Reforçada: "+2 de Defesa e +1 espaço. Incompatível com Discreta na mesma proteção.",
+  Aprimorado: "Eleva para +5 o bônus de perícia ao qual for aplicado.",
+  "Aprimorado (função adicional)": "Eleva para +5 o bônus da perícia concedida por Função Adicional.",
+  Discreto: "Ocupa 1 espaço a menos. Concede +5 em Crime para ocultar o acessório, mesmo sem treinamento.",
+  "Função Adicional": "Oferece +2 em outra perícia escolhida com a aprovação do mestre.",
+  Instrumental: "Permite usar o acessório como um kit da perícia escolhida.",
   Alongada:
     "Com um cano mais longo, que aumenta a precisão dos disparos, a arma fornece +2 nos testes de ataque.",
   "Calibre Grosso":
@@ -59,7 +71,7 @@ export const MOD_FULL_DESC = {
   Cruel:
     "A arma possui a lâmina especialmente afiada ou foi fabricada com materiais mais densos. Fornece +2 nas rolagens de dano.",
   Discreta:
-    "A arma possui modificações para chamar menos atenção e ocupar menos espaço. Fornece +5 em testes de Crime para ser ocultada e reduz o número de espaços ocupados em 1.",
+    "Ocupa 1 espaço a menos e concede +5 em Crime para ocultar o item, mesmo sem treinamento. Entre as proteções, só se aplica à proteção leve.",
   "Ferrolho Automático":
     "O mecanismo de ação da arma é modificado para disparar várias vezes em sequência. A arma se torna automática.",
   "Mira Laser":
@@ -80,7 +92,17 @@ export const MOD_FULL_DESC = {
     "Estas munições explodem ao atingir o alvo. Só em balas curtas/longas. Aumenta o dano em +2d6.",
 };
 
+const elementalProtection = ["Conhecimento", "Energia", "Morte", "Sangue"].map(
+  element => [`Proteção Elemental (${element})`, element]
+);
+
 export const CURSE_RULES = {
+  "Proteção": ["Abascanta", "Profética", "Sombria", "Cinética", "Lépida", "Voltaica", "Letárgica", "Repulsiva", "Regenerativa", "Sádica"],
+  "Acessórios": [
+    "Carisma", "Conjuração", "Escudo Mental", "Reflexão", "Sagacidade", "Defesa", "Destreza",
+    "Potência", "Esforço Adicional", "Disposição", "Pujança", "Vitalidade",
+    ...elementalProtection.map(([name]) => name),
+  ],
   "Armas Corpo a Corpo": [
     "Antielemento",
     "Ritualística",
@@ -152,6 +174,29 @@ export const CURSE_EFFECTS = {
 };
 
 export const CURSE_FULL_DESC = {
+  Abascanta: "+5 em resistência a rituais. Uma vez por cena, reaja pagando o custo em PE do ritual para devolvê-lo ao conjurador.",
+  Profética: "RD 10 de Conhecimento. Gaste 2 PE para repetir um teste de resistência.",
+  Sombria: "+5 em Furtividade e ignora a penalidade de carga nessa perícia. Uma ação de movimento e 1 PE disfarçam a proteção como roupa comum.",
+  Cinética: "+2 de Defesa e RD 2 em proteção leve ou escudo, ou RD 5 em proteção pesada.",
+  Lépida: "+10 em Atletismo e +3 m de deslocamento. Por 2 PE, até o fim do turno, ignora terreno difícil, escala à velocidade terrestre e ignora dano de quedas de até 9 m.",
+  Voltaica: "RD 10 de Energia. Uma ação de movimento e 2 PE ativam arcos que causam 2d6 de Energia aos seres adjacentes no fim de seus turnos até a cena acabar.",
+  Letárgica: "+2 de Defesa e chance de ignorar dano extra de crítico ou ataque furtivo: 25% em proteção leve ou escudo, 50% em proteção pesada.",
+  Repulsiva: "RD 10 de Morte. Uma ação de movimento e 2 PE fazem seus atacantes corpo a corpo sofrerem 2d8 de Morte pelo resto da cena.",
+  Regenerativa: "RD 10 de Sangue. Uma ação de movimento e 1 PE recuperam 1d12 PV.",
+  Sádica: "No início do turno, ganha +1 em ataque e dano por cada 10 de dano sofrido desde o fim do seu turno anterior.",
+  Carisma: "+1 em Presença, sem aumentar PE.",
+  "Conjuração": "Carrega um ritual de 1º círculo. Empunhe o item para conjurá-lo como se o conhecesse. Se já o conhece, paga 1 PE a menos.",
+  "Escudo Mental": "RD mental 10.",
+  "Reflexão": "Uma vez por rodada, pague o custo em PE de um ritual que tem você como alvo para refleti-lo ao conjurador.",
+  Sagacidade: "+1 em Intelecto, sem conceder perícias nem graus de treinamento.",
+  Defesa: "+5 de Defesa.",
+  Destreza: "+1 em Agilidade.",
+  Potência: "+1 na DT de seus poderes, habilidades e rituais.",
+  "Esforço Adicional": "+5 PE após um dia de uso.",
+  "Disposição": "+1 em Vigor.",
+  Pujança: "+1 em Força.",
+  Vitalidade: "+15 PV após um dia de uso.",
+  ...Object.fromEntries(elementalProtection.map(([name, element]) => [name, `RD 10 de ${element}.`])),
   Antielemento:
     "A arma é letal contra criaturas de um elemento. Quando ataca uma criatura desse elemento, você pode gastar 2 PE. Se fizer isso e acertar o ataque, causa +4d8 pontos de dano.",
   "Ritualística":
@@ -179,10 +224,13 @@ export const CURSE_FULL_DESC = {
 };
 
 export const CURSE_ELEMENT = {
-  Lancinante: "Sangue",
-  Vibrante: "Energia",
-  Senciente: "Conhecimento",
-  Erosiva: "Morte",
+  ...Object.fromEntries(Object.entries({
+    Conhecimento: ["Antielemento", "Ritualística", "Senciente", "Abascanta", "Profética", "Sombria", "Carisma", "Conjuração", "Escudo Mental", "Reflexão", "Sagacidade"],
+    Energia: ["Empuxo", "Energética", "Vibrante", "Cinética", "Lépida", "Voltaica", "Defesa", "Destreza", "Potência"],
+    Morte: ["Consumidora", "Erosiva", "Repulsora", "Letárgica", "Repulsiva", "Esforço Adicional"],
+    Sangue: ["Lancinante", "Predadora", "Sanguinária", "Regenerativa", "Sádica", "Disposição", "Pujança", "Vitalidade"],
+  }).flatMap(([element, names]) => names.map(name => [name, element]))),
+  ...Object.fromEntries(elementalProtection),
 };
 
 export const ELEMENT_COLORS = {
@@ -194,23 +242,45 @@ export const ELEMENT_COLORS = {
 };
 
 export const OPPRESSOR_ELEMENTS = {
-  Sangue: "Conhecimento",
+  Sangue: "Morte",
   Conhecimento: "Sangue",
-  Energia: "Morte",
+  Energia: "Conhecimento",
   Morte: "Energia",
 };
 
-export function getAllowedModsForItem(item) {
+export function getAllowedModsForItem(item, selected = []) {
   if (!item) return [];
-  if (item.grupo === "Munição") {
-    return MOD_RULES[`Munição:${item.nome}`] || [];
+  if (item.grupo === "Munição" || item.grupo === "Proteção") {
+    return MOD_RULES[`${item.grupo}:${item.nome}`] || [];
   }
-  return MOD_RULES[item.grupo] || [];
+  const mods = MOD_RULES[item.grupo] || [];
+  if (item.grupo !== "Acessórios") return mods;
+  const hasBaseBonus = item.nome !== "Kit de Perícia";
+  return [
+    ...mods.filter(name => name !== "Aprimorado" || hasBaseBonus),
+    ...(selected.includes("Função Adicional") ? ["Aprimorado (função adicional)"] : []),
+  ];
 }
 
 export function getAllowedCursesForItem(item) {
-  if (!item) return [];
+  if (!item || item.nome === "Kit de Perícia") return [];
   return CURSE_RULES[item.grupo] || [];
+}
+
+export function applyFavoriteWeapon(item, categoryReduction, killingMachine = false) {
+  if (!categoryReduction) return item;
+  const weapon = { ...item, cat: Math.max(0, Number(item.cat || 0) - categoryReduction) };
+  if (killingMachine) {
+    const crit = parseCrit(weapon.critico);
+    if (crit.margin) {
+      weapon.critico = formatCrit({ ...crit, margin: Math.max(1, crit.margin - 2) }, weapon.critico);
+    }
+    if (weapon.dano) {
+      weapon.dano = weapon.dano.replace(/(^|\/| a )(\d+)d(\d+)/g, (_, prefix, count, die) =>
+        `${prefix}${Number(count) + 1}d${die}`);
+    }
+  }
+  return weapon;
 }
 
 export function addPlusFlatDamage(dano, value) {
@@ -261,9 +331,8 @@ export function formatCrit({ margin, mult }, original) {
   return `${margin}/x${mult}`;
 }
 
-export function applyWeaponModifications(baseItem, selectedMods) {
+export function applyItemModifications(baseItem, selectedMods) {
   const item = { ...baseItem };
-  const notes = [];
   const crit = parseCrit(item.critico);
 
   selectedMods.forEach((mod) => {
@@ -275,11 +344,14 @@ export function applyWeaponModifications(baseItem, selectedMods) {
         break;
       case "Calibre Grosso":
         item.dano = increaseDiceCount(item.dano, 1);
-        notes.push("Requer munição de calibre grosso.");
         break;
+      case "Blindada":
+      case "Reforçada":
+        item.espacos = Number(item.espacos || 0) + 1;
+        break;
+      case "Discreto":
       case "Discreta":
         item.espacos = Math.max(0, Number(item.espacos || 0) - 1);
-        notes.push("+5 em Crime para ocultar.");
         break;
       case "Perigosa":
       case "Mira Laser":
@@ -287,7 +359,6 @@ export function applyWeaponModifications(baseItem, selectedMods) {
         break;
       case "Mira Telescópica":
         item.alcance = shiftRangeUp(item.alcance);
-        notes.push("Ataque Furtivo pode ser usado em qualquer alcance.");
         break;
       case "Dum Dum":
         if (crit.mult) crit.mult += 1;
@@ -295,34 +366,13 @@ export function applyWeaponModifications(baseItem, selectedMods) {
       case "Explosiva":
         item.dano = addPlusFlatDamage(item.dano, "2d6");
         break;
-      case "Alongada":
-        notes.push("+2 em testes de ataque.");
-        break;
-      case "Compensador":
-        notes.push("Anula penalidade por rajadas.");
-        break;
-      case "Certeira":
-        notes.push("+2 em testes de ataque.");
-        break;
-      case "Ferrolho Automático":
-        notes.push("A arma se torna automática.");
-        break;
-      case "Silenciador":
-        notes.push("Reduz em -10 a penalidade de Furtividade após atacar.");
-        break;
-      case "Tática":
-        notes.push("Pode sacar como ação livre.");
-        break;
-      case "Visão de Calor":
-        notes.push("Ignora camuflagem.");
-        break;
       default:
         break;
     }
   });
 
   item.critico = formatCrit(crit, item.critico);
-  if (notes.length) {
+  if (selectedMods.length) {
     const fullModsText = selectedMods
       .map((m) => `${m}. ${MOD_FULL_DESC[m] || MOD_EFFECTS[m] || ""}`)
       .join("\n\n");
@@ -333,7 +383,7 @@ export function applyWeaponModifications(baseItem, selectedMods) {
   return item;
 }
 
-export function applyWeaponCurses(baseItem, selectedCurses) {
+export function applyItemCurses(baseItem, selectedCurses) {
   const item = { ...baseItem };
   const notes = [];
   selectedCurses.forEach((curse, index) => {

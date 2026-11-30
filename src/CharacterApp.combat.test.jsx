@@ -16,7 +16,9 @@ vi.mock('./lib/supabase', () => ({supabase: {
   from: (table) => {
     let insert;
     const filters = [];
-    const builder = {select(){return this;},eq(k,v){filters.push([k,v]);return this;},gte(){return this;},order(){return this;},limit(){return this;},insert(rows){insert=rows; return this;},then(resolve) {
+    const builder = {select(){return this;},eq(k,v){filters.push([k,v]);return this;},gte(){return this;},order(){return this;},limit(){return this;},insert(rows){insert=rows; return this;},single() {
+      return Promise.resolve({ data: { id: '00000000-0000-4000-8000-000000000021', revision: 0, ...insert[0] }, error: null });
+    },then(resolve) {
       const mission={id:missionId,name:'Missão de teste',content_pack:fake.contentPack};
       let data=table==='missions'?[mission]:table==='characters'?(fake.noCharacters?[]:[{id:characterId,owner_id:userId,name:'Agent A',mission_id:missionId,revision:0,sheet_json:{nomePersonagem:'Agent A',pvAtual:11,setupComplete:true,...fake.sheet}}]):table==='asa_combat_log'?fake.logs:table==='asa_mission_bestiary'?fake.bestiary.map(data=>({mission_id:missionId,data})):[];
       if(insert) {data=insert.map((r,i)=>({...r,id:fake.logs.length+i+1,author_id:userId})); fake.logs=[...data,...fake.logs];}
@@ -37,6 +39,53 @@ beforeEach(() => {
   });
 });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+it('initializes a second sheet at NEX 5 with the selected class resources full', async () => {
+  fake.sheet = { nex: 50, pvAtual: 1, peAtual: 1, sanAtual: 1 };
+  vi.spyOn(window, 'prompt').mockReturnValue('Agente Novo');
+  render(<App/>);
+  await screen.findByDisplayValue('Agent A');
+  fireEvent.click(screen.getByRole('button', { name: 'Novo personagem (ir criar ficha)' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Próximo' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Ocultista' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Próximo' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Próximo' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Iniciar Ficha' }));
+  await screen.findByText('A.S.A. BIO-MONITOR');
+  await waitFor(() => expect(fake.rpc).toHaveBeenCalledWith('asa_save_character', expect.objectContaining({
+    p_name: 'Agente Novo',
+    p_sheet: expect.objectContaining({ nex: 5, classe: 'Ocultista', pvAtual: 14, peAtual: 6, sanAtual: 20, setupComplete: true }),
+  })));
+});
+
+it('allows clearing and typing an attribute on mobile before validating it on blur', async () => {
+  const originalWidth = window.innerWidth;
+  window.innerWidth = 390;
+  try {
+    render(<App/>);
+    await screen.findByDisplayValue('Agent A');
+    fireEvent.click(screen.getByText('Confirmar missão e personagem'));
+    await screen.findByText('A.S.A. BIO-MONITOR');
+    const vig = screen.getByText('VIG', { selector: '.asa-attribute-node span' }).closest('.asa-attribute-node');
+    fireEvent.click(vig);
+    let input = screen.getByLabelText('Editar atributo VIG');
+    fireEvent.change(input, { target: { value: '' } });
+    expect(input.value).toBe('');
+    fireEvent.change(input, { target: { value: '999' } });
+    expect(input.value).toBe('99');
+    expect(screen.queryByText(/LIMITE ATINGIDO/)).toBeNull();
+    fireEvent.blur(input);
+    expect(screen.getByText(/LIMITE ATINGIDO/)).toBeTruthy();
+    expect(within(vig).getByText('2')).toBeTruthy();
+    fireEvent.click(vig);
+    input = screen.getByLabelText('Editar atributo VIG');
+    fireEvent.change(input, { target: { value: '1' } });
+    fireEvent.blur(input);
+    expect(within(vig).getByText('1')).toBeTruthy();
+  } finally {
+    window.innerWidth = originalWidth;
+  }
+});
+
 async function openTable() {
   render(<App/>);
   await screen.findByDisplayValue('Agent A');
@@ -337,7 +386,7 @@ it('locks the elemental connection and activates affinity when Transcender grant
   render(<App/>);
   await screen.findByDisplayValue('Agent A');
   fireEvent.click(screen.getByText('Confirmar missão e personagem'));
-  fireEvent.click(await screen.findByRole('button', { name: 'Arquétipo e Rituais' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Habilidades, Poderes e Rituais' }));
   const affinity = within(screen.getByRole('region', { name: 'Afinidade elemental' }));
   fireEvent.change(affinity.getByRole('combobox'), { target: { value: 'Sangue' } });
   fireEvent.click(affinity.getByRole('button', { name: 'Confirmar conexão permanente' }));
@@ -357,17 +406,30 @@ it('locks the elemental connection and activates affinity when Transcender grant
   expect(within(fortitude).getByText('5', { selector: 'td' })).toBeTruthy();
 });
 
-it('opens Archetype and Rituals from a single character navigation entry', async () => {
+it('opens an independent character profile and saves its description in the current sheet', async () => {
+  fake.sheet = { description: 'Descrição original' };
   render(<App/>);
   await screen.findByDisplayValue('Agent A');
   fireEvent.click(screen.getByText('Confirmar missão e personagem'));
-  fireEvent.click(await screen.findByRole('button', { name: 'Arquétipo e Rituais' }));
-  expect(screen.getByRole('region', { name: 'Arquétipo' })).toBeTruthy();
-  expect(screen.getByText('HABILIDADES DESBLOQUEADAS')).toBeTruthy();
-  expect(screen.queryByText(/TRILHAS DA CLASSE/)).toBeNull();
+  const navigation = within(await screen.findByRole('navigation'));
+  fireEvent.click(navigation.getByRole('button', { name: 'Personagem' }));
+  expect(screen.queryByRole('group', { name: 'Seções do Arquétipo' })).toBeNull();
+  expect(navigation.queryByRole('button', { name: 'Arquétipo e Rituais' })).toBeNull();
+  const profile = within(screen.getByRole('region', { name: 'Perfil do personagem' }));
+  expect(profile.getByLabelText('Foto do personagem').accept).toContain('image/png');
+  expect(profile.getByLabelText('Descrição do personagem').value).toBe('Descrição original');
+  fireEvent.change(profile.getByLabelText('Descrição do personagem'), { target: { value: 'Motorista em Santa Íris.' } });
+  expect(screen.queryByText('HABILIDADES DESBLOQUEADAS')).toBeNull();
+  expect(navigation.queryByRole('button', { name: 'Rituais', exact: true })).toBeNull();
+  fireEvent.click(navigation.getByRole('button', { name: 'Habilidades, Poderes e Rituais' }));
+  expect(screen.getByRole('region', { name: 'Habilidades e Poderes' })).toBeTruthy();
+  expect(screen.queryByRole('region', { name: 'Perfil do personagem' })).toBeNull();
   expect(screen.getByRole('region', { name: 'Rituais' })).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: /explorar biblioteca/i }));
   expect(screen.getByRole('dialog')).toBeTruthy();
+  await waitFor(() => expect(fake.rpc).toHaveBeenCalledWith('asa_save_character', expect.objectContaining({
+    p_character_id: characterId, p_sheet: expect.objectContaining({ description: 'Motorista em Santa Íris.' }),
+  })));
 });
 
 it('shows one Archetype section at a time on mobile and keeps the Ritual Library usable', async () => {
@@ -399,6 +461,233 @@ it('shows one Archetype section at a time on mobile and keeps the Ritual Library
   } finally {
     window.innerWidth = originalWidth;
   }
+});
+
+it.each([0, 100])('adds item upgrades from their details with prestige %i', async (prestigio) => {
+  fake.sheet = { prestigio };
+  render(<App/>);
+  await screen.findByDisplayValue('Agent A');
+  fireEvent.click(screen.getByText('Confirmar missão e personagem'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Inventário' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Abrir biblioteca de itens' }));
+  const library = within(screen.getByRole('dialog', { name: 'Biblioteca de itens' }));
+  fireEvent.change(library.getByRole('searchbox'), { target: { value: 'Faca' } });
+  fireEvent.click(library.getByRole('button', { name: 'Escolher Faca', exact: true }));
+  for (const upgrade of ['Certeira', 'Lancinante']) {
+    fireEvent.click(screen.getByRole('button', { name: `Detalhes de ${upgrade}` }));
+    const dialog = within(screen.getByRole('dialog', { name: 'Detalhes do item' }));
+    const add = dialog.getByRole('button', { name: 'Adicionar', exact: true });
+    if (upgrade === 'Lancinante' && prestigio === 0) {
+      expect(add.disabled).toBe(true);
+      expect(dialog.getByText(/Disponível a partir da patente/)).toBeTruthy();
+    } else {
+      fireEvent.click(add);
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(screen.getByRole('checkbox', { name: new RegExp(upgrade) }).checked).toBe(true);
+    }
+  }
+});
+
+it('offers armor and accessory upgrades according to the core rulebook', async () => {
+  fake.sheet = { prestigio: 100 };
+  render(<App />);
+  await screen.findByDisplayValue('Agent A');
+  fireEvent.click(screen.getByText('Confirmar missão e personagem'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Inventário' }));
+  function chooseItem(name) {
+    fireEvent.click(screen.getByRole('button', { name: /abrir biblioteca de itens|trocar item na biblioteca/i }));
+    const library = within(screen.getByRole('dialog', { name: 'Biblioteca de itens' }));
+    fireEvent.change(library.getByRole('searchbox'), { target: { value: name } });
+    fireEvent.click(library.getByRole('button', { name: `Escolher ${name}`, exact: true }));
+  }
+  function addUpgrade(name) {
+    fireEvent.click(screen.getByRole('button', { name: `Detalhes de ${name}`, exact: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'Adicionar', exact: true }));
+  }
+  chooseItem('Proteção Leve');
+  expect(screen.queryByRole('button', { name: 'Detalhes de Blindada' })).toBeNull();
+  addUpgrade('Discreta');
+  fireEvent.click(screen.getByRole('button', { name: 'Detalhes de Reforçada' }));
+  expect(screen.getByRole('button', { name: 'Adicionar', exact: true }).disabled).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: 'Fechar', exact: true }));
+  chooseItem('Proteção Pesada');
+  expect(screen.queryByRole('button', { name: 'Detalhes de Discreta' })).toBeNull();
+  addUpgrade('Blindada');
+  addUpgrade('Reforçada');
+  addUpgrade('Cinética');
+  fireEvent.click(screen.getByRole('button', { name: 'Detalhes de Letárgica' }));
+  expect(screen.getByRole('button', { name: 'Adicionar', exact: true }).disabled).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: 'Fechar', exact: true }));
+  fireEvent.change(screen.getByRole('combobox', { name: 'Origem do item' }), { target: { value: 'campo' } });
+  fireEvent.click(screen.getByRole('button', { name: /Adicionar à mochila/i }));
+  fireEvent.click(screen.getByRole('button', { name: 'Equipar Proteção Pesada' }));
+  chooseItem('Kit de Perícia');
+  expect(screen.getByRole('button', { name: 'Detalhes de Discreto' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Detalhes de Conjuração' })).toBeNull();
+  chooseItem('Vestimenta');
+  addUpgrade('Função Adicional');
+  addUpgrade('Aprimorado (função adicional)');
+  addUpgrade('Conjuração');
+  const ritual = screen.getByLabelText('Ritual de Conjuração');
+  expect(ritual.options.length).toBeGreaterThan(1);
+  expect(screen.getByText('Escolha o ritual de 1º círculo do acessório.')).toBeTruthy();
+  fireEvent.change(ritual, { target: { value: ritual.options[1].value } });
+  fireEvent.change(screen.getByRole('combobox', { name: 'Origem do item' }), { target: { value: 'campo' } });
+  fireEvent.click(screen.getByRole('button', { name: /Adicionar à mochila/i }));
+  fireEvent.change(screen.getByLabelText('Perícia de Vestimenta'), { target: { value: 'Artes' } });
+  fireEvent.change(screen.getByLabelText('Perícia da Função Adicional'), { target: { value: 'Tecnologia' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Equipar Vestimenta' }));
+  fireEvent.click(screen.getByTitle('Bio-Monitor'));
+  const defense = within(screen.getByRole('region', { name: 'Reações de defesa' }));
+  expect(defense.getByText(/RD 5 a balístico/)).toBeTruthy();
+  expect(defense.getByText('Cinética · RD 5.')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Ver detalhado' }));
+  const technology = screen.getByRole('combobox', { name: 'Grau de Tecnologia' }).closest('tr');
+  expect(within(technology).getByText('5', { selector: 'td' })).toBeTruthy();
+});
+
+it('lists coronhada under saved firearms and applies a chosen clothing bonus directly to Perícias', async () => {
+  fake.sheet = { inventario: [
+    { id: 1, nome: 'Coronhada', cat: 0, espacos: 0 },
+    { id: 2, nome: 'Pistola', cat: 2, espacos: 2 },
+    { id: 3, nome: 'Fuzil de Caça', cat: 2, espacos: 1 },
+  ] };
+  render(<App />);
+  await screen.findByDisplayValue('Agent A');
+  fireEvent.click(screen.getByText('Confirmar missão e personagem'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Inventário' }));
+  const actions = screen.getAllByText('Coronhada', { selector: 'summary' });
+  expect(actions).toHaveLength(2);
+  expect(actions[0].closest('details').textContent).toContain('1d4 + FOR');
+  expect(actions[1].closest('details').textContent).toContain('1d6 + FOR');
+  fireEvent.click(screen.getByRole('button', { name: 'Abrir biblioteca de itens' }));
+  const library = within(screen.getByRole('dialog', { name: 'Biblioteca de itens' }));
+  fireEvent.change(library.getByRole('searchbox'), { target: { value: 'Coronhada' } });
+  expect(library.getByText('Nenhum item encontrado.')).toBeTruthy();
+  fireEvent.change(library.getByRole('searchbox'), { target: { value: 'Vestimenta' } });
+  fireEvent.click(library.getByRole('button', { name: 'Escolher Vestimenta' }));
+  fireEvent.change(screen.getByLabelText('Perícia de Vestimenta'), { target: { value: 'Tecnologia' } });
+  fireEvent.click(screen.getByRole('button', { name: /Adicionar à mochila/i }));
+  expect(screen.getByRole('button', { name: 'Desequipar Vestimenta' })).toBeTruthy();
+  fireEvent.click(screen.getByTitle('Bio-Monitor'));
+  fireEvent.click(screen.getByRole('button', { name: 'Ver detalhado' }));
+  const technology = screen.getByRole('combobox', { name: 'Grau de Tecnologia' }).closest('tr');
+  expect(within(technology).getByTitle('Equipamento +2').textContent).toBe('2');
+  expect(within(technology).getByLabelText('Outros bônus de Tecnologia').value).toBe('0');
+});
+
+it('keeps affinity situational and totals the active passive powers in skills', async () => {
+  fake.sheet = {
+    nex: 50, affinity: { element: 'Conhecimento', active: true },
+    selectedPowers: ['Transcender', 'Transcender', 'Transcender'],
+    selectedParanormalPowers: ['Sensitivo', 'Visão do Oculto', 'Precognição'],
+  };
+  render(<App />);
+  await screen.findByDisplayValue('Agent A');
+  fireEvent.click(screen.getByText('Confirmar missão e personagem'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Ver detalhado' }));
+  const perception = screen.getByRole('combobox', { name: 'Grau de Percepção' }).closest('tr');
+  const fortitude = screen.getByRole('combobox', { name: 'Grau de Fortitude' }).closest('tr');
+  const diplomacy = screen.getByRole('combobox', { name: 'Grau de Diplomacia' }).closest('tr');
+  expect(within(perception).getByTitle('Visão do Oculto +5').textContent).toBe('5');
+  expect(within(fortitude).getByTitle('Precognição +2').textContent).toBe('2');
+  expect(within(diplomacy).getByTitle('Sensitivo +5').textContent).toBe('5');
+  const effect = screen.getByLabelText('Elemento do efeito neste teste');
+  fireEvent.change(effect, { target: { value: 'Conhecimento' } });
+  expect(within(fortitude).getByTitle('Afinidade em teste contra Conhecimento').textContent).toContain('+2d20');
+  fireEvent.change(effect, { target: { value: 'Sangue' } });
+  expect(within(fortitude).getByTitle('Afinidade em teste contra Sangue').textContent).toContain('−2d20');
+  fireEvent.change(effect, { target: { value: '' } });
+  expect(within(fortitude).queryByTitle(/Afinidade em teste/)).toBeNull();
+});
+
+it('requisitions a weapon through A Favorita using the reduced category and preserves the base category in storage', async () => {
+  fake.sheet = { nex: 10, trilha: 'Aniquilador' };
+  render(<App />);
+  await screen.findByDisplayValue('Agent A');
+  fireEvent.click(screen.getByText('Confirmar missão e personagem'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Inventário' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Abrir biblioteca de itens' }));
+  const library = within(screen.getByRole('dialog', { name: 'Biblioteca de itens' }));
+  fireEvent.change(library.getByRole('searchbox'), { target: { value: 'Fuzil de Assalto' } });
+  fireEvent.click(library.getByRole('button', { name: 'Escolher Fuzil de Assalto' }));
+  const add = screen.getByRole('button', { name: /Adicionar à mochila/i });
+  expect(add.disabled).toBe(true);
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Definir como favorita ao adicionar' }));
+  expect(add.disabled).toBe(false);
+  fireEvent.click(add);
+  const rifle = within(screen.getByRole('article', { name: 'Fuzil de Assalto' }));
+  expect(rifle.getByText('CAT I')).toBeTruthy();
+  expect(rifle.getByText('A Favorita')).toBeTruthy();
+  await waitFor(() => {
+    const saved = fake.rpc.mock.calls.find(([name, args]) => name === 'asa_save_character' && args.p_sheet.favoriteWeaponId)?.[1].p_sheet;
+    expect(saved?.inventario[0].cat).toBe(2);
+    expect(saved.favoriteWeaponId).toBe(String(saved.inventario[0].id));
+  });
+});
+
+it.each([
+  [40, 'Aniquilador', null, 'II', '2d10', '19/x3'],
+  [99, 'Aniquilador', null, 'I', '3d10', '17/x3'],
+  [99, 'Guerreiro', { kind: 'trail', name: 'Aniquilador' }, 'III', '2d10', '19/x3'],
+])('applies only the unlocked favorite weapon effects at %i%% NEX', async (nex, trilha, versatility, category, damage, crit) => {
+  const rifle = { nome: 'Fuzil de Assalto', cat: 4, espacos: 2, dano: '2d10', critico: '19/x3', acquisition: 'campo' };
+  fake.sheet = { nex, trilha, versatility, inventario: [{ ...rifle, id: 1 }, { ...rifle, id: 2 }] };
+  render(<App />);
+  await screen.findByDisplayValue('Agent A');
+  fireEvent.click(screen.getByText('Confirmar missão e personagem'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Habilidades, Poderes e Rituais' }));
+  fireEvent.change(screen.getByLabelText('Arma favorita'), { target: { value: '2' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Inventário' }));
+  const [normal, favorite] = screen.getAllByRole('article', { name: 'Fuzil de Assalto' }).map(card => within(card));
+  expect(normal.getByText('CAT IV')).toBeTruthy();
+  expect(normal.queryByText('A Favorita')).toBeNull();
+  expect(favorite.getByText(`CAT ${category}`)).toBeTruthy();
+  expect(favorite.getByText(damage, { exact: false })).toBeTruthy();
+  expect(favorite.getByText(crit, { exact: false })).toBeTruthy();
+  fireEvent.change(screen.getByLabelText('Arma favorita'), { target: { value: '' } });
+  expect(favorite.getByText('CAT IV')).toBeTruthy();
+});
+
+it('edits a saved weapon in place, using its base stats and the current A Favorita discount', async () => {
+  fake.sheet = {
+    nex: 40, trilha: 'Aniquilador', favoriteWeaponId: '5',
+    inventario: [{ id: 5, nome: 'Pistola', cat: 2, espacos: 1, dano: '2d12', critico: '18',
+      modificacoes: ['Calibre Grosso'], acquisition: 'ordem', note: 'Equipamento da missão' }],
+  };
+  render(<App />);
+  await screen.findByDisplayValue('Agent A');
+  fireEvent.click(screen.getByText('Confirmar missão e personagem'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Inventário' }));
+  const edit = () => fireEvent.click(screen.getByRole('button', { name: 'Editar melhorias de Pistola' }));
+  edit();
+  expect(screen.getByRole('heading', { name: 'Melhorias de Pistola' })).toBeTruthy();
+  expect(screen.getByRole('checkbox', { name: /Calibre Grosso/ }).checked).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: 'Detalhes de Mira Laser' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Adicionar', exact: true }));
+  const save = screen.getByRole('button', { name: 'Salvar melhorias' });
+  expect(save.disabled).toBe(false);
+  fireEvent.click(save);
+  const weapon = within(screen.getByRole('article', { name: 'Pistola' }));
+  expect(weapon.getByText('CAT I')).toBeTruthy();
+  expect(weapon.getByText('A Favorita')).toBeTruthy();
+  expect(weapon.getByText('2d12', { exact: false })).toBeTruthy();
+  expect(weapon.getByText('16/x2', { exact: false })).toBeTruthy();
+  await waitFor(() => {
+    const sheet = fake.rpc.mock.calls.find(([name, args]) => name === 'asa_save_character' &&
+      args.p_sheet.inventario[0].modificacoes.includes('Mira Laser'))?.[1].p_sheet;
+    expect(sheet?.favoriteWeaponId).toBe('5');
+    expect(sheet.inventario).toMatchObject([{ id: 5, cat: 3, note: 'Equipamento da missão', acquisition: 'ordem' }]);
+  });
+  edit();
+  fireEvent.click(screen.getByRole('checkbox', { name: /Calibre Grosso/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Cancelar edição' }));
+  expect(weapon.getByText('MOD: Calibre Grosso')).toBeTruthy();
+  edit();
+  fireEvent.click(screen.getByRole('checkbox', { name: /Calibre Grosso/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Salvar melhorias' }));
+  expect(weapon.queryByText('MOD: Calibre Grosso')).toBeNull();
+  expect(weapon.getByText('1d12', { exact: false })).toBeTruthy();
 });
 
 it.each([390, 1440])('chooses inventory items from the library and respects requisition limits at %ipx', async (width) => {
@@ -503,14 +792,16 @@ it('chooses Versatilidade without replacing the current trail and opens the para
   render(<App/>);
   await screen.findByDisplayValue('Agent A');
   fireEvent.click(screen.getByText('Confirmar missão e personagem'));
-  fireEvent.click(await screen.findByRole('button', { name: 'Arquétipo e Rituais' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Habilidades, Poderes e Rituais' }));
   fireEvent.click(screen.getByRole('button', { name: 'Escolher Versatilidade' }));
   const versatility = screen.getByRole('dialog', { name: 'Biblioteca de Versatilidade' });
   expect(within(versatility).getByText('Primeira habilidade de Aniquilador')).toBeTruthy();
   expect(within(versatility).queryByRole('button', { name: 'Escolher Casca Grossa' })).toBeNull();
   fireEvent.click(within(versatility).getByRole('button', { name: 'Escolher A Favorita' }));
-  expect(screen.getByDisplayValue('Tropa de Choque')).toBeTruthy();
   expect(within(screen.getByRole('region', { name: 'Versatilidade' })).getByText('A Favorita · Aniquilador')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Personagem' }));
+  expect(screen.getByDisplayValue('Tropa de Choque')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Habilidades, Poderes e Rituais' }));
 
   fireEvent.click(screen.getAllByRole('button', { name: 'Abrir biblioteca de poderes' })[0]);
   const classLibrary = screen.getByRole('dialog', { name: 'Biblioteca de poderes da classe' });

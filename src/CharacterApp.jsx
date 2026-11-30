@@ -11,7 +11,7 @@ import ActionConditions from "./components/ActionConditions";
 import { resolveCombatMonster } from "./lib/combatBestiary";
 import { CURSED_ITEM_GROUP } from "./data/cursedItems";
 import {
-  AFFINITY_ELEMENTS, EQUIPMENT, STARTING_AFFINITY, STARTING_HEALTH, STARTING_REST,
+  AFFINITY_ELEMENTS, equipmentSkillFields, equipmentSlot, passiveSkillBonuses, STARTING_AFFINITY, STARTING_HEALTH, STARTING_REST,
   gearBonuses, observeDyingTurn, recordDyingTurn, recoverResource, restRecovery, trainingProgress,
 } from "./domain/characterPlay";
 
@@ -48,8 +48,9 @@ import {
   MOD_EFFECTS,
   MOD_FULL_DESC,
   OPPRESSOR_ELEMENTS,
-  applyWeaponCurses,
-  applyWeaponModifications,
+  applyFavoriteWeapon,
+  applyItemCurses,
+  applyItemModifications,
   getAllowedCursesForItem,
   getAllowedModsForItem,
 } from "./domain/itemRules";
@@ -57,10 +58,19 @@ import { useDialogFocus } from "./hooks/useDialogFocus";
 import { useMissionCombat } from "./hooks/useMissionCombat";
 import { createCharacterSaveQueue } from "./services/characterStore";
 import SyncStatus from "./components/SyncStatus";
+import { CharacterProfile } from "./components/CharacterProfile";
 import { canManageTable, isUuid, normalizeRole } from "./domain/roles";
 const VirtualTabletop = React.lazy(() => import('./components/VirtualTabletop'));
 
 const EMPTY_COMBAT_LIST = [];
+const STARTING_ATTRIBUTES = { FOR: 1, AGI: 2, INT: 2, VIG: 2, PRE: 2 };
+
+function startingResources(classe, attrs) {
+  const rule = rulesByClass[classe];
+  return { pvAtual: rule.pvBase + attrs.VIG, peAtual: rule.peBase + attrs.PRE, sanAtual: rule.sanBase };
+}
+
+const STARTING_RESOURCES = startingResources("Combatente", STARTING_ATTRIBUTES);
 
 const emptyMonsterDraft = {
   name: "",
@@ -150,6 +160,19 @@ function itemLibraryGroup(group) {
   if (group === "Proteção") return "armor";
   if (group === CURSED_ITEM_GROUP) return "cursed";
   return "general";
+}
+
+const itemsByName = new Map(itemsCatalog.map(item => [item.nome, item]));
+
+const favoriteWeaponNames = new Set(itemsCatalog.filter(item =>
+  item.grupo.startsWith("Armas ") || ["Arcabuz dos Moretti", "Coletora"].includes(item.nome)
+).map(item => item.nome));
+
+const firearmsByName = new Map(itemsCatalog.filter(item => item.firearmHands).map(item => [item.nome, item.firearmHands]));
+
+function coronhadaDamage(item) {
+  const hands = firearmsByName.get(item.nome);
+  return hands === 1 ? "1d4" : hands === 2 ? "1d6" : "";
 }
 
 const itemLibraryOptions = itemsCatalog.map(item => ({
@@ -470,6 +493,12 @@ function TabGlyph({ tab, active }) {
       </svg>
     );
   }
+  if (tab === "poderes") {
+    return <svg {...common}><path d="m13 2-8 12h6l-1 8 9-12h-6z" /></svg>;
+  }
+  if (tab === "perfil") {
+    return <svg {...common}><circle cx="12" cy="8" r="3" /><path d="M5 20v-2a7 5 0 0 1 14 0v2z" /></svg>;
+  }
   if (tab === "pericias") {
     return (
       <svg {...common}>
@@ -525,26 +554,25 @@ export default function AppContent() {
   const [originLocked, setOriginLocked] = useState(false);
   const [setupStep, setSetupStep] = useState(1);
   const [setupComplete, setSetupComplete] = useState(false);
+  const [initialResourcesPending, setInitialResourcesPending] = useState(false);
+  const [portrait, setPortrait] = useState("");
+  const [description, setDescription] = useState("");
 
-  const [attrs, setAttrs] = useState({
-    FOR: 1,
-    AGI: 2,
-    INT: 2,
-    VIG: 2,
-    PRE: 2,
-  });
-
-  const [pvAtual, setPvAtual] = useState(20);
-  const [peAtual, setPeAtual] = useState(4);
+  const [attrs, setAttrs] = useState(STARTING_ATTRIBUTES);
+  const [pvAtual, setPvAtual] = useState(STARTING_RESOURCES.pvAtual);
+  const [peAtual, setPeAtual] = useState(STARTING_RESOURCES.peAtual);
   const [gear,setGear] = useState({installed:[], origin:"", chips:0});
-  const [sanAtual, setSanAtual] = useState(12);
+  const [sanAtual, setSanAtual] = useState(STARTING_RESOURCES.sanAtual);
   const [health, setHealth] = useState(STARTING_HEALTH);
   const [rest, setRest] = useState(STARTING_REST);
   const [affinity, setAffinity] = useState(STARTING_AFFINITY);
   const [affinityDraft, setAffinityDraft] = useState("");
+  const [testElement, setTestElement] = useState("");
 
   const [classe, setClasse] = useState("Combatente");
   const [trilha, setTrilha] = useState(rulesByClass.Combatente.defaultTrilha);
+  const [favoriteWeaponId, setFavoriteWeaponId] = useState("");
+  const [favoriteOnAdd, setFavoriteOnAdd] = useState(false);
   const [classSkillChoices, setClassSkillChoices] = useState(["", ""]);
   const [skillStates, setSkillStates] = useState(createDefaultSkillState);
 
@@ -579,6 +607,8 @@ export default function AppContent() {
   const [adminCharacters, setAdminCharacters] = useState([]);
   const [adminLoading, setAdminLoading] = useState(false);
   const [linkingCharacterId, setLinkingCharacterId] = useState("");
+  const [transferringCharacterId, setTransferringCharacterId] = useState("");
+  const [adminNotice, setAdminNotice] = useState("");
   const actionIdentity = useRef(null);
   actionIdentity.current = `${selectedMission}:${selectedCharacterId}`;
   const missionCombat = useMissionCombat(isUuid(selectedMission) ? selectedMission : null);
@@ -640,6 +670,10 @@ export default function AppContent() {
   const [itemLibraryOpen, setItemLibraryOpen] = useState(false);
 
   const [itemBaseSelecionado, setItemBaseSelecionado] = useState(null);
+  const [editingItemId, setEditingItemId] = useState(null);
+  const inventoryEditorHeading = useRef(null);
+  const [itemRitual, setItemRitual] = useState("");
+  const [draftItemSkills, setDraftItemSkills] = useState({});
   const [modsSelecionadas, setModsSelecionadas] = useState([]);
   const [maldicoesSelecionadas, setMaldicoesSelecionadas] = useState([]);
   const [infoModal, setInfoModal] = useState(null);
@@ -694,6 +728,7 @@ export default function AppContent() {
   const tabletopReturnTab = useRef("status");
   const tabletopMode = activeTab === "mesa";
   const [editingAttr, setEditingAttr] = useState(null);
+  const [attrDraft, setAttrDraft] = useState("");
   const [attrError, setAttrError] = useState("");
   const [skillsError, setSkillsError] = useState("");
   const [profileError, setProfileError] = useState("");
@@ -774,22 +809,18 @@ export default function AppContent() {
       origin: "Acadêmico",
       originLocked: false,
       setupComplete: false,
-      attrs: {
-        FOR: 1,
-        AGI: 2,
-        INT: 2,
-        VIG: 2,
-        PRE: 2,
-      },
-      pvAtual: 20,
-      peAtual: 4,
+      initialResourcesPending: true,
+      attrs: STARTING_ATTRIBUTES,
+      ...STARTING_RESOURCES,
+      portrait: "",
+      description: "",
       gear: {installed:[], origin:"", chips:0},
-      sanAtual: 12,
       health: STARTING_HEALTH,
       rest: STARTING_REST,
       affinity: STARTING_AFFINITY,
       classe: "Combatente",
       trilha: rulesByClass.Combatente.defaultTrilha,
+      favoriteWeaponId: "",
       classSkillChoices: ["", ""],
       skillStates: createDefaultSkillState(),
       selectedPowers: [],
@@ -811,6 +842,9 @@ export default function AppContent() {
       origin,
       originLocked,
       setupComplete,
+      initialResourcesPending,
+      portrait,
+      description,
       attrs,
       pvAtual,
       peAtual,
@@ -821,6 +855,7 @@ export default function AppContent() {
       gear,
       classe,
       trilha,
+      favoriteWeaponId,
       classSkillChoices,
       skillStates,
       selectedPowers,
@@ -834,12 +869,21 @@ export default function AppContent() {
 
   function applyCharacterSnapshot(data) {
     if (!data) return;
+    const initial = data.initialResourcesPending === true;
     data = { ...createInitialCharacterSnapshot(""), ...data };
+    setSetupStep(1);
+    setInitialResourcesPending(initial && !data.setupComplete);
+    setPortrait(typeof data.portrait === "string" && /^data:image\/(?:webp|png);base64,[A-Za-z0-9+/=]+$/.test(data.portrait) ? data.portrait : "");
+    setDescription(typeof data.description === "string" ? data.description : "");
+    setEditingAttr(null);
+    setAttrError("");
+    setArchetypeSection("profile");
     setNomePersonagem(data.nomePersonagem || "");
     setVersatility(data.versatility);
     setPowerPicker(null);
     setItemLibraryOpen(false);
-    setItemAcquisition("ordem");
+    resetInventoryDraft();
+    setInfoModal(null);
     if (data.nex) {
       prevNexRef.current = data.nex;
       setNex(data.nex);
@@ -859,8 +903,11 @@ export default function AppContent() {
     setRest({ ...STARTING_REST, ...data.rest });
     setAffinity({ ...STARTING_AFFINITY, ...data.affinity });
     setAffinityDraft("");
+    setTestElement("");
     if (data.classe) setClasse(data.classe);
     if (data.trilha) setTrilha(data.trilha);
+    setFavoriteWeaponId(data.favoriteWeaponId == null ? "" : String(data.favoriteWeaponId));
+    setFavoriteOnAdd(false);
     if (Array.isArray(data.classSkillChoices)) setClassSkillChoices(data.classSkillChoices);
     if (data.skillStates) setSkillStates({ ...createDefaultSkillState(), ...data.skillStates });
     if (Array.isArray(data.selectedPowers)) setSelectedPowers(data.selectedPowers);
@@ -868,7 +915,7 @@ export default function AppContent() {
       setSelectedParanormalPowers(data.selectedParanormalPowers);
     if (Array.isArray(data.rituaisSelecionados)) setRituaisSelecionados(data.rituaisSelecionados);
     if (typeof data.prestigio === "number") setPrestigio(data.prestigio);
-    if (Array.isArray(data.inventario)) setInventario(data.inventario);
+    if (Array.isArray(data.inventario)) setInventario(data.inventario.filter(item => item.nome !== "Coronhada"));
   }
 
   async function createRemoteCharacter(characterName) {
@@ -963,6 +1010,34 @@ export default function AppContent() {
     }
   }
 
+  async function transferCharacter(character, nextOwnerId) {
+    if (!isAdmin || !nextOwnerId || nextOwnerId === character.owner_id || transferringCharacterId) return;
+    setTransferringCharacterId(character.id);
+    setCampaignError("");
+    setAdminNotice("");
+    try {
+      if (character.owner_id === user.id && !(await saveQueue.flush(character.id))) return;
+      const { error } = await supabase.rpc("asa_admin_transfer_character", {
+        p_character_id: character.id,
+        p_previous_owner_id: character.owner_id,
+        p_new_owner_id: nextOwnerId,
+      });
+      if (error) {
+        setCampaignError(error.code === "40001"
+          ? "O dono da ficha mudou em outra sessão. Atualize o painel e tente novamente."
+          : "Não foi possível transferir a ficha.");
+        return;
+      }
+      await loadAdminPanelData();
+      if (character.owner_id === user.id || nextOwnerId === user.id) await loadRemoteCampaignData();
+      setAdminNotice(`Ficha de ${character.name} transferida.`);
+    } catch {
+      setCampaignError("Não foi possível confirmar a transferência. Atualize o painel antes de tentar novamente.");
+    } finally {
+      setTransferringCharacterId("");
+    }
+  }
+
   async function setMissionAccess(profileId, allowed) {
     const { error } = await supabase.rpc("asa_set_mission_member", { p_mission_id: selectedMission, p_user_id: profileId, p_allowed: allowed });
     if (error) { setCampaignError("Não foi possível atualizar o acesso à missão."); return; }
@@ -976,7 +1051,7 @@ export default function AppContent() {
       supabase.from("profiles").select("id, email, role, nome_personagem").order("email"),
       supabase
         .from("characters")
-        .select("id, owner_id, name, mission_id, sheet_json, updated_at")
+        .select("id, owner_id, name, mission_id, nex:sheet_json->nex, classe:sheet_json->>classe, trilha:sheet_json->>trilha")
         .order("updated_at", { ascending: false }),
     ]);
     const memberResult = await supabase.from("asa_mission_members").select("mission_id, user_id");
@@ -1121,16 +1196,50 @@ export default function AppContent() {
     (acc, curr) => acc + Number(curr.espacos),
     0
   );
-  const modsDisponiveis = getAllowedModsForItem(itemBaseSelecionado);
+  const modsDisponiveis = getAllowedModsForItem(itemBaseSelecionado, modsSelecionadas);
   const maldicoesDisponiveis = getAllowedCursesForItem(itemBaseSelecionado);
   const canUseCursedItems = [
     "Agente Especial",
     "Oficial de Operações",
     "Agente de Elite",
   ].includes(patenteInfo.nome);
-  const previewItem = useMemo(() => {
-    if (!itemBaseSelecionado) return null;
-    const base = {
+  function modificationSelectionError(mod) {
+    const opposed = { Discreta: "Reforçada", Reforçada: "Discreta" }[mod];
+    return itemBaseSelecionado?.grupo === "Proteção" && modsSelecionadas.includes(opposed)
+      ? "Discreta e Reforçada são incompatíveis na mesma proteção." : "";
+  }
+
+  function curseSelectionError(curse) {
+    if (!canUseCursedItems) return "Disponível a partir da patente Agente Especial.";
+    if (!maldicoesDisponiveis.includes(curse)) return "Esta maldição não é compatível com o item selecionado.";
+    if (curse.startsWith("Proteção Elemental (") &&
+      maldicoesSelecionadas.some(selected => selected !== curse && selected.startsWith("Proteção Elemental ("))) {
+      return "Escolha um único elemento para Proteção Elemental.";
+    }
+    const element = CURSE_ELEMENT[curse];
+    const conflicts = maldicoesSelecionadas.some(selected => {
+      const other = CURSE_ELEMENT[selected];
+      return OPPRESSOR_ELEMENTS[other] === element || OPPRESSOR_ELEMENTS[element] === other;
+    });
+    return conflicts ? "Não é permitido combinar maldições de elementos opressores." : "";
+  }
+
+  function selectItemUpgrade(kind, key, selected) {
+    const modification = kind === "mod";
+    if (!(modification ? modsDisponiveis : maldicoesDisponiveis).includes(key)) return false;
+    const error = selected && (modification ? modificationSelectionError(key) : curseSelectionError(key));
+    if (error) {
+      alert(error);
+      return false;
+    }
+    const update = modification ? setModsSelecionadas : setMaldicoesSelecionadas;
+    update(previous => selected
+      ? previous.includes(key) ? previous : [...previous, key]
+      : previous.filter(value => value !== key && (key !== "Função Adicional" || value !== "Aprimorado (função adicional)")));
+    return true;
+  }
+
+  const upgradeBase = useMemo(() => itemBaseSelecionado ? {
       nome: itemBaseSelecionado.nome,
       cat: itemBaseSelecionado.cat,
       espacos: itemBaseSelecionado.espacos,
@@ -1140,22 +1249,34 @@ export default function AppContent() {
       tipo: itemBaseSelecionado.tipo || "",
       desc: itemBaseSelecionado.desc || "",
       ...(itemBaseSelecionado.elemento && { elemento: itemBaseSelecionado.elemento }),
-    };
-    let next = base;
+    } : null, [itemBaseSelecionado]);
+  const previewItem = useMemo(() => {
+    if (!upgradeBase) return null;
+    let next = upgradeBase;
     if (modsSelecionadas.length > 0) {
-      next = applyWeaponModifications(next, modsSelecionadas);
+      next = applyItemModifications(next, modsSelecionadas);
     }
     if (maldicoesSelecionadas.length > 0) {
-      next = applyWeaponCurses(next, maldicoesSelecionadas);
+      next = applyItemCurses(next, maldicoesSelecionadas);
+    }
+    if (maldicoesSelecionadas.includes("Conjuração") && itemRitual) {
+      next = { ...next, desc: `${next.desc}\n\nRitual de Conjuração: ${itemRitual}.`, curseRitual: itemRitual };
     }
     return next;
-  }, [itemBaseSelecionado, modsSelecionadas, maldicoesSelecionadas]);
-  const previewItemDetails = previewItem ? itemCombatDetails(previewItem) : "";
+  }, [upgradeBase, modsSelecionadas, maldicoesSelecionadas, itemRitual]);
+  const draftSkillFields = previewItem ? equipmentSkillFields({ ...previewItem, ...draftItemSkills }) : [];
+  const draftSkillBonus = draftSkillFields.some(choice => choice.requiredForEquip);
+  const canEquipDraft = draftSkillBonus && !equipmentSlotFull(previewItem) &&
+    draftSkillFields.every(choice => !choice.requiredForEquip || draftItemSkills[choice.field]);
 
   useEffect(() => {
-    if (canUseCursedItems) return;
+    if (canUseCursedItems || editingItemId !== null) return;
     if (maldicoesSelecionadas.length > 0) setMaldicoesSelecionadas([]);
-  }, [canUseCursedItems, maldicoesSelecionadas]);
+  }, [canUseCursedItems, editingItemId, maldicoesSelecionadas]);
+
+  useEffect(() => {
+    if (editingItemId !== null) inventoryEditorHeading.current?.focus();
+  }, [editingItemId]);
 
   useEffect(() => {
     if (!selectedCharacterId && playerCharacters.length > 0) {
@@ -1197,6 +1318,9 @@ export default function AppContent() {
     origin,
     originLocked,
     setupComplete,
+    initialResourcesPending,
+    portrait,
+    description,
     attrs,
     pvAtual,
     peAtual,
@@ -1207,6 +1331,7 @@ export default function AppContent() {
     gear,
     classe,
     trilha,
+    favoriteWeaponId,
     classSkillChoices,
     skillStates,
     selectedPowers,
@@ -1225,24 +1350,7 @@ export default function AppContent() {
     return () => { window.removeEventListener("beforeunload", warn); window.removeEventListener("online", retry); };
   }, [saveQueue]);
 
-  const categoriasUsadas = useMemo(() => {
-    const contagem = { I: 0, II: 0, III: 0, IV: 0 };
-    for (const item of inventario) {
-      if (item.acquisition === "campo") continue;
-      const category = categoryLabels[item.cat];
-      if (category && category !== "0") contagem[category]++;
-    }
-    return contagem;
-  }, [inventario]);
   const equipment = useMemo(() => gearBonuses(inventario), [inventario]);
-  let itemLimitError = "";
-  if (previewItem && itemBaseSelecionado.unico && inventario.some(item => item.nome === previewItem.nome)) {
-    itemLimitError = "Esta ficha já carrega esse item único.";
-  } else if (previewItem && itemAcquisition === "ordem") {
-    itemLimitError = itemBaseSelecionado.grupo === CURSED_ITEM_GROUP && !canUseCursedItems
-      ? "A requisição de itens amaldiçoados exige a patente de Agente Especial ou superior."
-      : requisitionError(previewItem.cat, categoriasUsadas, patenteInfo.limite);
-  }
   const occultist = classe === "Ocultista";
   const powerSlots = getPowerSlots(nex);
   const classPowerList = classPowers[classe] || [];
@@ -1256,12 +1364,61 @@ export default function AppContent() {
   const versatileParanormal = versatilePower?.nome === "Transcender"
     ? paranormalPowers.find(power => power.nome === versatility.paranormal)
     : undefined;
+  const isAniquilador = classe === "Combatente" && trilha === "Aniquilador" && nex >= 10;
+  const killingMachine = isAniquilador && nex >= 99;
+  const favoriteDiscount = isAniquilador ? (killingMachine ? 3 : nex >= 40 ? 2 : 1)
+    : versatileTrail?.nome === "A Favorita" ? 1 : 0;
+  const favoriteOptions = inventario.filter(item => favoriteWeaponNames.has(item.nome));
+  const favorite = favoriteOptions.find(item => String(item.id) === favoriteWeaponId);
+  const effectiveInventory = favoriteDiscount && favorite
+    ? inventario.map(item => item === favorite ? applyFavoriteWeapon(item, favoriteDiscount, killingMachine) : item)
+    : inventario;
+  const editingItem = editingItemId === null ? null : inventario.find(item => item.id === editingItemId);
+  const canFavoritePreview = Boolean(!editingItem && favoriteDiscount && previewItem && favoriteWeaponNames.has(previewItem.nome));
+  const willFavoritePreview = canFavoritePreview && favoriteOnAdd;
+  const previewIsFavorite = willFavoritePreview || Boolean(editingItem && editingItem === favorite);
+  const effectivePreview = previewItem && previewIsFavorite
+    ? applyFavoriteWeapon(previewItem, favoriteDiscount, killingMachine) : previewItem;
+
+  function countRequisitions(items) {
+    const counts = { I: 0, II: 0, III: 0, IV: 0 };
+    for (const item of items) {
+      if (item.acquisition === "campo") continue;
+      const category = categoryLabels[item.cat];
+      if (category && category !== "0") counts[category]++;
+    }
+    return counts;
+  }
+  const categoriasUsadas = countRequisitions(effectiveInventory);
+  const requisitionCounts = willFavoritePreview ? countRequisitions(inventario)
+    : editingItem ? countRequisitions(effectiveInventory.filter(item => item.id !== editingItem.id))
+    : categoriasUsadas;
+  const inventoryOverLimit = Object.keys(categoriasUsadas).some(category => categoriasUsadas[category] > patenteInfo.limite[category])
+    || effectiveInventory.some(item => item.acquisition !== "campo" && Number(item.cat) > 4);
+  let itemLimitError = "";
+  if (previewItem && maldicoesSelecionadas.includes("Conjuração") && !itemRitual) {
+    itemLimitError = "Escolha o ritual de 1º círculo do acessório.";
+  } else if (previewItem && itemBaseSelecionado.unico && inventario.some(item => item.nome === previewItem.nome && item.id !== editingItemId)) {
+    itemLimitError = "Esta ficha já carrega esse item único.";
+  } else if (effectivePreview && itemAcquisition === "ordem") {
+    const currentCategory = effectiveInventory.find(item => item.id === editingItemId)?.cat;
+    if (!editingItem && itemBaseSelecionado.grupo === CURSED_ITEM_GROUP && !canUseCursedItems) {
+      itemLimitError = "A requisição de itens amaldiçoados exige a patente de Agente Especial ou superior.";
+    } else if (!editingItem || effectivePreview.cat !== currentCategory) {
+      itemLimitError = requisitionError(effectivePreview.cat, requisitionCounts, patenteInfo.limite);
+    }
+  }
+
   const activeClassPowerNames = selectedPowers.slice(0, powerSlots);
   const activeParanormalNames = selectedParanormalPowers.slice(0, powerSlots)
     .filter((name, index) => name && activeClassPowerNames[index] === "Transcender");
   if (versatileParanormal) activeParanormalNames.push(versatileParanormal.nome);
   const activeAffinity = nex >= 50 && affinity.active ? affinity.element : "";
   const affinityUpgraded = name => activeAffinity && activeParanormalNames.filter(power => power === name).length >= 2;
+  const oppressor = OPPRESSOR_ELEMENTS[activeAffinity];
+  const affinityDice = activeAffinity && testElement
+    ? testElement === activeAffinity ? 2 : testElement === oppressor ? -2 : 0
+    : 0;
   const trainingPowerChoices = 2 * ([...activeClassPowerNames, versatilePower?.nome]
     .filter(power => power === "Treinamento em Perícia").length);
   const hasHeavyProtection = nex >= 30 && classe === "Combatente" &&
@@ -1365,7 +1522,8 @@ export default function AppContent() {
     classe === "Ocultista" && trilha === "Intuitivo" && nex >= 40
       ? limitePE + attrs.PRE
       : limitePE;
-  const defesaTotal = 10 + attrs.AGI + defArmadura + equipment.defense + defOutros;
+  const defenseFromPowers = activeParanormalNames.includes("Precognição") ? 2 : 0;
+  const defesaTotal = 10 + attrs.AGI + defArmadura + equipment.defense + defenseFromPowers + defOutros;
 
   // 👇 NOVA MATEMÁTICA: LENDO OS PODERES PASSIVOS 👇
   const temSangueDeFerro = activeParanormalNames.includes("Sangue de Ferro");
@@ -1531,9 +1689,11 @@ export default function AppContent() {
     profileTimerRef.current = setTimeout(() => setProfileError(""), 4000);
   }
 
-  function handleAttrChange(key, rawValue) {
-    const parsed = rawValue === "" ? 0 : Number(rawValue);
-    if (Number.isNaN(parsed) || parsed < 0) return;
+  function commitAttribute(key, rawValue) {
+    setEditingAttr(null);
+    if (!rawValue) return;
+    const parsed = Number(rawValue);
+    if (!Number.isInteger(parsed) || parsed < 0 || parsed === attrs[key]) return;
     const updatedAttrs = { ...attrs, [key]: parsed };
     const newTotal = Object.values(updatedAttrs).reduce((a, b) => a + b, 0);
     const zeroCount = Object.values(updatedAttrs).filter((v) => v === 0).length;
@@ -1558,6 +1718,14 @@ export default function AppContent() {
     }
 
     setAttrError("");
+    if (key === "VIG") {
+      const nextMax = maxPVCalculado + (parsed - attrs.VIG) * nivel;
+      setPvAtual(current => current === maxPVCalculado ? nextMax : Math.min(current, nextMax));
+    }
+    if (key === "PRE") {
+      const nextMax = maxPECalculado + (parsed - attrs.PRE) * nivel;
+      setPeAtual(current => current === maxPECalculado ? nextMax : Math.min(current, nextMax));
+    }
     setAttrs(updatedAttrs);
   }
 
@@ -1594,37 +1762,119 @@ export default function AppContent() {
     const currentTraining = auto && selectedTraining === "destreinado" ? "treinado" : selectedTraining;
     const outros = skill?.outros || 0;
     const fromEquipment = equipment.skills[skillName] || 0;
-    const armorPenalty = equipment.heavyArmor && skillsCatalog.find(known => known.nome === skillName)?.carga ? 5 : 0;
-    const fromAffinity = skillName === "Fortitude" && activeAffinity === "Sangue" && affinityUpgraded("Sangue de Ferro") ? 5 : 0;
-    return { auto, currentTraining, outros, fromEquipment, armorPenalty, bonus: TRAINING_BONUS[currentTraining] + outros + fromEquipment + fromAffinity - armorPenalty };
+    const ignorePenalty = skillName === "Furtividade" && equipment.ignoreStealthPenalty;
+    const armorPenalty = equipment.heavyArmor && !ignorePenalty && skillsCatalog.find(known => known.nome === skillName)?.carga ? 5 : 0;
+    const powerBonuses = passiveSkillBonuses(skillName, activeParanormalNames,
+      activeAffinity === "Sangue" && affinityUpgraded("Sangue de Ferro"));
+    const fromPowers = powerBonuses.reduce((total, power) => total + power.value, 0);
+    return { auto, currentTraining, outros, fromEquipment, armorPenalty, powerBonuses,
+      bonus: TRAINING_BONUS[currentTraining] + outros + fromEquipment + fromPowers - armorPenalty };
+  }
+
+  function equipmentSlotFull(item) {
+    const config = equipmentSlot(item);
+    return config && inventario.filter(gear =>
+      gear.equipped && equipmentSlot(gear)?.slot === config.slot
+    ).length >= config.limit;
+  }
+
+  function renderEquipmentSkillChoice(choice, values, onChange) {
+    const { field, label, excluded } = choice;
+    return <label key={field}>{label}
+      <select value={values[field] || ""} onChange={event => onChange(field, event.target.value)}>
+        <option value="">Selecione a perícia</option>
+        {skillsCatalog.filter(skill => skill.nome !== excluded && !["Luta", "Pontaria"].includes(skill.nome)).map(skill =>
+          <option key={skill.nome} value={skill.nome}>{skill.nome}</option>)}
+      </select>
+    </label>;
+  }
+
+  function resetInventoryDraft() {
+    setEditingItemId(null);
+    setFavoriteOnAdd(false);
+    setItemAcquisition("ordem");
+    setItemBaseSelecionado(null);
+    setItemRitual("");
+    setDraftItemSkills({});
+    setModsSelecionadas([]);
+    setMaldicoesSelecionadas([]);
+  }
+
+  function editWeaponUpgrades(itemId) {
+    const item = inventario.find(candidate => candidate.id === itemId);
+    const catalogItem = item && itemsByName.get(item.nome);
+    if (!catalogItem) return;
+    setItemBaseSelecionado({ ...catalogItem, ...item.upgradeBase });
+    setEditingItemId(item.id);
+    setFavoriteOnAdd(false);
+    setItemAcquisition(item.acquisition === "campo" ? "campo" : "ordem");
+    setModsSelecionadas(item.modificacoes || []);
+    setMaldicoesSelecionadas(item.maldicoes || []);
+    setItemRitual(item.curseRitual || "");
+    setDraftItemSkills({});
+  }
+
+  function saveInventoryDraft() {
+    if (!previewItem || itemLimitError) return;
+    const upgrades = {
+      ...previewItem,
+      ...(favoriteWeaponNames.has(previewItem.nome) && { upgradeBase }),
+      modificacoes: modsSelecionadas,
+      maldicoes: maldicoesSelecionadas,
+      curseRitual: previewItem.curseRitual || "",
+    };
+    if (editingItem) {
+      setInventario(previous => previous.map(item => item.id === editingItem.id ? { ...item, ...upgrades } : item));
+    } else {
+      const item = {
+        id: Date.now(),
+        ...upgrades,
+        ...Object.fromEntries(draftSkillFields.map(({ field }) => [field, draftItemSkills[field] || ""])),
+        ...(canEquipDraft && { equipped: true }),
+        acquisition: itemAcquisition,
+      };
+      setInventario(previous => [item, ...previous]);
+      if (willFavoritePreview) setFavoriteWeaponId(String(item.id));
+    }
+    resetInventoryDraft();
+  }
+
+  function renderFavoriteWeaponControl() {
+    if (!favoriteDiscount) return null;
+    return (
+      <div className="sheet-rule-fields sheet-item-skill-choices">
+        <label>Arma favorita
+          <select value={favorite ? favoriteWeaponId : ""} onChange={event => {
+            setFavoriteWeaponId(event.target.value);
+            setFavoriteOnAdd(false);
+          }}>
+            <option value="">Selecione uma arma</option>
+            {favoriteOptions.map((item, index) =>
+              <option key={item.id} value={String(item.id)}>
+                {item.nome} · {itemCategoryAndSpace(item)}{favoriteOptions.some(other => other !== item && other.nome === item.nome) ? ` · item ${index + 1}` : ""}
+              </option>)}
+          </select>
+        </label>
+        <small>Redução de {categoryLabels[favoriteDiscount]} na categoria. {favoriteOptions.length ? "" : "Escolha uma arma na biblioteca do Inventário."}</small>
+      </div>
+    );
   }
 
   function renderEquipmentControl(item) {
-    const config = EQUIPMENT[item.nome];
-    if (!config) return null;
-    const slotFull = !item.equipped && inventario.filter(gear =>
-      gear.equipped && EQUIPMENT[gear.nome]?.slot === config.slot
-    ).length >= config.limit;
-    const missingSkill = Boolean(config.skillBonus && !item.skillBonusSkill);
+    const config = equipmentSlot(item);
+    const choices = equipmentSkillFields(item);
+    if (!config && !choices.length) return null;
+    const slotFull = !item.equipped && equipmentSlotFull(item);
+    const missingSkill = choices.some(choice => choice.requiredForEquip && !item[choice.field]);
 
     return (
       <div className="sheet-rule-fields">
-        {config.skillBonus && (
-          <label>Perícia de {item.nome}
-            <select value={item.skillBonusSkill || ""}
-              onChange={event => {
-                const skill = event.target.value;
-                setInventario(previous => previous.map(gear => gear.id === item.id
-                  ? { ...gear, skillBonusSkill: skill, equipped: Boolean(skill) && gear.equipped }
-                  : gear));
-              }}>
-              <option value="">Selecione a perícia</option>
-              {skillsCatalog.filter(skill => !["Luta", "Pontaria"].includes(skill.nome)).map(skill =>
-                <option key={skill.nome} value={skill.nome}>{skill.nome}</option>
-              )}
-            </select>
-          </label>
-        )}
+        {choices.map(choice => renderEquipmentSkillChoice(choice, item, (field, skill) => {
+          setInventario(previous => previous.map(gear => gear.id === item.id
+            ? { ...gear, [field]: skill, equipped: (!choice.requiredForEquip || Boolean(skill)) && gear.equipped }
+            : gear));
+        }))}
+        {config && (
         <button type="button" style={styles.btnStep}
           aria-label={`${item.equipped ? "Desequipar" : "Equipar"} ${item.nome}`}
           disabled={slotFull || missingSkill}
@@ -1633,6 +1883,7 @@ export default function AppContent() {
             : gear))}>
           {item.equipped ? "Desequipar" : "Equipar"}
         </button>
+        )}
         {slotFull && <small>Limite em uso atingido. Desequipe outro item desse tipo.</small>}
       </div>
     );
@@ -2083,6 +2334,10 @@ export default function AppContent() {
     );
   }
 
+  if (selectedCharacterId && hydratedCharacterId !== selectedCharacterId && !(isDM && (activeTab === "mesa" || activeTab === "admin"))) {
+    return <main className="campaign-background" style={styles.body}><p role="status">Carregando ficha…</p></main>;
+  }
+
   if (!setupComplete && !(isDM && (activeTab === "mesa" || activeTab === "admin"))) {
     return (
       <div className="with-sync campaign-background" style={styles.body}>
@@ -2405,6 +2660,12 @@ export default function AppContent() {
                     if (!nomePersonagem?.trim()) {
                       alert("Defina o nome do personagem antes de iniciar a ficha.");
                       return;
+                    }
+                    if (initialResourcesPending) {
+                      setPvAtual(maxPVCalculado);
+                      setPeAtual(maxPECalculado);
+                      setSanAtual(maxSANCalculado);
+                      setInitialResourcesPending(false);
                     }
                     setOriginLocked(true);
                     setSetupComplete(true);
@@ -2925,22 +3186,26 @@ export default function AppContent() {
                       height: `${nodeSize}px`,
                       transform: `translate(${x}px, ${y}px)`,
                     }}
-                    onClick={() => setEditingAttr(key)}
+                    onClick={() => {
+                      setAttrDraft(String(attrs[key]));
+                      setEditingAttr(key);
+                    }}
                   >
                     <span style={styles.attrLabel}>{key}</span>
                     {editingAttr === key ? (
                       <input
-                        type="number"
-                        min={0}
-                        max={maxSingleAttr}
-                        value={attrs[key]}
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={2}
+                        aria-label={`Editar atributo ${key}`}
+                        value={attrDraft}
                         autoFocus
-                        onClick={(e) => e.stopPropagation()}
-                        onChange={(e) => handleAttrChange(key, e.target.value)}
-                        onBlur={() => setEditingAttr(null)}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter" || e.key === "Escape")
-                            setEditingAttr(null);
+                        onClick={event => event.stopPropagation()}
+                        onChange={event => setAttrDraft(event.target.value.replace(/\D/g, "").slice(0, 2))}
+                        onBlur={event => commitAttribute(key, event.currentTarget.value)}
+                        onKeyDown={event => {
+                          if (event.key === "Enter") event.currentTarget.blur();
+                          if (event.key === "Escape") setEditingAttr(null);
                         }}
                         style={styles.inputField}
                       />
@@ -3034,8 +3299,9 @@ export default function AppContent() {
                       }
                       style={{ ...styles.inputField, width: "35px" }}
                     />
-                    <span style={{ fontSize: "12px", color: "#444" }}>m</span>
+                    <span style={{ fontSize: "12px", color: "#777" }}>m</span>
                   </div>
+                  {equipment.movement > 0 && <small>{deslocamento + equipment.movement} m com Lépida</small>}
                 </div>
               </div>
 
@@ -3151,7 +3417,9 @@ export default function AppContent() {
                 </dl>
                 <p>Uma reação especial de defesa por rodada. Declare Esquiva ou Bloqueio antes da rolagem de ataque.</p>
                 {canCounter && <p>No contra-ataque, ajuste a rolagem conforme a arma e os efeitos da cena.</p>}
-                {equipment.heavyArmor && <p>Proteção pesada · RD 2 a balístico, corte, impacto e perfuração.</p>}
+                {equipment.physicalResistance > 0 && <p>Proteção pesada · RD {equipment.physicalResistance} a balístico, corte, impacto e perfuração.</p>}
+                {equipment.generalResistance > 0 && <p>Cinética · RD {equipment.generalResistance}.</p>}
+                {Object.entries(equipment.resistances).map(([type, value]) => <p key={type}>RD {value} · {type}</p>)}
                 {withoutProtectionProficiency && <p>Proteção sem proficiência · −2d20 em testes de Força e Agilidade.</p>}
               </section>
 
@@ -3167,6 +3435,11 @@ export default function AppContent() {
             <div style={isMobile ? { ...styles.statusBox, padding: "14px" } : styles.statusBox}>
               {section !== "powers" && (<>
               <h2 style={styles.sectionTitle}>PROFILER_ARQUÉTIPO</h2>
+              {section === "profile" && (
+                <CharacterProfile key={selectedCharacterId} name={nomePersonagem}
+                  portrait={portrait} description={description}
+                  onPortrait={setPortrait} onDescription={setDescription} />
+              )}
               {profileError && (
                 <div
                   style={{
@@ -3500,6 +3773,7 @@ export default function AppContent() {
                     >
                       {h.desc}
                     </p>
+                    {h.nome === "A Favorita" && renderFavoriteWeaponControl()}
                   </div>
                 ))
               ) : (
@@ -3532,7 +3806,7 @@ export default function AppContent() {
                   <section className="sheet-rule-panel" aria-label="Afinidade elemental">
                     <h4>Afinidade elemental</h4>
                     {affinity.element ? (
-                      <p>{activeAffinity ? `Afinidade ativa com ${activeAffinity}. Dispensa componentes desse elemento. +20 em testes contra seus efeitos e −20 contra efeitos de ${OPPRESSOR_ELEMENTS[activeAffinity]}.`
+                      <p>{activeAffinity ? `Afinidade ativa com ${activeAffinity}. Dispensa componentes desse elemento. +2d20 em testes contra seus efeitos e −2d20 contra efeitos de ${oppressor}.`
                         : `Conexão com ${affinity.element} registrada. A afinidade se ativa ao adquirir um poder paranormal por Transcender a partir de NEX 50%.`}</p>
                     ) : (
                       <div className="sheet-rule-fields">
@@ -3718,6 +3992,16 @@ export default function AppContent() {
                   </dl>
                 </header>
               ) : <h2 style={styles.sectionTitle}>MÓDULO_DE_PERÍCIAS</h2>}
+              {!compact && activeAffinity && (
+                <div className="sheet-rule-fields sheet-affinity-test">
+                  <label>Elemento do efeito neste teste
+                    <select value={testElement} onChange={event => setTestElement(event.target.value)}>
+                      <option value="">Nenhum efeito elemental</option>
+                      {AFFINITY_ELEMENTS.map(element => <option key={element}>{element}</option>)}
+                    </select>
+                  </label>
+                </div>
+              )}
               {skillsError && (
                 <div
                   style={{
@@ -3875,7 +4159,7 @@ export default function AppContent() {
                   </thead>
                   <tbody role="rowgroup">
                     {skillsCatalog.map((skill) => {
-                      const { auto, currentTraining, outros, fromEquipment, armorPenalty, bonus } = getSkillModifiers(skill.nome);
+                      const { auto, currentTraining, outros, fromEquipment, armorPenalty, powerBonuses, bonus } = getSkillModifiers(skill.nome);
                       const dicePenalty = withoutProtectionProficiency && ["AGI", "FOR"].includes(skill.attr);
                       const attrValue = attrs[skill.attr];
                       const theme = auto
@@ -3936,9 +4220,10 @@ export default function AppContent() {
                             </span>
                             <span className="sheet-skill-dice-inline">({skill.attr}) ({attrValue})</span>
                             {dicePenalty && <small title="Proteção sem proficiência"> −2d20</small>}
+                            {affinityDice !== 0 && <small title={`Afinidade em teste contra ${testElement}`}> {affinityDice > 0 ? "+2d20" : "−2d20"}</small>}
                           </td>
                           <td role="cell"
-                            title={[fromEquipment ? `Equipamento +${fromEquipment}` : "", armorPenalty ? "Proteção pesada −5" : ""].filter(Boolean).join(" · ") || undefined}
+                            title={[fromEquipment ? `Equipamento +${fromEquipment}` : "", ...powerBonuses.map(power => `${power.source} +${power.value}`), armorPenalty ? "Proteção pesada −5" : ""].filter(Boolean).join(" · ") || undefined}
                             style={{
                               padding: "12px",
                               color: bonus > 0 ? theme.text : "#a0a0a0",
@@ -4889,24 +5174,35 @@ export default function AppContent() {
                     color: colors.brand,
                   }}
                 >
-                  ARSENAL DA ORDEM (ADICIONAR ITEM)
+                  <h3 tabIndex={-1} ref={inventoryEditorHeading} className="sheet-inventory-editor-title">
+                    {editingItem ? `Melhorias de ${editingItem.nome}` : "ARSENAL DA ORDEM (ADICIONAR ITEM)"}
+                  </h3>
                 </div>
 
-                <button
+                {editingItem ? (
+                  <button type="button" style={styles.btnStep} onClick={resetInventoryDraft}>Cancelar edição</button>
+                ) : <button
                   type="button"
                   className="sheet-inventory-library-trigger"
                   aria-haspopup="dialog"
                   onClick={() => setItemLibraryOpen(true)}
                 >
                   {previewItem ? "Trocar item na biblioteca" : "Abrir biblioteca de itens"}
-                </button>
+                </button>}
 
-                {previewItem && (
+                {renderFavoriteWeaponControl()}
+                {inventoryOverLimit && <p role="status">A mochila está acima dos limites de requisição da patente.</p>}
+                {effectivePreview && (
                   <section className="sheet-inventory-preview" aria-label="Item selecionado">
-                    <h3>{previewItem.nome}</h3>
-                    <p>{[previewItem.elemento, itemCategoryAndSpace(previewItem)].filter(Boolean).join(" · ")}</p>
-                    {previewItemDetails && <p>{previewItemDetails}</p>}
-                    {previewItem.desc && <p>{previewItem.desc}</p>}
+                    <h3>{effectivePreview.nome}</h3>
+                    <p>{[effectivePreview.elemento, itemCategoryAndSpace(effectivePreview)].filter(Boolean).join(" · ")}</p>
+                    {itemCombatDetails(effectivePreview) && <p>{itemCombatDetails(effectivePreview)}</p>}
+                    {coronhadaDamage(effectivePreview) && <p>Coronhada · {coronhadaDamage(effectivePreview)} de impacto · crítico ×2</p>}
+                    {effectivePreview.desc && <p>{effectivePreview.desc}</p>}
+                    {canFavoritePreview && <label className="sheet-favorite-choice">
+                      <input type="checkbox" checked={willFavoritePreview} onChange={event => setFavoriteOnAdd(event.target.checked)} />
+                      Definir como favorita ao adicionar
+                    </label>}
                   </section>
                 )}
 
@@ -4951,18 +5247,13 @@ export default function AppContent() {
                             <input
                               type="checkbox"
                               checked={checked}
-                              onChange={() => {
-                                setModsSelecionadas((prev) =>
-                                  prev.includes(mod)
-                                    ? prev.filter((m) => m !== mod)
-                                    : [...prev, mod]
-                                );
-                              }}
+                              onChange={event => selectItemUpgrade("mod", mod, event.target.checked)}
                               style={{ marginRight: "6px" }}
                             />
                             {mod}
                             <button
                               type="button"
+                              aria-label={`Detalhes de ${mod}`}
                               onClick={(e) => {
                                 e.preventDefault();
                                 e.stopPropagation();
@@ -5009,7 +5300,7 @@ export default function AppContent() {
                         letterSpacing: "1px",
                       }}
                     >
-                      MALDIÇÕES DE ARMA (1ª +II, DEMAIS +I)
+                      MALDIÇÕES (1ª +II, DEMAIS +I)
                     </div>
                     {!canUseCursedItems && (
                       <div
@@ -5058,43 +5349,14 @@ export default function AppContent() {
                             <input
                               type="checkbox"
                               checked={checked}
-                              disabled={!canUseCursedItems}
-                              onChange={() => {
-                                if (!canUseCursedItems) return;
-                                if (
-                                  curse === "Empuxo" &&
-                                  itemBaseSelecionado?.grupo !== "Armas Corpo a Corpo"
-                                ) {
-                                  alert("Empuxo só pode ser aplicada em armas corpo a corpo.");
-                                  return;
-                                }
-                                setMaldicoesSelecionadas((prev) =>
-                                  prev.includes(curse)
-                                    ? prev.filter((c) => c !== curse)
-                                    : (() => {
-                                        const nextElements = prev.map(
-                                          (c) => CURSE_ELEMENT[c]
-                                        );
-                                        const hasOppressor = nextElements.some(
-                                          (el) =>
-                                            OPPRESSOR_ELEMENTS[el] === element ||
-                                            OPPRESSOR_ELEMENTS[element] === el
-                                        );
-                                        if (hasOppressor) {
-                                          alert(
-                                            "Não é permitido combinar maldições de elementos opressores."
-                                          );
-                                          return prev;
-                                        }
-                                        return [...prev, curse];
-                                      })()
-                                );
-                              }}
+                              disabled={!canUseCursedItems && !checked}
+                              onChange={event => selectItemUpgrade("curse", curse, event.target.checked)}
                               style={{ marginRight: "6px" }}
                             />
                             {curse}
                             <button
                               type="button"
+                              aria-label={`Detalhes de ${curse}`}
                               onClick={(e) => {
                                 e.preventDefault();
                                 e.stopPropagation();
@@ -5124,36 +5386,35 @@ export default function AppContent() {
                   </div>
                 )}
 
-                <label>Origem do item{" "}
+                {draftSkillFields.length > 0 && (
+                  <div className="sheet-rule-fields sheet-item-skill-choices">
+                    {draftSkillFields.map(choice => renderEquipmentSkillChoice(choice, draftItemSkills,
+                      (field, value) => setDraftItemSkills(previous => ({ ...previous, [field]: value }))))}
+                    {canEquipDraft && <small>O item será equipado ao adicionar e o bônus entra em Perícias.</small>}
+                    {draftSkillBonus && !canEquipDraft && <small>O bônus entra em Perícias quando o item estiver equipado.</small>}
+                  </div>
+                )}
+
+                {maldicoesSelecionadas.includes("Conjuração") && (
+                  <label className="sheet-rule-fields">Ritual de Conjuração
+                    <select value={itemRitual} onChange={event => setItemRitual(event.target.value)} style={styles.selectField}>
+                      <option value="">Selecione um ritual de 1º círculo</option>
+                      {rituaisCatalog.filter(ritual => ritual.circulo === 1).map(ritual =>
+                        <option key={ritual.nome} value={ritual.nome}>{ritual.nome}</option>)}
+                    </select>
+                  </label>
+                )}
+
+                {!editingItem && <label>Origem do item{" "}
                   <select style={styles.selectField} value={itemAcquisition} onChange={event => setItemAcquisition(event.target.value)}>
                     <option value="ordem">Requisição da Ordem</option>
                     <option value="campo">Achado ou autorizado pelo mestre</option>
                   </select>
-                </label>
+                </label>}
                 {itemLimitError && <p role="status">{itemLimitError}</p>}
                 <button
                   disabled={!previewItem || Boolean(itemLimitError)}
-                  onClick={() => {
-                    if (itemLimitError) return;
-                    if (!itemBaseSelecionado || !previewItem) {
-                      alert("Selecione um item do livro para adicionar.");
-                      return;
-                    }
-                    const itemFinal = {
-                      id: Date.now(),
-                      ...previewItem,
-                      acquisition: itemAcquisition,
-                    };
-
-                    setInventario([
-                      itemFinal,
-                      ...inventario,
-                    ]);
-                    setItemAcquisition("ordem");
-                    setItemBaseSelecionado(null);
-                    setModsSelecionadas([]);
-                    setMaldicoesSelecionadas([]);
-                  }}
+                  onClick={saveInventoryDraft}
                   style={{
                     ...styles.btnStep,
                     width: "100%",
@@ -5166,7 +5427,7 @@ export default function AppContent() {
                     cursor: itemBaseSelecionado ? "pointer" : "not-allowed",
                   }}
                 >
-                  + ADICIONAR À MOCHILA
+                  {editingItem ? "Salvar melhorias" : "+ ADICIONAR À MOCHILA"}
                 </button>
               </div>
 
@@ -5191,8 +5452,9 @@ export default function AppContent() {
                     A mochila está vazia. Solicite equipamentos para a Ordem.
                   </div>
                 )}
-                {inventario.map((item) => (
-                  <div
+                {effectiveInventory.map((item) => (
+                  <article
+                    aria-label={item.nome}
                     key={item.id}
                     style={{
                       ...styles.summaryCard,
@@ -5219,6 +5481,9 @@ export default function AppContent() {
                         }}
                       >
                         {item.nome.toUpperCase()}
+                        {favoriteDiscount > 0 && String(item.id) === favoriteWeaponId && favoriteWeaponNames.has(item.nome) && (
+                          <small className="sheet-favorite-tag">A Favorita</small>
+                        )}
                         {item.elemento && <small style={{ display: "block", color: "#aaa" }}>{item.elemento}</small>}
                         {item.acquisition === "campo" && <small style={{ display: "block", color: "#aaa" }}>Achado ou autorizado pelo mestre</small>}
                       </strong>
@@ -5231,15 +5496,7 @@ export default function AppContent() {
                       >
                         <span style={{ fontSize: "11px", color: "#aaa" }}>
                           CAT{" "}
-                          {item.cat === 0
-                            ? "0"
-                            : item.cat === 1
-                            ? "I"
-                            : item.cat === 2
-                            ? "II"
-                            : item.cat === 3
-                            ? "III"
-                            : "IV"}
+                          {categoryLabels[item.cat] ?? item.cat}
                         </span>
                         <span
                           style={{
@@ -5253,11 +5510,11 @@ export default function AppContent() {
                           {item.espacos} ESPAÇO{item.espacos !== 1 ? "S" : ""}
                         </span>
                         <button
-                          onClick={() =>
-                            setInventario(
-                              inventario.filter((i) => i.id !== item.id)
-                            )
-                          }
+                          onClick={() => {
+                            setInventario(previous => previous.filter(existing => existing.id !== item.id));
+                            if (String(item.id) === favoriteWeaponId) setFavoriteWeaponId("");
+                            if (item.id === editingItemId) resetInventoryDraft();
+                          }}
                           style={{
                             background: "none",
                             border: "none",
@@ -5271,6 +5528,15 @@ export default function AppContent() {
                         </button>
                       </div>
                     </div>
+                    {favoriteWeaponNames.has(item.nome) && (
+                      getAllowedModsForItem(itemsByName.get(item.nome)).length > 0 ||
+                      getAllowedCursesForItem(itemsByName.get(item.nome)).length > 0
+                    ) && (
+                      <button type="button" className="sheet-edit-upgrades" style={styles.btnStep}
+                        aria-label={`Editar melhorias de ${item.nome}`} onClick={() => editWeaponUpgrades(item.id)}>
+                        Editar melhorias
+                      </button>
+                    )}
                     {Array.isArray(item.modificacoes) &&
                       item.modificacoes.length > 0 && (
                         <div
@@ -5332,6 +5598,12 @@ export default function AppContent() {
                       )}
 
                     {renderEquipmentControl(item)}
+                    {coronhadaDamage(item) && (
+                      <details className="sheet-weapon-attack">
+                        <summary>Coronhada</summary>
+                        <p>Corpo a corpo · Luta (Força) · {coronhadaDamage(item)} + FOR de impacto · crítico ×2</p>
+                      </details>
+                    )}
                     {/* Exibe o Painel de Detalhes de Combate/Uso se a arma/item tiver informações preenchidas */}
                     {(item.dano ||
                       item.critico ||
@@ -5391,7 +5663,7 @@ export default function AppContent() {
                         )}
                       </div>
                     )}
-                  </div>
+                  </article>
                 ))}
               </div>
             </div>
@@ -5408,7 +5680,9 @@ export default function AppContent() {
     materiais: "Materiais",
     ...(isDM ? { bestiario: "Bestiário", admin: "Administração" } : {}),
   };
-  const workspaceTab = tabletopMode ? tabletopPanel : activeTab;
+  const isArchetypeTab = activeTab === "classe" || activeTab === "poderes";
+  const workspaceTab = tabletopMode ? tabletopPanel : isMobile && isArchetypeTab ? "classe" : activeTab;
+  const showArchetypeSwitcher = workspaceTab === "classe" && (isMobile || tabletopMode);
   const WorkspacePanel = tabletopMode ? TabletopCombatDialog : React.Fragment;
 
   return (
@@ -5548,9 +5822,8 @@ export default function AppContent() {
           filters={itemLibraryFilters}
           options={itemLibraryOptions}
           onSelect={option => {
+            resetInventoryDraft();
             setItemBaseSelecionado(option.item);
-            setModsSelecionadas([]);
-            setMaldicoesSelecionadas([]);
             setItemLibraryOpen(false);
           }}
           onClose={() => setItemLibraryOpen(false)}
@@ -5899,19 +6172,17 @@ export default function AppContent() {
         >
           <TabGlyph tab="status" active={activeTab === "status"} />
         </button>
-        <button
-          onClick={() => setActiveTab("classe")}
-          style={{
-            ...styles.navBtn,
-            fontSize: isMobile ? "22px" : styles.navBtn.fontSize,
-            color: activeTab === "classe" ? colors.brand : "#333",
-          }}
-          title="Arquétipo e Rituais"
-          aria-label="Arquétipo e Rituais"
-          aria-current={activeTab === "classe" ? "page" : undefined}
-        >
-          <TabGlyph tab="classe" active={activeTab === "classe"} />
-        </button>
+        {(isMobile
+          ? [["classe", "Arquétipo e Rituais", "classe", archetypeSection]]
+          : [["classe", "Personagem", "perfil", "profile"], ["poderes", "Habilidades, Poderes e Rituais", "poderes", "powers"]]
+        ).map(([tab, label, glyph, section]) => {
+          const active = isMobile ? isArchetypeTab : activeTab === tab;
+          return <button key={tab} type="button" title={label} aria-label={label}
+            aria-current={active ? "page" : undefined} style={styles.navBtn}
+            onClick={() => { setArchetypeSection(section); setActiveTab(tab); }}>
+            <TabGlyph tab={glyph} active={active} />
+          </button>;
+        })}
         {isMobile && (
           <button
             onClick={() => setActiveTab("pericias")}
@@ -5986,7 +6257,7 @@ export default function AppContent() {
           ...styles.mainContent,
           marginLeft: tabletopMode || isMobile ? 0 : "74px",
           width: tabletopMode || isMobile ? "100%" : "calc(100% - 74px)",
-          padding: tabletopMode ? 0 : activeTab === "classe" || showDesktopWorkspace
+          padding: tabletopMode ? 0 : isArchetypeTab || showDesktopWorkspace
             ? (isMobile ? "62px 12px 12px" : "70px 20px 20px")
             : (isMobile ? "12px" : "20px"),
         }}
@@ -6022,8 +6293,16 @@ export default function AppContent() {
             <section className="sheet-workspace-skills" aria-label="Perícias da ficha">{renderCharacterPanel("pericias", true)}</section>
           </div>
         ) : renderCharacterPanel("status"))}
-        {workspaceTab === "classe" && (isMobile ? (
-          <div className="sheet-archetype-mobile">
+        {workspaceTab === "classe" && !showArchetypeSwitcher && renderCharacterPanel("classe", false, "profile")}
+        {workspaceTab === "poderes" && (
+          <div className="sheet-workspace sheet-powers-rituals">
+            <a className="sheet-rituals-jump" href="#ficha-rituais">Ir para Rituais</a>
+            <section aria-label="Habilidades e Poderes">{renderCharacterPanel("classe", false, "powers")}</section>
+            <section id="ficha-rituais" aria-label="Rituais">{renderCharacterPanel("rituais")}</section>
+          </div>
+        )}
+        {showArchetypeSwitcher && (
+          <div className="sheet-archetype">
             <div className="sheet-archetype-switcher" role="group" aria-label="Seções do Arquétipo">
               {[
                 ["profile", "Personagem"],
@@ -6041,16 +6320,10 @@ export default function AppContent() {
               ))}
             </div>
             {archetypeSection === "rituals"
-              ? renderCharacterPanel("rituais")
+              ? <section aria-label="Rituais">{renderCharacterPanel("rituais")}</section>
               : renderCharacterPanel("classe", false, archetypeSection)}
           </div>
-        ) : (
-          <div className="sheet-workspace sheet-archetype-rituals">
-            <a className="sheet-rituals-jump" href="#ficha-rituais">Ir para Rituais</a>
-            <section aria-label="Arquétipo">{renderCharacterPanel("classe")}</section>
-            <section id="ficha-rituais" aria-label="Rituais">{renderCharacterPanel("rituais")}</section>
-          </div>
-        ))}
+        )}
         {workspaceTab === "pericias" && renderCharacterPanel("pericias")}
         {workspaceTab === "bestiario" && isDM && (
           <div style={styles.container}>
@@ -6339,6 +6612,7 @@ export default function AppContent() {
                 </button>
               </div>
 
+              {adminNotice && <p role="status">{adminNotice}</p>}
               {adminLoading && (
                 <div style={{ color: colors.muted, marginBottom: "14px" }}>
                   Carregando dados administrativos...
@@ -6382,9 +6656,7 @@ export default function AppContent() {
                             Nenhum personagem salvo no Supabase.
                           </div>
                         )}
-                        {chars.map((char) => {
-                          const sheet = char.sheet_json || {};
-                          return (
+                        {chars.map((char) => (
                             <div
                               key={char.id}
                               style={{
@@ -6398,7 +6670,7 @@ export default function AppContent() {
                                 {char.name}
                               </div>
                               <div style={{ color: "#aaa", fontSize: "12px", lineHeight: 1.6 }}>
-                                NEX {sheet.nex || 5}% | {sheet.classe || "Classe indefinida"} | {sheet.trilha || "Trilha indefinida"}
+                                NEX {char.nex || 5}% | {char.classe || "Classe indefinida"} | {char.trilha || "Trilha indefinida"}
                               </div>
                               {isAdmin && (
                                 <label style={{ display: "grid", gap: 6, marginTop: 8 }}>
@@ -6406,7 +6678,7 @@ export default function AppContent() {
                                   <select
                                     style={styles.selectField}
                                     value={char.mission_id || ""}
-                                    disabled={adminLoading || Boolean(linkingCharacterId)}
+                                    disabled={adminLoading || Boolean(linkingCharacterId || transferringCharacterId)}
                                     onChange={event => { void linkCharacterToMission(char, event.target.value); }}
                                   >
                                     <option value="" disabled>Sem missão</option>
@@ -6414,9 +6686,28 @@ export default function AppContent() {
                                   </select>
                                 </label>
                               )}
+                              {isAdmin && (
+                                <form className="sheet-transfer-owner" onSubmit={event => {
+                                  event.preventDefault();
+                                  void transferCharacter(char, new FormData(event.currentTarget).get("owner"));
+                                }}>
+                                  <label>
+                                    <span style={styles.attrLabel}>Dono de {char.name}</span>
+                                    <select name="owner" defaultValue={char.owner_id} style={styles.selectField}
+                                      disabled={adminLoading || Boolean(linkingCharacterId || transferringCharacterId)}>
+                                      {adminProfiles.map(owner => (
+                                        <option key={owner.id} value={owner.id}>{owner.email || owner.nome_personagem || owner.id}</option>
+                                      ))}
+                                    </select>
+                                  </label>
+                                  <button type="submit" style={styles.btnStep}
+                                    disabled={adminLoading || Boolean(linkingCharacterId || transferringCharacterId)}>
+                                    Transferir ficha
+                                  </button>
+                                </form>
+                              )}
                             </div>
-                          );
-                        })}
+                        ))}
                       </div>
                     </div>
                   );
@@ -6458,6 +6749,10 @@ export default function AppContent() {
               {(() => {
                 const entry = getInfoEntry(infoModal);
                 if (!entry) return null;
+                const key = infoModal.keys[infoModal.index];
+                const isMod = infoModal.kind === "mod";
+                const added = (isMod ? modsSelecionadas : maldicoesSelecionadas).includes(key);
+                const selectionError = added ? "" : isMod ? modificationSelectionError(key) : curseSelectionError(key);
                 return (
                   <>
               <div
@@ -6534,6 +6829,15 @@ export default function AppContent() {
                 }}
               >
                 {entry.text}
+              </div>
+              <div className="sheet-upgrade-action">
+                {selectionError && <p>{selectionError}</p>}
+                <button type="button" style={styles.btnStep} disabled={added || Boolean(selectionError)}
+                  onClick={() => {
+                    if (selectItemUpgrade(infoModal.kind, key, true)) setInfoModal(null);
+                  }}>
+                  {added ? "Já adicionada" : "Adicionar"}
+                </button>
               </div>
               </>
                 );

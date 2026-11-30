@@ -14,6 +14,7 @@ const specialItems = [
   },
   {
     nome: "Arcabuz dos Moretti",
+    firearmHands: 1,
     elemento: "Energia",
     dano: "2d4 a 2d20",
     critico: "x3",

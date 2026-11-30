@@ -1340,16 +1340,6 @@ export const rituaisCatalog = [
 export const itemsCatalog = [
   // --- ARMAS CORPO A CORPO SIMPLES ---
   {
-    nome: "Coronhada",
-    cat: 0,
-    espacos: 0,
-    grupo: "Armas Corpo a Corpo",
-    dano: "1d4/1d6",
-    critico: "x2",
-    tipo: "Impacto",
-    desc: "Ataque com a coronha de uma arma.",
-  },
-  {
     nome: "Faca",
     cat: 0,
     espacos: 1,
@@ -1604,6 +1594,7 @@ export const itemsCatalog = [
   // --- ARMAS DE FOGO ---
   {
     nome: "Pistola",
+    firearmHands: 1,
     cat: 1,
     espacos: 1,
     grupo: "Armas de Fogo",
@@ -1615,6 +1606,7 @@ export const itemsCatalog = [
   },
   {
     nome: "Revólver",
+    firearmHands: 1,
     cat: 1,
     espacos: 1,
     grupo: "Armas de Fogo",
@@ -1626,6 +1618,7 @@ export const itemsCatalog = [
   },
   {
     nome: "Fuzil de Caça",
+    firearmHands: 2,
     cat: 1,
     espacos: 2,
     grupo: "Armas de Fogo",
@@ -1637,6 +1630,7 @@ export const itemsCatalog = [
   },
   {
     nome: "Submetralhadora",
+    firearmHands: 1,
     cat: 1,
     espacos: 1,
     grupo: "Armas de Fogo",
@@ -1648,6 +1642,7 @@ export const itemsCatalog = [
   },
   {
     nome: "Espingarda",
+    firearmHands: 2,
     cat: 1,
     espacos: 2,
     grupo: "Armas de Fogo",
@@ -1659,6 +1654,7 @@ export const itemsCatalog = [
   },
   {
     nome: "Fuzil de Assalto",
+    firearmHands: 2,
     cat: 2,
     espacos: 2,
     grupo: "Armas de Fogo",
@@ -1670,6 +1666,7 @@ export const itemsCatalog = [
   },
   {
     nome: "Fuzil de Precisão",
+    firearmHands: 2,
     cat: 3,
     espacos: 2,
     grupo: "Armas de Fogo",
@@ -1705,6 +1702,7 @@ export const itemsCatalog = [
   },
   {
     nome: "Metralhadora",
+    firearmHands: 2,
     cat: 2,
     espacos: 2,
     grupo: "Armas Pesadas",

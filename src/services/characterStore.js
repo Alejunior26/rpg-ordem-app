@@ -6,7 +6,7 @@ export function createCharacterSaveQueue({ save, storage, ownerId, onStatus = ()
   const conflicts = new Set();
   const reportConflict = () => onStatus({
     state: 'conflict',
-    message: 'Uma ficha tem versões diferentes no navegador e no servidor. Você pode abrir outra ficha ou arquivar a cópia em conflito para continuar com a versão do servidor.',
+    message: 'Uma ficha mudou no servidor ou saiu da sua conta. Você pode abrir outra ficha ou arquivar a cópia local para recarregar.',
   });
   const key = (id) => `asa-pending-v1:${ownerId}:${id}`;
   const stash = (id, job) => {
@@ -71,7 +71,9 @@ export function createCharacterSaveQueue({ save, storage, ownerId, onStatus = ()
               stash(id, next);
             }
           } catch (error) {
-            if (error.code === '40001') conflicts.add(id);
+            if (error.code === '40001' || (error.code === '42501' && error.message === 'character not owned by current user')) {
+              conflicts.add(id);
+            }
             if (conflicts.size) reportConflict();
             else onStatus({ state: 'error', message: 'Falha ao salvar. Sua cópia local foi preservada. Tente novamente.' });
             return false;
