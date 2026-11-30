@@ -32,7 +32,7 @@ beforeAll(async () => {
   await db.exec(migration);
   // A second application must be safe and preserve existing records.
   await db.exec(migration);
-  await db.exec(readFileSync(new URL('./migrations/20261130002000_admin_character_mission_links.sql',import.meta.url),'utf8'));
+  await db.exec(readFileSync(new URL('./migrations/20261130005823_admin_character_mission_links.sql',import.meta.url),'utf8'));
 });
 afterAll(async()=>{await db?.close();});
 describe('campaign migration and authorization',()=>{
