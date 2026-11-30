@@ -42,6 +42,23 @@ describe('character persistence', () => {
     expect(restored.seed('a',0,{pv:20})).toEqual({pv:17});
     expect(await restored.flush()).toBe(true); expect(local.values.size).toBe(0);
   });
+  it('rebases edits made while the server spends PE', async () => {
+    let commit;
+    const save = vi.fn().mockResolvedValue({ revision: 2 });
+    const queue = createCharacterSaveQueue({ save, storage: storage(), ownerId: 'owner' });
+    queue.seed('a', 0, { pe: 6, pv: 10 });
+    const op = queue.transact('a', revision => {
+      expect(revision).toBe(0);
+      return new Promise(resolve => { commit = resolve; });
+    }, snapshot => ({ ...snapshot, pe: snapshot.pe - 2 }));
+    queue.enqueue('a', { pe: 6, pv: 8 });
+    const wait = queue.flush();
+    expect(save).not.toHaveBeenCalled();
+    commit({ revision: 1, sheet_json: { pe: 4, pv: 10 } });
+    await op;
+    await wait;
+    expect(save.mock.calls).toEqual([['a', 1, { pe: 4, pv: 8 }]]);
+  });
   it('blocks stale recovered drafts and never overwrites a newer server version', async () => {
     const local=storage(); const save=vi.fn(); const statuses=[];
     local.setItem('asa-pending-v1:owner:a',JSON.stringify({ownerId:'owner',revision:0,snapshot:{pv:1}}));

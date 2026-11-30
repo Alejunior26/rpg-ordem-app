@@ -1,6 +1,10 @@
 import TabletopCombatDialog from "./components/TabletopCombatDialog";
 import ChoiceLibrary from "./components/ChoiceLibrary";
-import { categoryLabels, maxRitualCircle, requisitionError, ritualLearningError } from "./domain/sheetLimits";
+import {
+  classPowerRequirement, maxTrainingRank, paranormalChoiceRequirement, powerAcquisitionNex,
+  powersFromOtherClasses, rankSteps, skillEntitlements, skillProgress, trainingGrades, validParanormalChoices,
+} from "./domain/powerChoices";
+import { categoryLabels, requisitionError, ritualCanReact, ritualCastingRules, ritualChoosesElement, ritualLearningError, ritualLearningSlots, turnEffortError } from "./domain/sheetLimits";
 import ChromePanel, { chromeLoad } from "./components/ChromePanel";
 import { useAuth } from "./auth/AuthProvider";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -167,6 +171,13 @@ const itemsByName = new Map(itemsCatalog.map(item => [item.nome, item]));
 const favoriteWeaponNames = new Set(itemsCatalog.filter(item =>
   item.grupo.startsWith("Armas ") || ["Arcabuz dos Moretti", "Coletora"].includes(item.nome)
 ).map(item => item.nome));
+
+const trainingGradeNames = { destreinado: "Destreinado", treinado: "Treinado", veterano: "Veterano", expert: "Expert" };
+const campaignFields = "id, name, description, content_pack, created_by";
+const campaignFieldsWithCombat = `${campaignFields}, combat_turns_enabled`;
+const ritualsByName = new Map(rituaisCatalog.map(ritual => [ritual.nome, ritual]));
+const ritualCirclesByName = new Map(rituaisCatalog.map(ritual => [ritual.nome, ritual.circulo]));
+const getRitualCircles = names => names.map(name => ritualCirclesByName.get(name)).filter(Number.isInteger);
 
 const firearmsByName = new Map(itemsCatalog.filter(item => item.firearmHands).map(item => [item.nome, item.firearmHands]));
 
@@ -579,6 +590,8 @@ export default function AppContent() {
   const [selectedPowers, setSelectedPowers] = useState([]);
   const [versatility, setVersatility] = useState(null);
   const [powerPicker, setPowerPicker] = useState(null);
+  const [powerDetails, setPowerDetails] = useState({});
+  const hasLockedPowers = Object.values(powerDetails).some(details => details?.locked === true);
   const [selectedParanormalPowers, setSelectedParanormalPowers] = useState([]);
   const [nexPopup, setNexPopup] = useState(null);
 
@@ -591,7 +604,14 @@ export default function AppContent() {
   const [selectedBestiaryId, setSelectedBestiaryId] = useState("");
   const [selectedMission, setSelectedMission] = useState("");
   const [missions, setMissions] = useState([]);
-  const contentPack = missions.find(m=>m.id===selectedMission)?.content_pack || "generic";
+  const selectedCampaign = missions.find(mission => mission.id === selectedMission);
+  const contentPack = selectedCampaign?.content_pack || "generic";
+  const combatTurnsEnabled = selectedCampaign?.combat_turns_enabled !== false;
+  const [combatSettingsAvailable, setCombatSettingsAvailable] = useState(false);
+  const [missionDraft, setMissionDraft] = useState(null);
+  const [creatingMission, setCreatingMission] = useState(false);
+  const [effortDraft, setEffortDraft] = useState({ name: "", cost: "", reaction: false, minimum: false });
+  const [effortError, setEffortError] = useState("");
   const missionBestiary = useMissionBestiary(selectedMission, isDM, contentPack);
   const bestiaryStorageKey = `asa-bestiary-v2:${user.id}:${selectedMission}`;
   const [remoteCharactersReady, setRemoteCharactersReady] = useState(false);
@@ -607,6 +627,7 @@ export default function AppContent() {
   const [adminCharacters, setAdminCharacters] = useState([]);
   const [adminLoading, setAdminLoading] = useState(false);
   const [linkingCharacterId, setLinkingCharacterId] = useState("");
+  const [unlockingCharacterPower, setUnlockingCharacterPower] = useState("");
   const [transferringCharacterId, setTransferringCharacterId] = useState("");
   const [transferDestinations, setTransferDestinations] = useState({});
   const [transferError, setTransferError] = useState(null);
@@ -658,6 +679,10 @@ export default function AppContent() {
 
 
   const [rituaisSelecionados, setRituaisSelecionados] = useState([]);
+  const [ritualElements, setRitualElements] = useState({});
+  const [ritualElementDraft, setRitualElementDraft] = useState("");
+  const castingRitual = useRef(false);
+  const [ritualCastPending, setRitualCastPending] = useState(false);
   const [alvosRituais, setAlvosRituais] = useState({});
   const [versoesRituais, setVersoesRituais] = useState({});
   const [isRitualModalOpen, setIsRitualModalOpen] = useState(false);
@@ -723,8 +748,8 @@ export default function AppContent() {
     typeof window !== "undefined" ? window.innerWidth : 1280
   );
 
-  const closeDialogs = useCallback(() => { setInfoModal(null); setIsRitualModalOpen(false); setNexPopup(null); setPowerPicker(null); setItemLibraryOpen(false); }, []);
-  useDialogFocus(powerPicker ? "power-library" : itemLibraryOpen ? "item-library" : infoModal ? "info" : isRitualModalOpen ? "ritual" : nexPopup ? "nex" : null, closeDialogs);
+  const closeDialogs = useCallback(() => { setInfoModal(null); setIsRitualModalOpen(false); setNexPopup(null); setPowerPicker(null); setItemLibraryOpen(false); setMissionDraft(null); }, []);
+  useDialogFocus(powerPicker ? "power-library" : itemLibraryOpen ? "item-library" : infoModal ? "info" : isRitualModalOpen ? "ritual" : nexPopup ? "nex" : missionDraft ? "mission-create" : null, closeDialogs);
   const [activeTab, setActiveTab] = useState("status");
   const [archetypeSection, setArchetypeSection] = useState("profile");
   const [tabletopPanel, setTabletopPanel] = useState("");
@@ -833,7 +858,9 @@ export default function AppContent() {
       selectedPowers: [],
       versatility: null,
       selectedParanormalPowers: [],
+      powerDetails: {},
       rituaisSelecionados: [],
+      ritualElements: {},
       prestigio: 0,
       inventario: [],
     };
@@ -867,8 +894,10 @@ export default function AppContent() {
       skillStates,
       selectedPowers,
       selectedParanormalPowers,
+      powerDetails,
       versatility,
       rituaisSelecionados,
+      ritualElements,
       prestigio,
       inventario,
     };
@@ -916,11 +945,21 @@ export default function AppContent() {
     setFavoriteWeaponId(data.favoriteWeaponId == null ? "" : String(data.favoriteWeaponId));
     setFavoriteOnAdd(false);
     if (Array.isArray(data.classSkillChoices)) setClassSkillChoices(data.classSkillChoices);
-    if (data.skillStates) setSkillStates({ ...createDefaultSkillState(), ...data.skillStates });
+    const loadedSkills = { ...createDefaultSkillState(), ...data.skillStates };
+    const { automatic } = skillEntitlements(data.origin, data.classe || "Combatente", data.classSkillChoices || [], data.attrs?.INT || 0);
+    for (const name of automatic) {
+      loadedSkills[name] = { ...loadedSkills[name], trainingSteps: rankSteps(loadedSkills, name, automatic) };
+    }
+    setSkillStates(loadedSkills);
+    setPowerDetails(data.powerDetails || {});
     if (Array.isArray(data.selectedPowers)) setSelectedPowers(data.selectedPowers);
     if (Array.isArray(data.selectedParanormalPowers))
       setSelectedParanormalPowers(data.selectedParanormalPowers);
     if (Array.isArray(data.rituaisSelecionados)) setRituaisSelecionados(data.rituaisSelecionados);
+    setRitualElements(data.ritualElements || {});
+    setRitualElementDraft("");
+    setVersoesRituais({});
+    setAlvosRituais({});
     if (typeof data.prestigio === "number") setPrestigio(data.prestigio);
     if (Array.isArray(data.inventario)) setInventario(data.inventario.filter(item => item.nome !== "Coronhada"));
   }
@@ -959,11 +998,17 @@ export default function AppContent() {
   async function loadRemoteCampaignData() {
     setRemoteCharactersReady(false);
     try {
-      const [missionResult, characterResult] = await Promise.all([
-        supabase.from("missions").select("id, name, description, content_pack").order("created_at", { ascending: true }),
+      const [campaignResult, characterResult] = await Promise.all([
+        supabase.from("missions").select(campaignFieldsWithCombat).order("created_at", { ascending: true }),
         supabase.from("characters").select("id, name, mission_id, sheet_json, owner_id, revision").eq("owner_id", user.id).order("updated_at", { ascending: false }),
       ]);
+      const missingCombatColumn = ["42703", "PGRST204"].includes(campaignResult.error?.code) &&
+        campaignResult.error?.message?.includes("combat_turns_enabled");
+      const missionResult = missingCombatColumn
+        ? await supabase.from("missions").select(campaignFields).order("created_at", { ascending: true })
+        : campaignResult;
       if (missionResult.error || characterResult.error) throw missionResult.error || characterResult.error;
+      setCombatSettingsAvailable(!missingCombatColumn);
       const missionRows = missionResult.data || [];
       const rows = characterResult.data || [];
       setMissions(missionRows);
@@ -982,14 +1027,26 @@ export default function AppContent() {
     }
   }
 
-  async function createMission() {
-    if (!isDM) return;
-    const name = window.prompt("Nome da missão:")?.trim();
-    if (!name) return;
-    const { data, error } = await supabase.from("missions").insert({ name, created_by: user.id, content_pack: "generic" }).select("id, name, description, content_pack").single();
-    if (error) { setCampaignError("Não foi possível criar a missão."); return; }
-    setMissions((prev) => [...prev, data]); setSelectedMission(data.id);
+  async function createMission(event) {
+    event.preventDefault();
+    const name = missionDraft?.name.trim();
+    if (!isDM || !name || creatingMission) return;
     setCampaignError("");
+    setCreatingMission(true);
+    try {
+      const { data, error } = await supabase.from("missions").insert({
+        name, created_by: user.id, content_pack: "generic",
+        ...(combatSettingsAvailable && { combat_turns_enabled: missionDraft.turns }),
+      }).select(combatSettingsAvailable ? campaignFieldsWithCombat : campaignFields).single();
+      if (error) throw error;
+      setMissions(previous => [...previous, data]);
+      setSelectedMission(data.id);
+      setMissionDraft(null);
+    } catch {
+      setCampaignError("Não foi possível criar a missão.");
+    } finally {
+      setCreatingMission(false);
+    }
   }
 
   async function linkCharacterToMission(character, missionId) {
@@ -1064,6 +1121,41 @@ export default function AppContent() {
     await loadAdminPanelData();
   }
 
+  function canUnlockCharacterPowers(missionId) {
+    return isAdmin || (normalizedRole === "dm" && missions.some(mission =>
+      mission.id === missionId && mission.created_by === user.id));
+  }
+
+  async function unlockCharacterPower(characterId, missionId, slot, revision) {
+    if (!canUnlockCharacterPowers(missionId) || unlockingCharacterPower) return;
+    setUnlockingCharacterPower(`${characterId}:${slot}`);
+    setCampaignError("");
+    const ownCharacter = playerCharacters.some(character => character.id === characterId);
+    try {
+      if (ownCharacter && !(await saveQueue.flush(characterId))) return;
+      const { data, error } = await supabase.rpc("asa_unlock_character_power", {
+        p_character_id: characterId,
+        p_slot: String(slot),
+        p_expected_revision: ownCharacter ? saveQueue.revisionFor(characterId) : revision,
+      });
+      if (error) throw error;
+      const details = data.sheet_json?.powerDetails || {};
+      setAdminCharacters(previous => previous.map(character => character.id === characterId
+        ? { ...character, power_details: details, revision: data.revision } : character));
+      if (ownCharacter) {
+        const snapshot = saveQueue.seed(characterId, data.revision, data.sheet_json);
+        setCharacterSheets(previous => ({ ...previous, [characterId]: snapshot }));
+        if (actionIdentity.current.endsWith(`:${characterId}`)) setPowerDetails(snapshot.powerDetails || {});
+      }
+    } catch (error) {
+      setCampaignError(error?.code === "40001" ? "A ficha foi atualizada. Confira o estado da escolha e tente novamente."
+        : "Não foi possível desbloquear esse poder.");
+      if (error?.code === "40001" && !ownCharacter) await loadAdminPanelData();
+    } finally {
+      setUnlockingCharacterPower("");
+    }
+  }
+
   async function loadAdminPanelData() {
     if (!isDM) return;
     setAdminLoading(true);
@@ -1071,7 +1163,7 @@ export default function AppContent() {
       const [profiles, characters, members] = await Promise.all([
         supabase.from("profiles").select("id, email, role, nome_personagem").order("email"),
         supabase.from("characters")
-          .select("id, owner_id, name, mission_id, nex:sheet_json->nex, classe:sheet_json->>classe, trilha:sheet_json->>trilha")
+          .select("id, owner_id, name, mission_id, revision, nex:sheet_json->nex, classe:sheet_json->>classe, trilha:sheet_json->>trilha, power_details:sheet_json->powerDetails, powers:sheet_json->selectedPowers, paranormal_powers:sheet_json->selectedParanormalPowers, versatility:sheet_json->versatility")
           .order("updated_at", { ascending: false }),
         supabase.from("asa_mission_members").select("mission_id, user_id"),
       ]);
@@ -1360,8 +1452,10 @@ export default function AppContent() {
     skillStates,
     selectedPowers,
     selectedParanormalPowers,
+    powerDetails,
     versatility,
     rituaisSelecionados,
+    ritualElements,
     prestigio,
     inventario,
     remoteCharactersReady,
@@ -1434,37 +1528,67 @@ export default function AppContent() {
   }
 
   const activeClassPowerNames = selectedPowers.slice(0, powerSlots);
-  const activeParanormalNames = selectedParanormalPowers.slice(0, powerSlots)
-    .filter((name, index) => name && activeClassPowerNames[index] === "Transcender");
-  if (versatileParanormal) activeParanormalNames.push(versatileParanormal.nome);
+  const classEntries = activeClassPowerNames.flatMap((name, slot) => name ? [{ name, slot }] : []);
+  if (versatilePower) classEntries.push({ name: versatilePower.nome, slot: "versatility" });
+  const paranormalEntries = classEntries.filter(entry => entry.name === "Transcender").map(({ slot }) => {
+    const name = slot === "versatility" ? versatileParanormal?.nome : selectedParanormalPowers[slot];
+    const details = powerDetails[slot];
+    const ritual = name === "Aprender Ritual" && rituaisSelecionados.includes(details?.learnedRitual)
+      ? details.learnedRitual : "";
+    const element = name === "Resistir a Elemento" ? details?.resistanceElement : ritualsByName.get(ritual)?.elemento;
+    return { slot, name, ritual, element };
+  });
   const activeAffinity = nex >= 50 && affinity.active ? affinity.element : "";
+  const validParanormalEntries = validParanormalChoices(paranormalEntries, activeAffinity);
+  const activeParanormalNames = validParanormalEntries.map(entry => entry.name);
+  const expansions = validParanormalEntries.filter(entry => entry.name === "Expansão de Conhecimento")
+    .slice(0, activeAffinity === "Conhecimento" ? 2 : 1);
+  const otherClassPowers = powersFromOtherClasses(classe);
+  const { automatic, fromOrigin: originSkills, fromClass: fixedClassSkills, free: freeChoicesAllowed } =
+    skillEntitlements(origin, classe, classSkillChoices, attrs.INT);
+  const trainingSources = classEntries.filter(entry => entry.name === "Treinamento em Perícia");
+  const resolvedTrainingGrants = resolveTrainingGrants();
+  const trainingSelections = resolvedTrainingGrants.flatMap(entry => entry.choices);
+  const { grades: effectiveSkillGrades, grants: trainingGrants } = skillProgress(skillStates, automatic, trainingSelections, nex);
+  const expandedCandidates = expansions.flatMap(({ slot }) => {
+    const power = otherClassPowers.get(powerDetails[slot]?.expandedPower);
+    return power ? [{ name: power.nome, slot, power }] : [];
+  });
+  const candidates = [...classEntries.map(entry => ({ ...entry, power: classPowerList.find(power => power.nome === entry.name) })),
+    ...expandedCandidates].filter(entry => entry.power);
+  const validClassEntries = eligibleClassChoices(candidates);
+  const trainingCap = trainingGrades[maxTrainingRank(nex)];
   const affinityUpgraded = name => activeAffinity && activeParanormalNames.filter(power => power === name).length >= 2;
   const oppressor = OPPRESSOR_ELEMENTS[activeAffinity];
   const affinityDice = activeAffinity && testElement
     ? testElement === activeAffinity ? 2 : testElement === oppressor ? -2 : 0
     : 0;
-  const trainingPowerChoices = 2 * ([...activeClassPowerNames, versatilePower?.nome]
-    .filter(power => power === "Treinamento em Perícia").length);
-  const hasHeavyProtection = nex >= 30 && classe === "Combatente" &&
-    (activeClassPowerNames.includes("Proteção Pesada") || versatilePower?.nome === "Proteção Pesada");
+  const hasHeavyProtection = validClassEntries.some(entry => entry.name === "Proteção Pesada");
   const withoutProtectionProficiency = inventario.some(item => item.equipped && (
     (item.nome === "Proteção Leve" && occultist) ||
     (["Proteção Pesada", "Escudo"].includes(item.nome) && !hasHeavyProtection)
   ));
   const transcendCount = activeClassPowerNames.filter(power => power === "Transcender").length
     + Number(Boolean(versatileParanormal));
-  const learnRitualSlots = Math.min(attrs.INT, activeParanormalNames.filter(p => p === "Aprender Ritual").length);
-  let classSlots = occultist ? 2 + Math.floor(nex / 5) : 0;
-  if (occultist && trilha === "Graduado" && nex >= 10) {
-    classSlots += maxRitualCircle(nex, true);
-    if (nex >= 40) classSlots += attrs.INT + Number(nex >= 55) + Number(nex >= 85);
-  }
-  const limiteRituais = classSlots + learnRitualSlots;
-  const currentRitualCircles = rituaisSelecionados
-    .map(nome => rituaisCatalog.find(ritual => ritual.nome === nome)?.circulo)
-    .filter(Number.isInteger);
-  const ritualLimits = { nex, occultist, classSlots, powerSlots: learnRitualSlots };
-  const ritualLimit = occultist ? maxRitualCircle(nex, true) : learnRitualSlots ? maxRitualCircle(nex, false) : 0;
+  const learnRitualNex = validParanormalEntries.filter(entry => entry.name === "Aprender Ritual")
+    .map(entry => powerAcquisitionNex(entry.slot));
+  const graduated = occultist && trilha === "Graduado";
+  const ritualSlots = ritualLearningSlots({
+    nex, occultist, graduated, intellect: attrs.INT, learnRitualNex,
+    extendedKnowledgeNex: graduated ? 10 : versatileTrail?.nome === "Saber Ampliado" ? 50 : 0,
+  });
+  const currentRitualCircles = getRitualCircles(rituaisSelecionados);
+  const currentRitualError = ritualLearningError(currentRitualCircles, ritualSlots);
+  const ritualLimit = Math.max(0, ...ritualSlots.map(slot => slot.max));
+  const ritualCircleCounts = Array.from({ length: ritualLimit }, (_, index) => {
+    const circle = index + 1;
+    return {
+      circle,
+      known: currentRitualCircles.filter(known => known === circle).length,
+      max: ritualSlots.filter(slot => slot.min <= circle && slot.max >= circle).length,
+      extended: ritualSlots.some(slot => slot.source === "extended" && slot.min === circle),
+    };
+  });
 
   useEffect(() => {
     if (turnOrder.length > 0) {
@@ -1476,7 +1600,7 @@ export default function AppContent() {
 
   // Função exclusiva do Mestre
   const avancarRodada = async () => {
-    if (!isDM) return;
+    if (!isDM || !combatTurnsEnabled) return;
     if (!turnOrder.length) {
       alert("Defina a ordem do turno antes de avançar rodada.");
       return;
@@ -1541,7 +1665,7 @@ export default function AppContent() {
   const regra = rulesByClass[classe];
   const nexIndex = NEX_VALUES.indexOf(nex);
   const nivel = Math.max(1, Math.floor(nex / 5));
-  const limitePE = nex === 99 ? 20 : Math.floor(nex / 5);
+  const limitePE = (nex === 99 ? 20 : Math.floor(nex / 5)) + Number(origin === "Universitário");
   const limitePERitual =
     classe === "Ocultista" && trilha === "Intuitivo" && nex >= 40
       ? limitePE + attrs.PRE
@@ -1584,6 +1708,23 @@ export default function AppContent() {
   const characterInMission = hasMission &&
     playerCharacters.some(character => character.id === selectedCharacterId && character.missionId === selectedMission);
   const asaSheet = contentPack === "asa_tower_2077" && characterInMission;
+  const usesCombatTurns = combatSettingsAvailable && Boolean(selectedCampaign) && combatTurnsEnabled;
+  const tracksTurnEffort = usesCombatTurns && characterInMission && turnOrder.length > 0;
+  const currentActor = turnOrder[turnIndex];
+  const effortTurn = !currentActor || turnDoneBy.includes(currentActor) ? "waiting"
+    : !turnOrder.includes(user.id) ? "not-joined" : currentActor === user.id ? "own" : "other";
+  const turnEffort = missionCombat.state?.turn_effort?.[user.id];
+  const spentPE = turnEffort?.total ?? 0;
+  let ritualTurnBlock = "";
+  if (usesCombatTurns) {
+    if (!characterInMission) ritualTurnBlock = "Vincule a ficha à campanha para conjurar.";
+    else if (!missionCombat.state) ritualTurnBlock = "Aguarde a sincronização do combate.";
+    else if (!turnOrder.length) ritualTurnBlock = "O mestre precisa iniciar a rodada para liberar a conjuração.";
+    else if (effortTurn === "waiting") ritualTurnBlock = "Aguarde o mestre iniciar a próxima rodada.";
+  }
+  useEffect(() => {
+    setEffortError("");
+  }, [selectedMission, selectedCharacterId, rodadaAtual, turnIndex, currentActor, effortTurn, missionCombat.state?.reset_at]);
   const maxSANCalculado = asaSheet ? Math.max(1,baseSAN - 4 * chromeLoad(gear.installed)) : baseSAN;
   const combatActor = combatParticipants.find(participant => participant.userId === user.id);
   const joinedSheet = combatActor && (
@@ -1643,17 +1784,12 @@ export default function AppContent() {
     () => Object.values(attrs).reduce((a, b) => a + b, 0),
     [attrs]
   );
-  // 👇 NOVO: CÁLCULO DE LIMITE DE RITUAIS 👇
-  const trainingCap =
-    nex >= 70 ? "expert" : nex >= 35 ? "veterano" : "treinado";
-  const trainingRank = { destreinado: 0, treinado: 1, veterano: 2, expert: 3 };
-
   const trilhasDisponiveis = Object.keys(trilhasData[classe]);
 
   const habilidadesBaseAtuais = classBaseAbilities[classe].filter(
     (h) => nex >= h.nex
   );
-  const habilidadesTrilhaAtuais = trilhasData[classe][trilha].filter(
+  const habilidadesTrilhaAtuais = (trilhasData[classe][trilha] || []).filter(
     (h) => nex >= h.nex
   );
   const versatilityAbility = versatileTrail || versatileParanormal || (versatilePower?.nome !== "Transcender" ? versatilePower : undefined);
@@ -1662,9 +1798,6 @@ export default function AppContent() {
     ...(versatilityAbility ? [{ ...versatilityAbility, nex: 50, tipo: "versatilidade" }] : []),
     ...habilidadesTrilhaAtuais.map((h) => ({ ...h, tipo: "trilha" })),
   ].sort((a, b) => a.nex - b.nex);
-  const originSkills = originsData[origin] ?? [];
-  const fixedClassSkills = classSkillChoices.filter(Boolean);
-  const freeChoicesAllowed = regra.freeChoicesBase + attrs.INT;
   const reflexos = getSkillModifiers("Reflexos");
   const fortitude = getSkillModifiers("Fortitude");
   const luta = getSkillModifiers("Luta");
@@ -1675,27 +1808,12 @@ export default function AppContent() {
   const bonusCascaGrossa = temCascaGrossa || versatileTrail?.nome === "Casca Grossa" ? attrs.VIG : 0;
   const rdBloqueio = fortitude.currentTraining === "destreinado" ? null : Math.max(0, fortitude.bonus + bonusCascaGrossa);
 
-  const manualChosenSkills = useMemo(() => {
-    const autoSkills = new Set([...originSkills, ...fixedClassSkills]);
-    return Object.entries(skillStates)
-      .filter(([, val]) => val.treino !== "destreinado")
-      .map(([name]) => name)
-      .filter((name) => !autoSkills.has(name));
-  }, [skillStates, originSkills, fixedClassSkills]);
-
-  const totalChosenTrained = useMemo(() => {
-    const names = new Set([
-      ...originSkills,
-      ...fixedClassSkills,
-      ...manualChosenSkills,
-    ]);
-    return names.size;
-  }, [originSkills, fixedClassSkills, manualChosenSkills]);
-
-  const expectedTrainedCount = 2 + fixedClassSkills.length + freeChoicesAllowed;
-  const freeChoicesUsed = manualChosenSkills.length;
-  const extraPromotions = Math.max(0, trainingPowerChoices - Math.max(0, freeChoicesUsed - freeChoicesAllowed));
-  const training = trainingProgress(skillStates, classe, attrs.INT, nex, extraPromotions);
+  const training = regularTrainingBudget(skillStates);
+  const freeChoicesUsed = training.free;
+  const totalChosenTrained = [...effectiveSkillGrades.values()].filter(grade => grade !== "destreinado").length;
+  const extraTrained = [...trainingGrants].filter(([skill, grades]) =>
+    grades.includes("treinado") && !automatic.has(skill) && !rankSteps(skillStates, skill, automatic).includes("treinado")).length;
+  const expectedTrainedCount = automatic.size + freeChoicesAllowed + extraTrained;
 
   function flashAttrError(message) {
     setAttrError(message);
@@ -1754,13 +1872,16 @@ export default function AppContent() {
   }
 
   function handleClasseChange(novaClasse) {
+    if (hasLockedPowers) return;
     setClasse(novaClasse);
     setTrilha(rulesByClass[novaClasse].defaultTrilha);
     setProfileError("");
 
     // 👇 Limpa os poderes antigos para não bugar a ficha 👇
     setSelectedPowers([]);
+    setPowerDetails({});
     setVersatility(null);
+    setOriginLocked(false);
     setSelectedParanormalPowers([]);
 
     if (novaClasse === "Combatente") {
@@ -1773,17 +1894,13 @@ export default function AppContent() {
   }
 
   function isAutoTrained(skillName) {
-    return (
-      (originLocked && originSkills.includes(skillName)) ||
-      fixedClassSkills.includes(skillName)
-    );
+    return automatic.has(skillName);
   }
 
   function getSkillModifiers(skillName) {
     const auto = isAutoTrained(skillName);
     const skill = skillStates[skillName];
-    const selectedTraining = skill?.treino || "destreinado";
-    const currentTraining = auto && selectedTraining === "destreinado" ? "treinado" : selectedTraining;
+    const currentTraining = effectiveSkillGrades.get(skillName) || "destreinado";
     const outros = skill?.outros || 0;
     const fromEquipment = equipment.skills[skillName] || 0;
     const ignorePenalty = skillName === "Furtividade" && equipment.ignoreStealthPenalty;
@@ -1914,14 +2031,7 @@ export default function AppContent() {
   }
 
   function resetSkills() {
-    const next = createDefaultSkillState();
-    for (const skillName of originLocked ? originSkills : []) {
-      next[skillName] = { ...next[skillName], treino: "treinado", outros: 0 };
-    }
-    for (const skillName of fixedClassSkills) {
-      next[skillName] = { ...next[skillName], treino: "treinado", outros: 0 };
-    }
-    setSkillStates(next);
+    setSkillStates(createDefaultSkillState());
     setSkillsError("");
   }
 
@@ -1950,81 +2060,41 @@ export default function AppContent() {
 
     setOriginLocked(true);
     setProfileError("");
+  }
 
-    setSkillStates((prev) => {
-      const next = { ...prev };
-      for (const skillName of originSkills) {
-        next[skillName] = {
-          ...next[skillName],
-          treino:
-            trainingRank[next[skillName]?.treino || "destreinado"] >
-            trainingRank[trainingCap]
-              ? trainingCap
-              : next[skillName]?.treino === "destreinado"
-              ? "treinado"
-              : next[skillName]?.treino || "treinado",
-        };
-      }
-      for (const skillName of fixedClassSkills) {
-        next[skillName] = {
-          ...next[skillName],
-          treino:
-            trainingRank[next[skillName]?.treino || "destreinado"] >
-            trainingRank[trainingCap]
-              ? trainingCap
-              : next[skillName]?.treino === "destreinado"
-              ? "treinado"
-              : next[skillName]?.treino || "treinado",
-        };
-      }
-      return next;
-    });
+  function regularTrainingBudget(states) {
+    const steps = skillsCatalog.map(({ nome }) => rankSteps(states, nome, automatic)
+      .filter(grade => grade !== "treinado" || !automatic.has(nome)));
+    return trainingProgress(steps, classe, attrs.INT, nex);
   }
 
   function setSkillTraining(skillName, nextTraining) {
-    const skill = skillsCatalog.find((item) => item.nome === skillName);
-    if (!skill) return;
-    if (trainingRank[nextTraining] > trainingRank[trainingCap]) {
-      flashSkillsError(
-        `No NEX ${nex}%, o grau máximo permitido é ${trainingCap}.`
-      );
+    const rank = trainingGrades.indexOf(nextTraining);
+    if (rank > trainingGrades.indexOf(trainingCap)) {
+      flashSkillsError(`No NEX ${nex}%, o grau máximo permitido é ${trainingCap}.`);
       return;
     }
-    if (isAutoTrained(skillName) && nextTraining === "destreinado") {
-      flashSkillsError(
-        "Essa perícia está sendo treinada automaticamente por origem ou classe."
-      );
+    const grants = trainingGrants.get(skillName) || [];
+    if ((!rank && isAutoTrained(skillName)) || grants.some(grade => trainingGrades.indexOf(grade) > rank)) {
+      flashSkillsError("Altere a origem, a classe ou a escolha no poder para remover esse grau.");
       return;
     }
 
+    const trainingSteps = trainingGrades.slice(1, rank + 1).filter(grade =>
+      !grants.includes(grade) && !(grade === "treinado" && isAutoTrained(skillName)));
     const nextStates = {
       ...skillStates,
-      [skillName]: { ...skillStates[skillName], treino: nextTraining },
+      [skillName]: { ...skillStates[skillName], treino: nextTraining, trainingSteps },
     };
-    const autoSkills = new Set([...originSkills, ...fixedClassSkills]);
-    const manualCount = Object.entries(nextStates)
-      .filter(([, val]) => val.treino !== "destreinado")
-      .map(([name]) => name)
-      .filter((name) => !autoSkills.has(name)).length;
-
-    if (
-      !autoSkills.has(skillName) &&
-      nextTraining !== "destreinado" &&
-      manualCount > freeChoicesAllowed + trainingPowerChoices
-    ) {
-      flashSkillsError(
-        `Você excedeu as perícias livres. Limite atual: ${freeChoicesAllowed + trainingPowerChoices}.`
-      );
+    const proposed = regularTrainingBudget(nextStates);
+    if (proposed.free > training.free && proposed.free > freeChoicesAllowed) {
+      flashSkillsError(`Você excedeu as perícias livres. Limite atual: ${freeChoicesAllowed}.`);
       return;
     }
-
-    if (trainingRank[nextTraining] > trainingRank[skillStates[skillName]?.treino || "destreinado"]) {
-      const extra = Math.max(0, trainingPowerChoices - Math.max(0, manualCount - freeChoicesAllowed));
-      const proposed = trainingProgress(nextStates, classe, attrs.INT, nex, extra);
-      if (proposed.expert > proposed.maxExpert || proposed.veteran > proposed.maxVeteran) {
-        flashSkillsError("A ficha atingiu o limite de aumentos de Grau de Treinamento.");
-        return;
-      }
+    if ((proposed.expert > proposed.maxExpert || proposed.veteran > proposed.maxVeteran) &&
+        (proposed.expert > training.expert || proposed.veteran > training.veteran)) {
+      flashSkillsError("A ficha atingiu o limite de aumentos de Grau de Treinamento.");
+      return;
     }
     setSkillsError("");
     setSkillStates(nextStates);
@@ -2039,7 +2109,220 @@ export default function AppContent() {
     }));
   }
 
+  function updatePowerDetails(slot, details) {
+    setPowerDetails(previous => ({ ...previous, [slot]: details }));
+  }
+
+  function resolveTrainingGrants() {
+    const ordered = [...trainingSources].sort((a, b) => powerAcquisitionNex(a.slot) - powerAcquisitionNex(b.slot));
+    const resolved = [];
+    for (const { slot } of ordered) {
+      const milestone = powerAcquisitionNex(slot);
+      const earlierGrants = resolved.flatMap(entry => entry.choices);
+      const { grades } = skillProgress(skillStates, automatic, earlierGrants, milestone);
+      const seen = new Set();
+      const choices = (powerDetails[slot]?.training || []).filter(choice => {
+        if (!choice || !grades.has(choice.skill) || seen.has(choice.skill)) return false;
+        const rank = trainingGrades.indexOf(choice.grade);
+        if (rank > maxTrainingRank(milestone) || rank !== trainingGrades.indexOf(grades.get(choice.skill)) + 1) return false;
+        seen.add(choice.skill);
+        return true;
+      });
+      resolved.push({ slot, choices });
+    }
+    return resolved;
+  }
+
+  function trainingGrantsBefore(milestone) {
+    return resolvedTrainingGrants.filter(entry => powerAcquisitionNex(entry.slot) < milestone)
+      .flatMap(entry => entry.choices);
+  }
+
+  function eligibleClassChoices(entries) {
+    const valid = [];
+    for (const entry of [...entries].sort((a, b) => powerAcquisitionNex(a.slot) - powerAcquisitionNex(b.slot))) {
+      if (!classRequirement(entry.power, entry.slot, valid)) valid.push(entry);
+    }
+    return valid;
+  }
+
+  function classRequirement(power, slot, entries = validClassEntries) {
+    const milestone = powerAcquisitionNex(slot);
+    const otherEntries = entries.filter(entry => powerAcquisitionNex(entry.slot) < milestone);
+    const { grades } = skillProgress(skillStates, automatic, trainingGrantsBefore(milestone), milestone);
+    return classPowerRequirement(power, {
+      attrs,
+      nex: milestone,
+      grades,
+      names: otherEntries.map(entry => entry.name),
+      elements: otherEntries.filter(entry => entry.name === "Especialista em Elemento")
+        .map(entry => powerDetails[entry.slot]?.element).filter(Boolean),
+      element: (powerDetails[slot]?.expandedPower || classEntries.find(entry => entry.slot === slot)?.name) === power.nome
+        ? powerDetails[slot]?.element
+        : "",
+    });
+  }
+
+  function renderTrainingChoices(slot) {
+    const choices = powerDetails[slot]?.training || [];
+    const milestone = powerAcquisitionNex(slot);
+    const cap = maxTrainingRank(milestone);
+    const configured = resolvedTrainingGrants.find(entry => entry.slot === slot)?.choices.length || 0;
+    const baseline = skillProgress(skillStates, automatic, trainingGrantsBefore(milestone), milestone).grades;
+    return (
+      <section className="sheet-rule-panel">
+        <h4>Treinamento em Perícia</h4>
+        <p>Escolha duas perícias diferentes ({configured}/2). Grau máximo desta vaga no NEX {milestone}%: {trainingGradeNames[trainingGrades[cap]]}.</p>
+        <div className="sheet-rule-fields">
+          {[0, 1].map(index => {
+            const options = skillsCatalog.flatMap(({ nome }) => {
+              if (choices[1 - index]?.skill === nome) return [];
+              const current = trainingGrades.indexOf(baseline.get(nome));
+              return current < cap ? [{ skill: nome, grade: trainingGrades[current + 1] }] : [];
+            });
+            const value = choices[index] ? `${choices[index].skill}:${choices[index].grade}` : "";
+            const available = options.some(option => `${option.skill}:${option.grade}` === value);
+            return (
+              <label key={index}>{index + 1}ª perícia de Treinamento em Perícia
+                <select value={value} disabled={powerDetails[slot]?.locked} onChange={event => {
+                  const next = [...choices];
+                  next[index] = options.find(option => `${option.skill}:${option.grade}` === event.target.value) || null;
+                  updatePowerDetails(slot, { ...powerDetails[slot], training: next });
+                }}>
+                  <option value="">Selecione uma perícia</option>
+                  {value && !available && <option value={value} disabled>{choices[index].skill} · {trainingGradeNames[choices[index].grade]} indisponível nesta vaga</option>}
+                  {options.map(({ skill, grade }) => (
+                    <option key={skill} value={`${skill}:${grade}`}>{skill} · {trainingGradeNames[grade]} (+{TRAINING_BONUS[grade]})</option>
+                  ))}
+                </select>
+              </label>
+            );
+          })}
+        </div>
+      </section>
+    );
+  }
+
+  function renderPowerLock(slot, isTrail = false) {
+    const details = powerDetails[slot] || {};
+    const entry = validClassEntries.find(choice => choice.slot === slot);
+    const paranormal = validParanormalEntries.find(choice => choice.slot === slot);
+    let complete = Boolean(isTrail || entry);
+    if (entry?.name === "Treinamento em Perícia") {
+      complete = resolvedTrainingGrants.find(choice => choice.slot === slot)?.choices.length === 2;
+    } else if (entry?.name === "Transcender") {
+      complete = Boolean(paranormal);
+      if (paranormal?.name === "Expansão de Conhecimento") {
+        complete = validClassEntries.some(choice => choice.slot === slot && choice.name !== "Transcender");
+      } else if (paranormal?.name === "Aprender Ritual") {
+        complete = Boolean(paranormal.ritual);
+      } else if (paranormal?.name === "Resistir a Elemento") {
+        complete = Boolean(paranormal.element);
+      }
+    }
+    if (validClassEntries.some(choice => choice.slot === slot && ["Mestre em Elemento", "Especialista em Elemento"].includes(choice.name))) {
+      complete = complete && Boolean(details.element);
+    }
+    const linkedMissionId = playerCharacters.find(character => character.id === selectedCharacterId)?.missionId;
+    return (
+      <div className="sheet-rule-actions">
+        {details.locked ? (
+          <>
+            <small>Escolha confirmada</small>
+            {canUnlockCharacterPowers(linkedMissionId) ? (
+              <button type="button" style={styles.btnStep} disabled={Boolean(unlockingCharacterPower)}
+                onClick={() => void unlockCharacterPower(selectedCharacterId, linkedMissionId, slot)}>
+                Desbloquear escolha
+              </button>
+            ) : <small>{linkedMissionId ? "Desbloqueio pelo mestre da campanha ou administrador." : "Desbloqueio pelo administrador."}</small>}
+          </>
+        ) : (
+          <button type="button" style={styles.btnStep} disabled={!complete}
+            onClick={() => updatePowerDetails(slot, { ...details, locked: true })}>
+            Confirmar escolha
+          </button>
+        )}
+      </div>
+    );
+  }
+
+  function renderPowerConfiguration(slot) {
+    const selected = classEntries.find(entry => entry.slot === slot);
+    const expansionIndex = expansions.findIndex(entry => entry.slot === slot);
+    const expanded = expandedCandidates.find(entry => entry.slot === slot);
+    const details = powerDetails[slot] || {};
+    const effective = validClassEntries.find(entry => entry.slot === slot && entry.name !== "Transcender");
+    const elementalPower = expanded?.name || selected?.name;
+    const isMaster = elementalPower === "Mestre em Elemento";
+    const isSpecialist = elementalPower === "Especialista em Elemento";
+    const milestone = powerAcquisitionNex(slot);
+    const elements = validClassEntries.filter(entry =>
+      powerAcquisitionNex(entry.slot) < milestone && entry.name === "Especialista em Elemento")
+      .map(entry => powerDetails[entry.slot]?.element).filter(Boolean);
+    const classPower = classPowerList.find(power => power.nome === selected?.name);
+    const paranormal = paranormalPowers.find(power => power.nome === paranormalEntries.find(entry => entry.slot === slot)?.name);
+    const requirement = classPower && classRequirement(classPower, slot);
+    const paranormalError = paranormal && !validParanormalEntries.some(entry => entry.slot === slot)
+      ? paranormalChoiceRequirement(paranormal, slot, validParanormalEntries.filter(entry => powerAcquisitionNex(entry.slot) < milestone), activeAffinity) : "";
+    const maxLearnedCircle = milestone >= 75 ? 3 : milestone >= 45 ? 2 : 1;
+    const otherLearned = paranormalEntries.filter(entry => entry.slot !== slot).map(entry => entry.ritual);
+    const availableRituals = rituaisSelecionados.filter(name =>
+      !otherLearned.includes(name) && ritualCirclesByName.get(name) <= maxLearnedCircle);
+    const eligibleResistanceElements = AFFINITY_ELEMENTS.filter(element => {
+      const count = paranormalEntries.filter(entry =>
+        entry.slot !== slot && entry.name === "Resistir a Elemento" && entry.element === element).length;
+      return count === 0 || (count === 1 && activeAffinity === element);
+    });
+    return (
+      <>
+        {requirement && <p role="status">{requirement}</p>}
+        {paranormalError && <p role="status">{paranormalError}</p>}
+        {selected?.name === "Treinamento em Perícia" && renderTrainingChoices(slot)}
+        {paranormal?.nome === "Aprender Ritual" && (
+          <label className="sheet-rule-fields">Ritual de Aprender Ritual
+            <select disabled={details.locked} value={availableRituals.includes(details.learnedRitual) ? details.learnedRitual : ""}
+              onChange={event => updatePowerDetails(slot, { ...details, learnedRitual: event.target.value })}>
+              <option value="">Associe um ritual do grimório</option>
+              {availableRituals.map(name => <option key={name}>{name}</option>)}
+            </select>
+          </label>
+        )}
+        {paranormal?.nome === "Resistir a Elemento" && (
+          <label className="sheet-rule-fields">Elemento de Resistir a Elemento
+            <select disabled={details.locked} value={details.resistanceElement || ""}
+              onChange={event => updatePowerDetails(slot, { ...details, resistanceElement: event.target.value })}>
+              <option value="">Selecione um elemento</option>
+              {eligibleResistanceElements.map(element => <option key={element}>{element}</option>)}
+            </select>
+          </label>
+        )}
+        {expansionIndex >= 0 && (
+          <section className="sheet-rule-panel" aria-label="Expansão de Conhecimento">
+            <h4>{expansionIndex === 0 ? "Expansão de Conhecimento" : "Expansão de Conhecimento · Afinidade"}</h4>
+            {expanded && <p>{expanded.name} · {expanded.power.source}</p>}
+            {expanded && <p>{expanded.power.desc}</p>}
+            {expanded && !effective && <p role="status">{classRequirement(expanded.power, slot)}</p>}
+            <button type="button" style={styles.btnStep} disabled={details.locked} onClick={() => setPowerPicker({ slot, expansion: true })}>
+              {expanded ? "Trocar poder de outra classe" : "Escolher poder de outra classe"}
+            </button>
+          </section>
+        )}
+        {(isSpecialist || isMaster) && (
+          <label className="sheet-rule-fields">Elemento de {elementalPower}
+            <select disabled={details.locked} value={details.element || ""} onChange={event => updatePowerDetails(slot, { ...details, element: event.target.value })}>
+              <option value="">Selecione um elemento</option>
+              {(isMaster ? [...new Set(elements)] : AFFINITY_ELEMENTS).map(element => <option key={element}>{element}</option>)}
+            </select>
+          </label>
+        )}
+      </>
+    );
+  }
+
   function updatePowerChoice(slot, powerName, paranormalName = "") {
+    if (selectedPowers[slot] !== powerName || (selectedParanormalPowers[slot] || "") !== paranormalName) {
+      updatePowerDetails(slot, {});
+    }
     setSelectedPowers(previous => {
       const updated = [...previous];
       updated[slot] = powerName;
@@ -2053,15 +2336,25 @@ export default function AppContent() {
   }
 
   function choosePower(option) {
-    const { slot, paranormal } = powerPicker;
+    const { slot, paranormal, expansion } = powerPicker;
+    if (option.disabledReason || powerDetails[slot]?.locked) return;
+    if (expansion) {
+      if (powerDetails[slot]?.expandedPower !== option.nome) updatePowerDetails(slot, { expandedPower: option.nome });
+      setPowerPicker(null);
+      return;
+    }
     if (!paranormal && option.kind === "class" && option.nome === "Transcender") {
       setPowerPicker({ slot, paranormal: true });
       return;
     }
-    if (paranormal && affinity.element && nex >= 50 && (slot === "versatility" || powerMilestones[slot] >= 50)) {
+    if (paranormal && affinity.element && powerAcquisitionNex(slot) >= 50) {
       setAffinity(previous => previous.active ? previous : { ...previous, active: true });
     }
     if (slot === "versatility") {
+      if (versatility?.name !== (paranormal ? "Transcender" : option.trail || option.nome) ||
+          (versatility?.paranormal || "") !== (paranormal ? option.nome : "")) {
+        updatePowerDetails(slot, {});
+      }
       setVersatility(paranormal
         ? { kind: "class", name: "Transcender", paranormal: option.nome }
         : { kind: option.kind, name: option.trail || option.nome });
@@ -2071,19 +2364,32 @@ export default function AppContent() {
     setPowerPicker(null);
   }
 
-  function powerOptions({ slot, paranormal }) {
+  function powerOptions({ slot, paranormal, expansion }) {
+    const milestone = powerAcquisitionNex(slot);
+    const otherClassEntries = validClassEntries.filter(entry => powerAcquisitionNex(entry.slot) < milestone);
+    if (expansion) {
+      const selectedElsewhere = expandedCandidates.filter(entry => entry.slot !== slot).map(entry => entry.name);
+      return [...otherClassPowers.values()].filter(power => !selectedElsewhere.includes(power.nome)).map(power => ({
+        ...power,
+        id: power.nome,
+        subtitle: power.source,
+        disabledReason: classRequirement(power, slot, otherClassEntries),
+      }));
+    }
     if (paranormal) {
-      const selectedElsewhere = selectedParanormalPowers.slice(0, powerSlots)
-        .filter((name, index) => index !== slot && activeClassPowerNames[index] === "Transcender");
-      if (slot !== "versatility" && versatileParanormal) selectedElsewhere.push(versatileParanormal.nome);
-      const repeatable = ["Aprender Ritual", "Resistir a Elemento", "Expansão de Conhecimento"];
+      const selectedElsewhere = paranormalEntries.filter(entry => entry.slot !== slot).map(entry => entry.name);
+      const eligiblePrerequisites = validParanormalEntries.filter(entry => powerAcquisitionNex(entry.slot) < milestone);
+      const selectedAffinity = milestone >= 50 ? affinity.element : "";
+      const repeatable = ["Aprender Ritual", "Resistir a Elemento"];
       return paranormalPowers.flatMap(power => {
         const copies = selectedElsewhere.filter(name => name === power.nome).length;
-        const canUpgrade = copies === 1 && activeAffinity && activeAffinity === power.elemento && power.desc.includes("Afinidade:");
+        const earlierCopies = eligiblePrerequisites.filter(entry => entry.name === power.nome).length;
+        const canUpgrade = copies === 1 && earlierCopies === 1 && selectedAffinity === power.elemento && power.desc.includes("Afinidade:");
         if (copies && !canUpgrade && !repeatable.includes(power.nome)) return [];
         return [{
           ...power,
           id: power.nome,
+          disabledReason: paranormalChoiceRequirement(power, slot, eligiblePrerequisites, selectedAffinity),
           ...(canUpgrade && { subtitle: `${power.elemento} · Afinidade`, desc: power.desc.split("Afinidade:")[1].trim() }),
         }];
       });
@@ -2093,7 +2399,13 @@ export default function AppContent() {
     const repeatable = ["Transcender", "Treinamento em Perícia", "Especialista em Elemento", "Mestre em Elemento", "Ritual Predileto"];
     const options = classPowerList
       .filter(power => !selectedElsewhere.includes(power.nome) || repeatable.includes(power.nome))
-      .map(power => ({ ...power, kind: "class", id: power.nome, subtitle: "Poder de classe" }));
+      .map(power => ({
+        ...power,
+        kind: "class",
+        id: power.nome,
+        subtitle: "Poder de classe",
+        disabledReason: classRequirement(power, slot, otherClassEntries),
+      }));
     if (slot !== "versatility") return options;
     for (const [trail, abilities] of Object.entries(classTrails)) {
       if (trail === trilha) continue;
@@ -2108,26 +2420,6 @@ export default function AppContent() {
       setTrilha(trilhasDisponiveis[0]);
     }
   }, [classe, trilha, trilhasDisponiveis]);
-
-  useEffect(() => {
-    setSkillStates((prev) => {
-      const next = { ...prev };
-      let changed = false;
-      for (const skill of skillsCatalog) {
-        const current = prev[skill.nome]?.treino ?? "destreinado";
-        if (trainingRank[current] > trainingRank[trainingCap]) {
-          next[skill.nome] = { ...prev[skill.nome], treino: trainingCap };
-          changed = true;
-        }
-      }
-      return changed ? next : prev;
-    });
-  }, [trainingCap]);
-
-  useEffect(() => {
-    setOriginLocked(false);
-    setProfileError("");
-  }, [origin, classe, classSkillChoices.join("|")]);
 
   if (!preMissionReady) {
     const selectedChar = playerCharacters.find((c) => c.id === selectedCharacterId);
@@ -2167,11 +2459,43 @@ export default function AppContent() {
         >
           <div style={{ ...styles.container, maxWidth: "760px", width: "100%" }}>
             {syncIndicator}
+            {missionDraft && (
+              <div style={styles.popupOverlay}>
+                <form style={styles.popupBox} role="dialog" aria-modal="true" aria-label="Criar campanha"
+                  data-asa-dialog="mission-create" tabIndex={-1} onSubmit={createMission}>
+                  <h2 style={styles.sectionTitle}>Criar campanha</h2>
+                  <div className="sheet-rule-fields">
+                    <label>Nome da campanha
+                      <input required maxLength={120} value={missionDraft.name}
+                        onChange={event => setMissionDraft(previous => ({ ...previous, name: event.target.value }))} />
+                    </label>
+                  </div>
+                  {combatSettingsAvailable ? <fieldset disabled={creatingMission}>
+                    <legend>Como o mestre vai conduzir o combate?</legend>
+                    <label><input type="radio" name="combat-mode" checked={missionDraft.turns}
+                      onChange={() => setMissionDraft(previous => ({ ...previous, turns: true }))} /> Pela mesa virtual, com iniciativa, turnos e limite de PE</label>
+                    <br />
+                    <label><input type="radio" name="combat-mode" checked={!missionDraft.turns}
+                      onChange={() => setMissionDraft(previous => ({ ...previous, turns: false }))} /> Por voz, com controle manual</label>
+                  </fieldset> : <p>A escolha do modo de combate ficará disponível após a atualização do banco.</p>}
+                  {campaignError && <p role="alert">{campaignError}</p>}
+                  <div className="sheet-rule-actions">
+                    <button type="button" style={styles.btnStep} disabled={creatingMission} onClick={() => setMissionDraft(null)}>Cancelar</button>
+                    <button type="submit" style={styles.btnStep} disabled={creatingMission || !missionDraft.name.trim()}>
+                      {creatingMission ? "Criando…" : "Criar campanha"}
+                    </button>
+                  </div>
+                </form>
+              </div>
+            )}
             <div style={styles.statusBox}>
             <h2 style={styles.sectionTitle}>PERSONAGENS E MISSÕES</h2>
             <div style={{ marginBottom: "16px" }}>
               <div style={{ ...styles.attrLabel, marginBottom: "8px" }}>MISSÃO (OPCIONAL)</div>
-              {isDM && <button type="button" onClick={createMission} style={styles.btnStep}>+ Criar missão</button>}
+              {isDM && <button type="button" disabled={!remoteCharactersReady} onClick={() => {
+                setCampaignError("");
+                setMissionDraft({ name: "", turns: true });
+              }} style={styles.btnStep}>+ Criar missão</button>}
               {remoteCharactersReady && !missions.length && <p>Você pode criar e editar sua ficha sem missão.</p>}
               {remoteCharactersReady && <button type="button" onClick={loadRemoteCampaignData} style={styles.btnStep}>Atualizar lista</button>}
               {!remoteCharactersReady && <button type="button" onClick={loadRemoteCampaignData} style={styles.btnStep}>Tentar carregar campanhas</button>}
@@ -2328,7 +2652,12 @@ export default function AppContent() {
                 if (!(await saveQueue.flush(selectedCharacterId))) return;
                 if (hasMission && selectedChar.missionId !== selectedMission) {
                   const { data: assigned, error: assignError } = await supabase.rpc("asa_assign_character_mission", { p_character_id: selectedCharacterId, p_mission_id: selectedMission, p_expected_revision: saveQueue.revisionFor(selectedCharacterId) });
-                  if (assignError) { setCampaignError("Não foi possível vincular o personagem à missão."); return; }
+                  if (assignError) {
+                    setCampaignError(assignError.message?.includes("while powers are confirmed")
+                      ? "Esta ficha tem poderes confirmados. A troca de campanha deve ser feita por um administrador."
+                      : "Não foi possível vincular o personagem à missão.");
+                    return;
+                  }
                   saveQueue.seed(assigned.id, assigned.revision, assigned.sheet_json);
                   setPlayerCharacters((prev) => prev.map((c) => c.id === assigned.id ? { ...c, missionId: selectedMission } : c));
                 }
@@ -2427,7 +2756,7 @@ export default function AppContent() {
                   {Object.keys(originsData).map((item) => (
                     <button
                       key={item}
-                      onClick={() => setOrigin(item)}
+                      onClick={() => { setOrigin(item); setOriginLocked(false); }}
                       style={{
                         ...styles.btnStep,
                         borderColor: origin === item ? colors.brand : "#333",
@@ -2503,6 +2832,7 @@ export default function AppContent() {
                     <button
                       key={c}
                       onClick={() => handleClasseChange(c)}
+                      disabled={hasLockedPowers}
                       style={{
                         ...styles.btnStep,
                         borderColor: classe === c ? colors.brand : "#333",
@@ -2606,6 +2936,7 @@ export default function AppContent() {
                     <button
                       key={t}
                       onClick={() => setTrilha(t)}
+                      disabled={powerDetails.versatility?.locked && versatility?.kind === "trail" && versatility.name === t}
                       style={{
                         ...styles.btnStep,
                         borderColor: trilha === t ? colors.brand : "#333",
@@ -2713,20 +3044,20 @@ export default function AppContent() {
   }
 
   async function joinCombat() {
-    if (alreadyJoinedCombat) return;
+    if (!combatTurnsEnabled || alreadyJoinedCombat) return;
     const activeName = getActiveCharacterName();
     if (!(await emitCombatFlow("JOIN", { userId: user.id, nome: activeName }))) return;
     await appendCombatLog([{ personagem: activeName, acao: "Entrou no combate.", rodada: rodadaAtual }]);
   }
 
   async function finishOwnTurn() {
-    if (turnDoneBy.includes(user.id) || turnOrder[turnIndex] !== user.id) return;
+    if (!combatTurnsEnabled || turnDoneBy.includes(user.id) || turnOrder[turnIndex] !== user.id) return;
     if (!(await emitCombatFlow("TURN_DONE", { userId: user.id, round: rodadaAtual }))) return;
     await appendCombatLog([{ personagem: getActiveCharacterName(), acao: "Finalizou o turno.", rodada: rodadaAtual }]);
   }
 
   async function finishCurrentTurn() {
-    if (!isDM) return;
+    if (!isDM || !combatTurnsEnabled) return;
     const currentId = turnOrder[turnIndex];
     if (!currentId || turnDoneBy.includes(currentId)) return;
     if (!(await emitCombatFlow("TURN_DONE", { userId: currentId, round: rodadaAtual }))) return;
@@ -2869,7 +3200,7 @@ export default function AppContent() {
           color: colors.brand,
         }}
       >
-        Definir ordem selecionada
+        {turnOrder.length ? "Definir ordem selecionada" : "Iniciar rodada com esta ordem"}
       </button>
       <button
         onClick={resetCombatTable}
@@ -3015,6 +3346,123 @@ export default function AppContent() {
         </div>
       </details>
     );
+  }
+
+  function combatEffortError(cost, { ritual = false, minimum = false, reaction = false } = {}) {
+    return turnEffortError({
+      cost, ritual, minimum, reaction, turn: effortTurn, balance: peAtual,
+      spent: spentPE, abilitySpent: turnEffort?.ability, baseLimit: limitePE, ritualLimit: limitePERitual,
+    });
+  }
+
+  async function spendCombatEffort(cost, action, { ritual = false, minimum = false, reaction = false } = {}) {
+    if (!tracksTurnEffort || castingRitual.current || missionCombat.busy) return false;
+    const invalid = combatEffortError(cost, { ritual, minimum, reaction });
+    setEffortError(invalid);
+    if (invalid) return false;
+    const characterId = selectedCharacterId;
+    const identity = actionIdentity.current;
+    const expected = missionCombat.state;
+    castingRitual.current = true;
+    setRitualCastPending(true);
+    try {
+      const applyCost = current => Math.max(0, current - cost);
+      const committed = await saveQueue.transact(characterId, revision => missionCombat.spendEffort({
+        p_character_id: characterId, p_expected_revision: revision, p_cost: cost,
+        p_kind: ritual ? "ritual" : "ability", p_minimum: minimum, p_reaction: reaction, p_action: action,
+      }, expected), snapshot => ({ ...snapshot, peAtual: applyCost(snapshot.peAtual) }));
+      if (!committed) return false;
+      setCharacterSheets(previous => ({ ...previous, [characterId]: committed.sheet_json }));
+      if (actionIdentity.current !== identity) return false;
+      setPeAtual(applyCost);
+      return true;
+    } catch (error) {
+      if (actionIdentity.current === identity) setEffortError(error?.message === "turn effort limit exceeded"
+        ? "Esse gasto ultrapassa o limite de PE do turno."
+        : "O gasto não foi confirmado. Confira o turno e o saldo de PE antes de tentar novamente.");
+      return false;
+    } finally {
+      castingRitual.current = false;
+      setRitualCastPending(false);
+    }
+  }
+
+  function renderTurnEffortControls() {
+    if (!tracksTurnEffort) return null;
+    const cost = Number(effortDraft.cost);
+    const validCost = Number.isInteger(cost) && cost > 0 && cost <= 999;
+    const invalid = validCost ? combatEffortError(cost, effortDraft) : "";
+    return (
+      <details className="sheet-rule-panel">
+        <summary>PE gastos neste turno · {spentPE}/{limitePE}{limitePERitual > limitePE && ` (até ${limitePERitual} com rituais)`}</summary>
+        <form onSubmit={async event => {
+          event.preventDefault();
+          if (!validCost || invalid) return;
+          const name = effortDraft.name.trim();
+          const action = name ? `Usou ${name}${effortDraft.reaction ? " como reação" : ""}.`
+            : effortDraft.reaction ? "Gastou PE em uma reação." : "Gastou PE em uma habilidade.";
+          if (await spendCombatEffort(cost, action, effortDraft)) {
+            setEffortDraft({ name: "", cost: "", reaction: false, minimum: false });
+          }
+        }}>
+          <div className="sheet-rule-fields">
+            <label>Habilidade ou reação
+              <input value={effortDraft.name} maxLength={120}
+                onChange={event => setEffortDraft(previous => ({ ...previous, name: event.target.value }))} />
+            </label>
+            <label>Custo em PE
+              <input type="number" inputMode="numeric" min="1" max="999" required value={effortDraft.cost}
+                onChange={event => setEffortDraft(previous => ({ ...previous, cost: event.target.value }))} />
+            </label>
+          </div>
+          <label><input type="checkbox" checked={effortDraft.reaction}
+            onChange={event => setEffortDraft(previous => ({ ...previous, reaction: event.target.checked }))} /> Reação</label>
+          {spentPE === 0 && <label><input type="checkbox" checked={effortDraft.minimum}
+            onChange={event => setEffortDraft(previous => ({ ...previous, minimum: event.target.checked }))} /> Usar a habilidade pelo custo mínimo</label>}
+          {(effortError || invalid) && <p role="status">{effortError || invalid}</p>}
+          <div className="sheet-rule-actions">
+            <button type="submit" style={styles.btnStep} disabled={!validCost || Boolean(invalid) || missionCombat.busy || ritualCastPending}>Registrar gasto de PE</button>
+          </div>
+        </form>
+      </details>
+    );
+  }
+
+  async function castRitual(ritual, form, context, target) {
+    const { element, cost, reason } = ritualCastingRules(ritual, form, context);
+    if (reason || castingRitual.current || ritualTurnBlock) return;
+    if (peAtual < cost) {
+      alert(`Você precisa de ${cost} PE para conjurar essa forma de ${ritual.nome}.`);
+      return;
+    }
+    const identity = actionIdentity.current;
+    const targetName = target === "self" ? "a si mesmo" : aliadosCampanha.find(ally => ally.id === target)?.nome;
+    const action = `Conjurou ${ritual.nome} (${form.toUpperCase()}) em ${targetName}.`;
+    if (tracksTurnEffort) {
+      const reaction = effortTurn === "other" && ritualCanReact(ritual, form);
+      const spent = await spendCombatEffort(cost, reaction ? `${action} Como reação.` : action,
+        { ritual: true, minimum: form === "basico", reaction });
+      if (!spent) return;
+      setEfeitoRitual(element);
+      setTimeout(() => setEfeitoRitual(null), 1500);
+      return;
+    }
+    const logAction = `${action} [-${cost} PE]`;
+    setEffortError("");
+    castingRitual.current = true;
+    setRitualCastPending(true);
+    try {
+      const result = await appendCombatLog([{ personagem: nomePersonagem || user.email.split("@")[0],
+        acao: logAction, rodada: rodadaAtual }]);
+      if (result.error || actionIdentity.current !== identity) return;
+      setPeAtual(previous => previous - cost);
+      setEfeitoRitual(element);
+      setTimeout(() => setEfeitoRitual(null), 1500);
+      alert(logAction);
+    } finally {
+      castingRitual.current = false;
+      setRitualCastPending(false);
+    }
   }
 
   function renderCharacterPanel(actionTab, compact = false, section = "all") {
@@ -3493,7 +3941,7 @@ export default function AppContent() {
                   <button
                     key={c}
                     onClick={() => handleClasseChange(c)}
-                    disabled={setupComplete}
+                    disabled={setupComplete || hasLockedPowers}
                     style={{
                       flex: 1,
                       minWidth: "180px",
@@ -3520,7 +3968,7 @@ export default function AppContent() {
                   </div>
                   <select
                     value={origin}
-                    onChange={(e) => setOrigin(e.target.value)}
+                    onChange={(e) => { setOrigin(e.target.value); setOriginLocked(false); setProfileError(""); }}
                     disabled={setupComplete}
                     style={styles.selectField}
                   >
@@ -3637,6 +4085,8 @@ export default function AppContent() {
                               return;
                             }
                             setClassSkillChoices(next);
+                            setOriginLocked(false);
+                            setProfileError("");
                           }}
                           style={styles.selectField}
                         >
@@ -3858,9 +4308,11 @@ export default function AppContent() {
                         ? `${versatilityAbility.nome}${versatileTrail ? ` · ${versatility.name}` : ""}`
                         : "Escolha um poder da classe ou a primeira habilidade de outra trilha."}
                     </p>
-                    <button type="button" style={styles.btnStep} onClick={() => setPowerPicker({ slot: "versatility", paranormal: false })}>
+                    <button type="button" style={styles.btnStep} disabled={powerDetails.versatility?.locked} onClick={() => setPowerPicker({ slot: "versatility", paranormal: false })}>
                       {versatilityAbility ? "Trocar Versatilidade" : "Escolher Versatilidade"}
                     </button>
+                    {renderPowerConfiguration("versatility")}
+                    {renderPowerLock("versatility", Boolean(versatileTrail))}
                   </section>
                 )}
                 <div style={styles.tabGrid}>
@@ -3880,9 +4332,9 @@ export default function AppContent() {
                         <div
                           style={{ ...styles.attrLabel, marginBottom: "8px" }}
                         >
-                          PODER {index + 1}
+                          PODER {index + 1} · NEX {powerAcquisitionNex(index)}%
                         </div>
-                        <button type="button" style={styles.btnStep} onClick={() => setPowerPicker({ slot: index, paranormal: false })}>
+                        <button type="button" style={styles.btnStep} disabled={powerDetails[index]?.locked} onClick={() => setPowerPicker({ slot: index, paranormal: false })}>
                           {selectedPowerName ? `Trocar ${selectedPowerName}` : "Abrir biblioteca de poderes"}
                         </button>
                         {selectedPowerData && (
@@ -3909,7 +4361,7 @@ export default function AppContent() {
                             >
                               PODER PARANORMAL
                             </div>
-                            <button type="button" style={styles.btnStep} onClick={() => setPowerPicker({ slot: index, paranormal: true })}>
+                            <button type="button" style={styles.btnStep} disabled={powerDetails[index]?.locked} onClick={() => setPowerPicker({ slot: index, paranormal: true })}>
                               {selectedParanormalName ? `Trocar ${selectedParanormalName}` : "Escolher poder paranormal"}
                             </button>
                             {selectedParanormalData && (
@@ -3926,9 +4378,13 @@ export default function AppContent() {
                             )}
                           </>
                         )}
-                        {/* 👇 BOTÃO DE LOG DO PODER ADICIONADO AQUI 👇 */}
+                        {renderPowerConfiguration(index)}
+                        {renderPowerLock(index)}
                         {selectedPowerName && (
                           <button
+                            disabled={!validClassEntries.some(entry => entry.slot === index) ||
+                              (selectedPowerName === "Transcender" && !validParanormalEntries.some(entry => entry.slot === index)) ||
+                              (selectedPowerName === "Treinamento em Perícia" && resolvedTrainingGrants.find(entry => entry.slot === index)?.choices.length !== 2)}
                             onClick={async () => {
                               const pNome =
                                 nomePersonagem || user.email.split("@")[0];
@@ -4000,8 +4456,8 @@ export default function AppContent() {
                     </div>
                   </div>
                   <p className="sheet-skills-metrics">
-                    <span><strong>Grau máximo</strong> {TRAINING_LABEL[trainingCap]}</span>
-                    <span><strong>Livres</strong> {freeChoicesUsed}/{freeChoicesAllowed + trainingPowerChoices}</span>
+                    <span><strong>Grau máximo</strong> {trainingGradeNames[trainingCap]}</span>
+                    <span><strong>Livres</strong> {freeChoicesUsed}/{freeChoicesAllowed}</span>
                     <span><strong>Treinadas</strong> {totalChosenTrained}/{expectedTrainedCount}</span>
                   </p>
                   <dl className="sheet-skills-sources">
@@ -4101,11 +4557,11 @@ export default function AppContent() {
                     </div>
                     <div style={{ fontSize: "14px", lineHeight: 1.7 }}>
                       <div>
-                        <strong>Grau máximo:</strong> {trainingCap}
+                        <strong>Grau máximo:</strong> {trainingGradeNames[trainingCap]}
                       </div>
                       <div>
                         <strong>Perícias livres:</strong> {freeChoicesUsed} /{" "}
-                        {freeChoicesAllowed + trainingPowerChoices}
+                        {freeChoicesAllowed}
                       </div>
                       <div>
                         <strong>Total treinadas:</strong> {totalChosenTrained} /{" "}
@@ -4132,7 +4588,7 @@ export default function AppContent() {
               )}
               {nex >= 35 && (
                 <p className="sheet-training-budget">
-                  <strong>Grau de Treinamento</strong> · Veterano ou superior {training.veteran}/{training.maxVeteran}
+                  <strong>Aumentos de grau da classe</strong> · Veterano {training.veteran}/{training.maxVeteran}
                   {nex >= 70 && ` · Expert ${training.expert}/${training.maxExpert}`}
                 </p>
               )}
@@ -4369,6 +4825,8 @@ export default function AppContent() {
               <h2 style={styles.sectionTitle}>MÓDULO_DE_RITUAIS</h2>
               {renderSanity()}
               <p>{ritualLimit ? `Círculo disponível até o ${ritualLimit}º` : "A ficha ainda não pode aprender rituais."}</p>
+              {tracksTurnEffort && !ritualTurnBlock && <p>PE gastos neste turno · {spentPE}/{limitePERitual}</p>}
+              {tracksTurnEffort && effortError && <p role="status">{effortError}</p>}
 
               {/* BARRA DE APRENDER NOVO RITUAL & LIMITE */}
               <div
@@ -4397,7 +4855,7 @@ export default function AppContent() {
                     style={{
                       fontSize: "12px",
                       color:
-                        rituaisSelecionados.length > limiteRituais
+                        currentRitualError
                           ? colors.pv
                           : "#aaa",
                     }}
@@ -4406,12 +4864,12 @@ export default function AppContent() {
                     <strong
                       style={{
                         color:
-                          rituaisSelecionados.length > limiteRituais
+                          currentRitualError
                             ? colors.pv
                             : colors.brand,
                       }}
                     >
-                      {rituaisSelecionados.length} / {limiteRituais}
+                      {currentRitualCircles.length} / {ritualSlots.length}
                     </strong>
                   </span>
                 </div>
@@ -4430,44 +4888,19 @@ export default function AppContent() {
                 </button>
               </div>
 
-              {/* 👇 NOVO: CONTADOR DE RITUAIS 👇 */}
-              <div
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  marginBottom: "15px",
-                  borderBottom: `1px solid ${colors.border}`,
-                  paddingBottom: "10px",
-                }}
-              >
-                <h3
-                  style={{ fontSize: "14px", color: colors.brand, margin: 0 }}
-                >
-                  SEU GRIMÓRIO
-                </h3>
-                <span
-                  style={{
-                    fontSize: "12px",
-                    color:
-                      rituaisSelecionados.length > limiteRituais
-                        ? colors.pv
-                        : "#aaa",
-                  }}
-                >
-                  RITUAIS CONHECIDOS:{" "}
-                  <strong
-                    style={{
-                      color:
-                        rituaisSelecionados.length > limiteRituais
-                          ? colors.pv
-                          : colors.brand,
-                    }}
-                  >
-                    {rituaisSelecionados.length} / {limiteRituais}
-                  </strong>
-                </span>
-              </div>
+              {ritualCircleCounts.length > 0 && (
+                <section className="sheet-ritual-limits" aria-label="Limites de rituais por círculo">
+                  <ul>
+                    {ritualCircleCounts.map(({ circle, known, max, extended }) => (
+                      <li key={circle}><strong>{circle}º círculo</strong> · {known}/{max}
+                        {extended && <small> · inclui +1 de Saber Ampliado</small>}
+                      </li>
+                    ))}
+                  </ul>
+                  {ritualLimit > 1 && <small>Uma vaga flexível pode ser usada em apenas um círculo.</small>}
+                </section>
+              )}
+              {currentRitualError && <p role="status">Revise os rituais já aprendidos antes de adicionar outro. {currentRitualError}</p>}
 
               {rituaisSelecionados.length === 0 && (
                 <div
@@ -4491,30 +4924,36 @@ export default function AppContent() {
                     (r) => r.nome === nomeRitual
                   );
                   if (!ritual) return null;
-                  const circleLocked = ritual.circulo > ritualLimit;
-
                   const alvoSelecionado = alvosRituais[ritual.nome] || "self";
-                  const versaoSelecionada =
-                    versoesRituais[ritual.nome] || "basico";
-
-                  let custoFinal = ritual.custoBase;
+                  const requestedForm = versoesRituais[ritual.nome] || "basico";
+                  const chosenElement = AFFINITY_ELEMENTS.includes(ritualElements[ritual.nome]) ? ritualElements[ritual.nome] : "";
+                  const castContext = { maxCircle: ritualLimit, activeAffinity, chosenElement,
+                    peLimit: combatTurnsEnabled ? limitePERitual : Infinity };
+                  const availableForms = [["basico", "Básico"], ["discente", "Discente"], ["verdadeiro", "Verdadeira"]]
+                    .filter(([form]) => form === "basico" || ritual[form])
+                    .map(([form, label]) => ({
+                      form, label, extra: ritual[form]?.custoExtra || 0,
+                      error: ritualCastingRules(ritual, form, castContext).reason,
+                    }));
+                  const versaoSelecionada = availableForms.some(option => option.form === requestedForm && !option.error)
+                    ? requestedForm : "basico";
+                  const { element: ritualElement, cost: custoFinal, reason } =
+                    ritualCastingRules(ritual, versaoSelecionada, castContext);
+                  const castError = ritualTurnBlock || reason ||
+                    (tracksTurnEffort ? combatEffortError(custoFinal, {
+                      ritual: true, minimum: versaoSelecionada === "basico",
+                      reaction: ritualCanReact(ritual, versaoSelecionada),
+                    }) : "");
                   let textoDescricao = ritual.desc;
-                  let corRitual = colors.pe;
-
-                  if (ritual.elemento === "Morte") corRitual = "#9e9e9e";
-                  if (ritual.elemento === "Sangue") corRitual = "#ff1744";
-                  if (ritual.elemento === "Energia") corRitual = "#00e5ff";
-                  if (ritual.elemento === "Conhecimento") corRitual = "#ffd166";
-                  if (ritual.elemento === "Medo") corRitual = "#ffffff";
+                  const corRitual = ({ Conhecimento: "#ffd166", Sangue: "#ff1744", Energia: "#00e5ff",
+                    Medo: "#ffffff", Morte: "#9e9e9e" })[ritualElement] || colors.pe;
 
                   if (versaoSelecionada === "discente" && ritual.discente) {
-                    custoFinal += ritual.discente.custoExtra;
                     textoDescricao = `${ritual.desc}\n\n[ FORMA DISCENTE ]: ${ritual.discente.desc}`;
                   } else if (
                     versaoSelecionada === "verdadeiro" &&
                     ritual.verdadeiro
                   ) {
-                    custoFinal += ritual.verdadeiro.custoExtra;
                     textoDescricao = `${ritual.desc}\n\n[ FORMA VERDADEIRA ]: ${ritual.verdadeiro.desc}`;
                   }
 
@@ -4557,7 +4996,7 @@ export default function AppContent() {
                                 borderRadius: "4px",
                               }}
                             >
-                              {ritual.elemento.toUpperCase()}
+                              {(ritualElement || "ESCOLHA O ELEMENTO").toUpperCase()}
                             </span>
                             <span
                               style={{
@@ -4573,11 +5012,18 @@ export default function AppContent() {
                           </div>
                         </div>
                         <button
-                          onClick={() =>
-                            setRituaisSelecionados((prev) =>
-                              prev.filter((r) => r !== ritual.nome)
-                            )
-                          }
+                          disabled={Object.values(powerDetails).some(details => details?.locked && details.learnedRitual === ritual.nome)}
+                          title={Object.values(powerDetails).some(details => details?.locked && details.learnedRitual === ritual.nome)
+                            ? "Ritual vinculado a um poder confirmado" : "Remover ritual"}
+                          onClick={() => {
+                            setRituaisSelecionados(previous => previous.filter(name => name !== ritual.nome));
+                            setRitualElements(previous => {
+                              const next = { ...previous };
+                              delete next[ritual.nome];
+                              return next;
+                            });
+                            setVersoesRituais(previous => ({ ...previous, [ritual.nome]: "basico" }));
+                          }}
                           style={{
                             background: "none",
                             border: "none",
@@ -4591,15 +5037,30 @@ export default function AppContent() {
                         </button>
                       </div>
 
+                      {ritualChoosesElement(ritual) && !chosenElement && (
+                        <label className="sheet-ritual-element">
+                          Elemento de {ritual.nome}
+                          <select value="" style={styles.selectField} onChange={event => {
+                            const element = event.target.value;
+                            if (AFFINITY_ELEMENTS.includes(element)) {
+                              setRitualElements(previous => ({ ...previous, [ritual.nome]: element }));
+                            }
+                          }}>
+                            <option value="">Escolha um elemento</option>
+                            {AFFINITY_ELEMENTS.map(element => <option key={element}>{element}</option>)}
+                          </select>
+                        </label>
+                      )}
                       <div style={{ marginBottom: "10px" }}>
                         <select
+                          aria-label={`Forma de ${ritual.nome}`}
                           value={versaoSelecionada}
-                          onChange={(e) =>
-                            setVersoesRituais({
-                              ...versoesRituais,
-                              [ritual.nome]: e.target.value,
-                            })
-                          }
+                          onChange={event => {
+                            const form = event.target.value;
+                            if (availableForms.some(option => option.form === form && !option.error)) {
+                              setVersoesRituais(previous => ({ ...previous, [ritual.nome]: form }));
+                            }
+                          }}
                           style={{
                             ...styles.selectField,
                             padding: "6px",
@@ -4608,18 +5069,12 @@ export default function AppContent() {
                             color: "#ddd",
                           }}
                         >
-                          <option value="basico">Básico (+0 PE)</option>
-                          {ritual.discente && (
-                            <option value="discente">
-                              Discente (+{ritual.discente.custoExtra} PE)
-                            </option>
-                          )}
-                          {ritual.verdadeiro && (
-                            <option value="verdadeiro">
-                              Verdadeiro (+{ritual.verdadeiro.custoExtra} PE)
-                            </option>
-                          )}
+                          {availableForms.map(({ form, label, extra, error }) => (
+                            <option key={form} value={form} disabled={Boolean(error)}>{label} (+{extra} PE)</option>
+                          ))}
                         </select>
+                        {availableForms.filter(option => option.form !== "basico" && option.error && option.form !== versaoSelecionada)
+                          .map(({ form, label, error }) => <small className="sheet-ritual-prerequisite" key={form}>{label} · {error}</small>)}
                       </div>
 
                       <p
@@ -4669,43 +5124,12 @@ export default function AppContent() {
                           ))}
                         </select>
 
-                        {activeAffinity === ritual.elemento && <small>Afinidade · dispensa componentes.</small>}
-                        {circleLocked && <small>Este círculo ainda não está disponível para a ficha.</small>}
+                        {activeAffinity && activeAffinity === ritualElement && <small>Afinidade · dispensa componentes.</small>}
+                        {castError && <small className="sheet-ritual-prerequisite" role="status">{castError}</small>}
                         <button
-                          disabled={circleLocked}
-                          onClick={async () => {
-                            if (circleLocked) return;
-                            if (peAtual >= custoFinal) {
-                              const identity = actionIdentity.current;
-                              const nomeAlvo =
-                                alvoSelecionado === "self"
-                                  ? "a si mesmo"
-                                  : aliadosCampanha.find(
-                                      (a) => a.id === alvoSelecionado
-                                    )?.nome;
-                              const textoAcao = `Conjurou ${
-                                ritual.nome
-                              } (${versaoSelecionada.toUpperCase()}) em ${nomeAlvo}. [-${custoFinal} PE]`;
-
-                              const result = await appendCombatLog([
-                                {
-                                  personagem:
-                                    nomePersonagem || user.email.split("@")[0],
-                                  acao: textoAcao,
-                                  rodada: rodadaAtual,
-                                },
-                              ]);
-                              if (result.error || actionIdentity.current !== identity) return;
-                              setPeAtual((prev) => prev - custoFinal);
-                              setEfeitoRitual(ritual.elemento);
-                              setTimeout(() => setEfeitoRitual(null), 1500);
-                              alert(textoAcao);
-                            } else {
-                              alert(
-                                `Você precisa de ${custoFinal} PE para conjurar a versão ${versaoSelecionada} de ${ritual.nome}.`
-                              );
-                            }
-                          }}
+                          aria-label={`Conjurar ${ritual.nome}`}
+                          disabled={Boolean(castError) || ritualCastPending || (tracksTurnEffort && missionCombat.busy)}
+                          onClick={() => void castRitual(ritual, versaoSelecionada, castContext, alvoSelecionado)}
                           style={{
                             ...styles.btnStep,
                             flex: 1,
@@ -4717,7 +5141,7 @@ export default function AppContent() {
                             fontWeight: "bold",
                           }}
                         >
-                          USAR
+                          CONJURAR
                         </button>
                       </div>
                     </div>
@@ -5823,14 +6247,18 @@ export default function AppContent() {
       {/* 👆 FIM DA ANIMAÇÃO 👆 */}
       {powerPicker && (
         <ChoiceLibrary
-          title={powerPicker.paranormal ? "Biblioteca de poderes paranormais" : powerPicker.slot === "versatility" ? "Biblioteca de Versatilidade" : "Biblioteca de poderes da classe"}
+          title={powerPicker.expansion ? "Poderes de outras classes" : powerPicker.paranormal ? "Biblioteca de poderes paranormais" : powerPicker.slot === "versatility" ? "Biblioteca de Versatilidade" : "Biblioteca de poderes da classe"}
           options={powerOptions(powerPicker)}
           onSelect={choosePower}
           onClose={() => setPowerPicker(null)}
           onBack={powerPicker.paranormal ? () => setPowerPicker({ ...powerPicker, paranormal: false }) : undefined}
-          onRemove={!powerPicker.paranormal && (powerPicker.slot === "versatility" ? versatility : selectedPowers[powerPicker.slot]) ? () => {
-            if (powerPicker.slot === "versatility") setVersatility(null);
-            else updatePowerChoice(powerPicker.slot, "");
+          onRemove={!powerPicker.paranormal && (powerPicker.expansion ? powerDetails[powerPicker.slot]?.expandedPower
+            : powerPicker.slot === "versatility" ? versatility : selectedPowers[powerPicker.slot]) ? () => {
+            if (powerPicker.expansion) updatePowerDetails(powerPicker.slot, {});
+            else if (powerPicker.slot === "versatility") {
+              setVersatility(null);
+              updatePowerDetails("versatility", {});
+            } else updatePowerChoice(powerPicker.slot, "");
             setPowerPicker(null);
           } : undefined}
           overlayStyle={styles.popupOverlay}
@@ -6039,7 +6467,9 @@ export default function AppContent() {
                     a.elemento.localeCompare(b.elemento)
                 )
                 .map((r) => {
-                  const learningError = ritualLearningError([...currentRitualCircles, r.circulo], ritualLimits);
+                  const learningError = ritualLearningError([...currentRitualCircles, r.circulo], ritualSlots);
+                  const choosesElement = ritualChoosesElement(r);
+                  const needsElement = choosesElement && !AFFINITY_ELEMENTS.includes(ritualElementDraft);
                   let corRitual = colors.pe;
                   if (r.elemento === "Morte") corRitual = "#9e9e9e";
                   if (r.elemento === "Sangue") corRitual = "#ff1744";
@@ -6119,12 +6549,26 @@ export default function AppContent() {
                         </p>
                       </div>
 
+                      {choosesElement && <label className="sheet-ritual-element">Elemento de {r.nome}
+                        <select style={styles.selectField} value={ritualElementDraft}
+                          onChange={event => setRitualElementDraft(event.target.value)}>
+                          <option value="">Escolha um elemento</option>
+                          {AFFINITY_ELEMENTS.map(element => <option key={element}>{element}</option>)}
+                        </select>
+                      </label>}
                       {learningError && <p>{learningError}</p>}
                       <button
-                        disabled={Boolean(learningError)}
+                        disabled={Boolean(learningError || needsElement)}
                         onClick={() => {
-                          if (learningError) return;
-                          setRituaisSelecionados(previous => previous.includes(r.nome) ? previous : [...previous, r.nome]);
+                          if (learningError || needsElement) return;
+                          if (choosesElement) {
+                            setRitualElements(previous => ({ ...previous, [r.nome]: ritualElementDraft }));
+                            setRitualElementDraft("");
+                          }
+                          setRituaisSelecionados(previous => {
+                            if (previous.includes(r.nome) || ritualLearningError([...getRitualCircles(previous), r.circulo], ritualSlots)) return previous;
+                            return [...previous, r.nome];
+                          });
                         }}
                         style={{
                           ...styles.btnStep,
@@ -6245,7 +6689,7 @@ export default function AppContent() {
             <TabGlyph tab="bestiario" active={activeTab === "bestiario"} />
           </button>
         )}
-        <button
+        {combatTurnsEnabled && <button
           onClick={() => setActiveTab("combate")}
           style={{
             ...styles.navBtn,
@@ -6255,7 +6699,7 @@ export default function AppContent() {
           title="Mesa de Combate" aria-current={activeTab === "combate" ? "page" : undefined}
         >
           <TabGlyph tab="combate" active={activeTab === "combate"} />
-        </button>
+        </button>}
         <button type="button" onClick={()=>setActiveTab("materiais")} title="Materiais da missão" aria-label="Materiais da missão" aria-current={activeTab === "materiais" ? "page" : undefined} style={{...styles.navBtn,color:activeTab==="materiais"?colors.brand:"#777",fontSize:"22px"}}>▤</button>
         <button type="button" onClick={() => { tabletopReturnTab.current = activeTab; setActiveTab("mesa"); }} title="Mesa virtual" aria-label="Mesa virtual" aria-current={activeTab==='mesa'?'page':undefined} style={{...styles.navBtn,color:activeTab==='mesa'?'#c6a2f5':'#777'}}>
           <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="m3 5 6-2 6 2 6-2v16l-6 2-6-2-6 2V5Z"/><path d="M9 3v16M15 5v16"/><circle cx="12" cy="11" r="2"/></svg>
@@ -6288,7 +6732,7 @@ export default function AppContent() {
       >
         {syncIndicator}
         {/* ABA 1: STATUS (BIO-MONITOR) */}
-        {activeTab==='mesa' && <React.Suspense fallback={<p role="status">Abrindo a mesa virtual…</p>}><VirtualTabletop key={selectedMission} missionId={isUuid(selectedMission)?selectedMission:null} missionName={missions.find(m=>m.id===selectedMission)?.name} contentPack={contentPack} userId={user.id} manager={isDM} character={characterInMission ? {id:selectedCharacterId,name:nomePersonagem} : null} combat={missionCombat} healthStatus={healthStatus} onJoinCombat={joinCombat} onFinishOwnTurn={finishOwnTurn} onFinishCurrentTurn={finishCurrentTurn} onAdvanceRound={avancarRodada} renderCharacterPanel={renderCharacterPanel} renderCombatDirection={renderCombatDirection} workspace onExitWorkspace={() => {
+        {activeTab==='mesa' && <React.Suspense fallback={<p role="status">Abrindo a mesa virtual…</p>}><VirtualTabletop key={selectedMission} missionId={isUuid(selectedMission)?selectedMission:null} missionName={missions.find(m=>m.id===selectedMission)?.name} contentPack={contentPack} userId={user.id} manager={isDM} character={characterInMission ? {id:selectedCharacterId,name:nomePersonagem} : null} combat={missionCombat} combatTurnsEnabled={combatTurnsEnabled} turnEffortControls={renderTurnEffortControls()} healthStatus={healthStatus} onJoinCombat={joinCombat} onFinishOwnTurn={finishOwnTurn} onFinishCurrentTurn={finishCurrentTurn} onAdvanceRound={avancarRodada} renderCharacterPanel={renderCharacterPanel} renderCombatDirection={renderCombatDirection} workspace onExitWorkspace={() => {
           setTabletopPanel("");
           if (!setupComplete || !selectedCharacterId) setPreMissionReady(false);
           setActiveTab(tabletopReturnTab.current);
@@ -6612,7 +7056,7 @@ export default function AppContent() {
         )}
 
         {/* ABA 6: INVENTÁRIO */}
-        {workspaceTab === "combate" && renderCharacterPanel("combate")}
+        {workspaceTab === "combate" && combatTurnsEnabled && renderCharacterPanel("combate")}
         {workspaceTab === "inventario" && renderCharacterPanel("inventario")}
         {workspaceTab === "admin" && isDM && (
           <div style={styles.container}>
@@ -6684,7 +7128,7 @@ export default function AppContent() {
                           const destinations = adminProfiles.filter(owner => owner.id !== char.owner_id);
                           const destination = destinations.find(owner => owner.id === transferDestinations[char.id]);
                           const transferring = transferringCharacterId === char.id;
-                          const busy = adminLoading || Boolean(linkingCharacterId || transferringCharacterId);
+                          const busy = adminLoading || Boolean(linkingCharacterId || transferringCharacterId || unlockingCharacterPower);
                           return (
                             <div
                               key={char.id}
@@ -6707,7 +7151,7 @@ export default function AppContent() {
                                   <select
                                     style={styles.selectField}
                                     value={char.mission_id || ""}
-                                    disabled={adminLoading || Boolean(linkingCharacterId || transferringCharacterId)}
+                                    disabled={busy}
                                     onChange={event => { void linkCharacterToMission(char, event.target.value); }}
                                   >
                                     <option value="" disabled>Sem missão</option>
@@ -6715,6 +7159,23 @@ export default function AppContent() {
                                   </select>
                                 </label>
                               )}
+                              {canUnlockCharacterPowers(char.mission_id) && Object.entries(char.power_details || {})
+                                .filter(([, details]) => details?.locked === true)
+                                .map(([slot]) => {
+                                  const name = slot === "versatility"
+                                    ? char.versatility?.paranormal || char.versatility?.name
+                                    : char.paranormal_powers?.[slot] || char.powers?.[slot];
+                                  return (
+                                    <div key={slot} className="sheet-rule-actions">
+                                      <span>{name || "Poder"} · NEX {powerAcquisitionNex(slot)}%</span>
+                                      <button type="button" style={styles.btnStep}
+                                        disabled={busy || Boolean(unlockingCharacterPower)}
+                                        onClick={() => void unlockCharacterPower(char.id, char.mission_id, slot, char.revision)}>
+                                        Desbloquear {name || "escolha"}
+                                      </button>
+                                    </div>
+                                  );
+                                })}
                               {isAdmin && (
                                 <form className="sheet-transfer-owner" aria-busy={transferring} onSubmit={event => {
                                   event.preventDefault();

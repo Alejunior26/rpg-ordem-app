@@ -33,6 +33,8 @@ beforeAll(async () => {
   // A second application must be safe and preserve existing records.
   await db.exec(migration);
   await db.exec(readFileSync(new URL('./migrations/20261130005823_admin_character_mission_links.sql',import.meta.url),'utf8'));
+  await db.exec(readFileSync(new URL('./migrations/20261130193703_campaign_combat_turn_effort.sql',import.meta.url),'utf8'));
+  await db.exec(readFileSync(new URL('./migrations/20261130194756_character_power_locks.sql',import.meta.url),'utf8'));
 });
 afterAll(async()=>{await db?.close();});
 describe('campaign migration and authorization',()=>{
@@ -63,7 +65,7 @@ describe('campaign migration and authorization',()=>{
     await expect(action(a,'JOIN',{userId:b,characterId:cb},0)).rejects.toThrow();
     await expect(action(a,'JOIN',{userId:a,characterId:cb},0)).rejects.toThrow();
     const joined=await action(a,'JOIN',{userId:a,characterId:ca},0);
-    expect(joined.participants).toEqual([{userId:a,nome:'Agent A',kind:'player'}]);
+    expect(joined.participants).toEqual([{userId:a,nome:'Agent A',kind:'player',characterId:ca}]);
     await expect(action(a,'SET_ORDER',{order:[a]},1)).rejects.toThrow(/manager/);
     await expect(action(b,'READ')).rejects.toThrow(/access denied/);
   });
@@ -105,4 +107,77 @@ describe('campaign migration and authorization',()=>{
     expect(saved.mission_id).toBe(m2);
     expect(saved.revision).toBe(2);
   });
+});
+
+it('protects confirmed powers and scopes unlocking to the linked mission master and admins', async()=>{
+  const master = id(4), otherMaster = id(5), campaign = id(12), otherCampaign = id(13), sheetId = id(22), independent = id(23);
+  await db.query('insert into auth.users values ($1,$2),($3,$4)', [master,'master@example.test',otherMaster,'other@example.test']);
+  await db.query("insert into profiles(id,role) values ($1,'dm'),($2,'dm') on conflict(id) do update set role='dm'", [master,otherMaster]);
+  await db.query("insert into missions(id,name,created_by) values ($1,'First master',$2),($3,'Second master',$4)", [campaign,master,otherCampaign,otherMaster]);
+  await db.query('insert into asa_mission_members values ($1,$2),($3,$2)', [campaign,a,otherCampaign]);
+  await db.query("insert into characters(id,owner_id,mission_id,name) values ($1,$2,$3,'Locked'),($4,$2,null,'Independent')", [sheetId,a,campaign,independent]);
+  const saved = {
+    classe:'Combatente', selectedPowers:['Treinamento em Perícia'],
+    powerDetails: { 0:{locked:true,training:[{skill:'Pontaria',grade:'treinado'},{skill:'Luta',grade:'treinado'}]} },
+  };
+  const save = (owner, target, revision, sheet) =>
+    as(owner, "select * from asa_save_character($1,$2,'Locked',$3)", [target,revision,JSON.stringify(sheet)]);
+  const unlock = (owner, target, revision) =>
+    as(owner, "select * from asa_unlock_character_power($1,'0',$2)", [target,revision]);
+  await save(a,sheetId,0,saved);
+  await save(a,independent,0,saved);
+  await save(a,sheetId,1,{...saved,pvAtual:16});
+  await expect(save(a,sheetId,2,{...saved,powerDetails:{}})).rejects.toThrow(/must be unlocked/);
+  await expect(save(a,sheetId,2,{...saved,selectedPowers:['Transcender']})).rejects.toThrow(/must be unlocked/);
+  await expect(save(a,sheetId,2,{...saved,classe:'Ocultista'})).rejects.toThrow(/must be unlocked/);
+  await expect(unlock(a,sheetId,2)).rejects.toThrow(/unlock denied/);
+  await expect(unlock(otherMaster,sheetId,2)).rejects.toThrow(/unlock denied/);
+  await expect(unlock(master,independent,1)).rejects.toThrow(/unlock denied/);
+  await expect(unlock(null,sheetId,2)).rejects.toThrow(/permission denied/);
+  await expect(as(a,'select asa_assign_character_mission($1,$2,2)', [sheetId,otherCampaign])).rejects.toThrow(/managed by an administrator/);
+  await expect(unlock(master,sheetId,1)).rejects.toThrow(/conflict/);
+  const [result] = await unlock(master,sheetId,2);
+  expect(result.revision).toBe(3);
+  expect(result.sheet_json.powerDetails[0]).toEqual({ training:saved.powerDetails[0].training });
+  await expect(save(a,sheetId,2,saved)).rejects.toThrow(/conflict/);
+  await save(a,sheetId,3,{...saved,powerDetails:{},selectedPowers:['Transcender']});
+  expect((await unlock(admin,independent,1))[0].sheet_json.powerDetails[0].locked).toBeUndefined();
+});
+
+it('keeps voice campaigns playable while enforcing and resetting PE in automated combat', async()=>{
+  const tracked = id(60), voice = id(61), agent = id(62);
+  await db.query("insert into missions(id,name,created_by,combat_turns_enabled) values ($1,'Initiative',$3,true),($2,'Voice',$3,false)", [tracked,voice,admin]);
+  await db.query('insert into asa_mission_members values ($1,$2),($3,$2)', [tracked,a,voice]);
+  await db.query("insert into characters(id,owner_id,mission_id,name,sheet_json) values ($1,$2,$3,'Combat Agent',$4)",
+    [agent,a,tracked,JSON.stringify({nex:10,peAtual:9,classe:'Combatente'})]);
+  expect((await action(a,'READ',{},null,voice)).turn_effort).toEqual({});
+  await expect(action(admin,'SET_ORDER',{order:[a]},0,voice)).rejects.toThrow(/turns disabled/);
+  await as(a,"insert into asa_combat_log(mission_id,personagem,acao,rodada) values($1,'Voice Agent','Recorded manually',1)",[voice]);
+  expect(await as(a,'select acao from asa_combat_log where mission_id=$1',[voice])).toEqual([{ acao:'Recorded manually' }]);
+
+  await action(a,'READ',{},null,tracked);
+  await action(a,'JOIN',{userId:a,characterId:agent},0,tracked);
+  await action(admin,'JOIN',{userId:'npc:switch',nome:'Adversary'},1,tracked);
+  await action(admin,'SET_ORDER',{order:[a,'npc:switch']},2,tracked);
+  const spend = (cost,kind,version,revision,minimum=false,reaction=false,mission=tracked) =>
+    as(a,"select asa_spend_turn_pe($1,$2,$3,$4,$5,$6,$7,$8,'Usou ação') as result",
+      [mission,agent,version,revision,cost,kind,minimum,reaction]);
+  await expect(spend(1,'ability',3,0,false,false,voice)).rejects.toThrow(/unavailable/);
+  const [ritual] = await spend(1,'ritual',3,0);
+  expect(ritual.result.character.sheet_json.peAtual).toBe(8);
+  expect(ritual.result.state.turn_effort[a]).toEqual({ total:1, ability:0 });
+  await expect(spend(1,'ritual',3,0)).rejects.toThrow(/combat changed/);
+  await expect(spend(2,'ability',4,1,true)).rejects.toThrow(/turn effort limit exceeded/);
+  const [ability] = await spend(1,'ability',4,1);
+  expect(ability.result.state.turn_effort[a]).toEqual({ total:2, ability:1 });
+  expect((await action(a,'TURN_DONE',{userId:a,round:1},5,tracked)).turn_effort).toEqual({});
+  await expect(spend(1,'ability',6,2)).rejects.toThrow(/eligible turn/);
+  const [reaction] = await spend(3,'ability',6,2,true,true);
+  expect(reaction.result.character.sheet_json.peAtual).toBe(4);
+  expect(reaction.result.state.turn_effort[a].total).toBe(3);
+  expect((await action(admin,'TURN_DONE',{userId:'npc:switch',round:1},7,tracked)).turn_effort).toEqual({});
+  await action(admin,'ROUND_RESET',{round:2},8,tracked);
+  expect((await spend(2,'ability',9,3))[0].result.character.sheet_json.peAtual).toBe(2);
+  expect((await as(a,'select acao from asa_combat_log where mission_id=$1',[tracked])).map(row=>row.acao))
+    .toEqual(['Usou ação [-1 PE]','Usou ação [-1 PE]','Usou ação [-3 PE]','Usou ação [-2 PE]']);
 });

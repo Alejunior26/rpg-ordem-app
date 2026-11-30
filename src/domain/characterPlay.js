@@ -16,17 +16,19 @@ export function passiveSkillBonuses(skill, powers, bloodOfIronAffinity) {
 
 const trainingBase = { Combatente: 2, Especialista: 5, Ocultista: 3 };
 
-export function trainingProgress(skills, classe, intellect, nex, extraChoices = 0) {
+export function trainingProgress(purchasedSteps, classe, intellect, nex) {
   const perMilestone = trainingBase[classe] + intellect;
-  const veteran = Object.values(skills).filter(skill => ["veterano", "expert"].includes(skill.treino)).length;
-  const expert = Object.values(skills).filter(skill => skill.treino === "expert").length;
+  const free = purchasedSteps.filter(steps => steps.includes("treinado")).length;
+  const veteran = purchasedSteps.filter(steps => steps.includes("veterano")).length;
+  const expert = purchasedSteps.filter(steps => steps.includes("expert")).length;
   const first = nex >= 35 ? perMilestone : 0;
   const second = nex >= 70 ? perMilestone : 0;
   return {
+    free,
     veteran,
     expert,
-    maxExpert: second + extraChoices,
-    maxVeteran: first + second + extraChoices - expert,
+    maxExpert: second,
+    maxVeteran: first + second - expert,
   };
 }
 

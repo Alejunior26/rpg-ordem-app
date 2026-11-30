@@ -23,6 +23,15 @@ function renderTable(props) {
   openCombat();
   return result;
 }
+it('keeps character actions and history in voice mode while hiding initiative and round controls', () => {
+  renderTable(fixture({manager:true,combatTurnsEnabled:false,turnEffortControls:<p>Automated effort</p>}));
+  expect(screen.getByRole('heading',{name:'Combate por voz'})).toBeTruthy();
+  expect(screen.queryByRole('list',{name:'Ordem de iniciativa'})).toBeNull();
+  expect(screen.queryByRole('button',{name:'Avançar rodada'})).toBeNull();
+  expect(screen.queryByText('Automated effort')).toBeNull();
+  expect(screen.getByLabelText('Ficha compartilhada')).toBeTruthy();
+  expect(screen.getByRole('list',{name:'Histórico de ações'})).toBeTruthy();
+});
 it('shows safe player initiative/history, highlights and focuses the unique visible token without moving it',()=>{
   const props=fixture();const {container}=renderTable(props);
   expect(screen.queryByText(enemy.nome)).toBeNull();expect(screen.queryByText('Ataque secreto')).toBeNull();expect(screen.queryByText(`Atacou ${enemy.nome}`)).toBeNull();

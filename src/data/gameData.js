@@ -120,11 +120,13 @@ export const rituaisCatalog = [
     verdadeiro: {
       custoExtra: 4,
       desc: "Verdadeiro (+4 PE): você pode alterar ou apagar memórias de até 24 horas atrás. Requer 4º círculo.",
+      requisitos: { circulo: 4 },
     },
   },
   {
     nome: "Amaldiçoar Arma",
     elemento: "Geral",
+    escolheElemento: true,
     circulo: 1,
     custoBase: 1,
     alcance: "Toque",
@@ -133,10 +135,12 @@ export const rituaisCatalog = [
     discente: {
       custoExtra: 2,
       desc: "Discente (+2 PE): muda o bônus de dano para +2d6. Requer 2º círculo.",
+      requisitos: { circulo: 2 },
     },
     verdadeiro: {
       custoExtra: 5,
       desc: "Verdadeiro (+5 PE): muda o bônus de dano para +4d6. Requer 3º círculo e afinidade.",
+      requisitos: { circulo: 3, afinidade: true },
     },
   },
   {
@@ -150,10 +154,12 @@ export const rituaisCatalog = [
     discente: {
       custoExtra: 2,
       desc: "Discente (+2 PE): muda para duas modificações. Requer 2º círculo.",
+      requisitos: { circulo: 2 },
     },
     verdadeiro: {
       custoExtra: 5,
       desc: "Verdadeiro (+5 PE): muda para três modificações. Requer 3º círculo e afinidade.",
+      requisitos: { circulo: 3, afinidade: true },
     },
   },
   {
@@ -167,6 +173,7 @@ export const rituaisCatalog = [
     verdadeiro: {
       custoExtra: 4,
       desc: "Verdadeiro (+4 PE): muda o alvo para “seres a sua escolha”. Requer 4º círculo.",
+      requisitos: { circulo: 4 },
     },
   },
   {
@@ -180,10 +187,12 @@ export const rituaisCatalog = [
     discente: {
       custoExtra: 3,
       desc: "Discente (+3 PE): muda o bônus para +2. Requer 3º círculo.",
+      requisitos: { circulo: 3 },
     },
     verdadeiro: {
       custoExtra: 7,
       desc: "Verdadeiro (+7 PE): muda o bônus para +3. Requer 4º círculo e afinidade.",
+      requisitos: { circulo: 4, afinidade: true },
     },
   },
   {
@@ -197,10 +206,12 @@ export const rituaisCatalog = [
     discente: {
       custoExtra: 3,
       desc: "Discente (+3 PE): muda o bônus para +2. Requer 3º círculo.",
+      requisitos: { circulo: 3 },
     },
     verdadeiro: {
       custoExtra: 7,
       desc: "Verdadeiro (+7 PE): muda o bônus para +3. Requer 4º círculo e afinidade.",
+      requisitos: { circulo: 4, afinidade: true },
     },
   },
   {
@@ -214,10 +225,12 @@ export const rituaisCatalog = [
     discente: {
       custoExtra: 2,
       desc: "Discente (+2 PE): muda o bônus para +5 em testes de ataque. Requer 2º círculo.",
+      requisitos: { circulo: 2 },
     },
     verdadeiro: {
       custoExtra: 5,
       desc: "Verdadeiro (+5 PE): muda o bônus para +5 em testes de ataque e +2 na margem de ameaça e no multiplicador de crítico. Requer 3º círculo e afinidade.",
+      requisitos: { circulo: 3, afinidade: true },
     },
   },
   {
@@ -231,10 +244,12 @@ export const rituaisCatalog = [
     discente: {
       custoExtra: 5,
       desc: "Discente (+5 PE): muda o efeito para “fornece +10 na Defesa e resistência a balístico, corte, impacto e perfuração 5”. Requer 3º círculo.",
+      requisitos: { circulo: 3 },
     },
     verdadeiro: {
       custoExtra: 9,
       desc: "Verdadeiro (+9 PE): muda o efeito para “fornece +15 na Defesa e resistência a balístico, corte, impacto e perfuração 10”. Requer 4º círculo e afinidade.",
+      requisitos: { circulo: 4, afinidade: true },
     },
   },
   {
@@ -270,6 +285,7 @@ export const rituaisCatalog = [
     verdadeiro: {
       custoExtra: 7,
       desc: "Verdadeiro (+7 PE): como discente, mas muda o dano para 8d6. Requer 3º círculo.",
+      requisitos: { circulo: 3 },
     },
   },
   {
@@ -283,10 +299,12 @@ export const rituaisCatalog = [
     discente: {
       custoExtra: 2,
       desc: "Discente (+2 PE): aumenta a cura para 5d8+5 PV. Requer 2º círculo.",
+      requisitos: { circulo: 2 },
     },
     verdadeiro: {
       custoExtra: 9,
       desc: "Verdadeiro (+9 PE): muda o alcance para “curto”, o alvo para “seres escolhidos” e aumenta a cura para 7d8+7 PV. Requer 4º círculo e afinidade com Morte.",
+      requisitos: { circulo: 4, afinidade: "Morte" },
     },
   },
   {
@@ -317,10 +335,12 @@ export const rituaisCatalog = [
     discente: {
       custoExtra: 2,
       desc: "Discente (+2 PE): muda o alvo para aliados à sua escolha. Requer 2º círculo.",
+      requisitos: { circulo: 2 },
     },
     verdadeiro: {
       custoExtra: 5,
       desc: "Verdadeiro (+5 PE): muda o alvo para aliados à sua escolha e o bônus para +5. Requer 3º círculo e afinidade.",
+      requisitos: { circulo: 3, afinidade: true },
     },
   },
   {
@@ -334,10 +354,12 @@ export const rituaisCatalog = [
     discente: {
       custoExtra: 2,
       desc: "Discente (+2 PE): muda o alcance para “curto” e o alvo para “alvos escolhidos”. Você pode entender todos os alvos afetados. Requer 2º círculo.",
+      requisitos: { circulo: 2 },
     },
     verdadeiro: {
       custoExtra: 5,
       desc: "Verdadeiro (+5 PE): muda o alcance para “pessoal” e o alvo para “você”. Em vez do normal, você pode falar, entender e escrever qualquer idioma humano. Requer 3º círculo.",
+      requisitos: { circulo: 3 },
     },
   },
   {
@@ -360,10 +382,12 @@ export const rituaisCatalog = [
     discente: {
       custoExtra: 2,
       desc: "Discente (+2 PE): muda os PV temporários recebidos para 6d6. Requer 2º círculo.",
+      requisitos: { circulo: 2 },
     },
     verdadeiro: {
       custoExtra: 5,
       desc: "Verdadeiro (+5 PE): muda o alvo para “área: esfera com 6m de raio centrada em você” e a resistência para “Fortitude reduz à metade”. Em vez do normal, você suga energia de todos os seres vivos na área, causando 3d6 pontos de dano de Morte em cada um e recebendo PV temporários iguais ao dano total causado até o final da cena. Requer 3º círculo e afinidade.",
+      requisitos: { circulo: 3, afinidade: true },
     },
   },
   {
@@ -377,10 +401,12 @@ export const rituaisCatalog = [
     discente: {
       custoExtra: 4,
       desc: "Discente (+4 PE): muda os dados de auxílio para d8. Sempre que rolar um 8 num desses dados, a entidade toma 3 pontos de sua Sanidade. Requer 4º círculo.",
+      requisitos: { circulo: 4 },
     },
     verdadeiro: {
       custoExtra: 9,
       desc: "Verdadeiro (+9 PE): muda os dados de auxílio para d12. Sempre que rolar um 12 num desses dados, a entidade toma 5 pontos de sua Sanidade. Requer 4º círculo e afinidade.",
+      requisitos: { circulo: 4, afinidade: true },
     },
   },
   {
@@ -394,10 +420,12 @@ export const rituaisCatalog = [
     discente: {
       custoExtra: 3,
       desc: "Discente (+3 PE): aumenta o número de laços para 6, e você pode escolher o alvo de cada laço, com um mínimo de dois laços por alvo. Requer 3º círculo.",
+      requisitos: { circulo: 3 },
     },
     verdadeiro: {
       custoExtra: 5,
       desc: "Verdadeiro (+5 PE): como discente, e cada laço destruído libera uma onda de choque que causa 2d6+2 pontos de dano de Energia no alvo agarrado. Requer 3º círculo e afinidade.",
+      requisitos: { circulo: 3, afinidade: true },
     },
   },
   {
@@ -415,6 +443,7 @@ export const rituaisCatalog = [
     verdadeiro: {
       custoExtra: 10,
       desc: "Verdadeiro (+10 PE): muda o alvo para até dez pessoas ou animais. Requer afinidade com Conhecimento.",
+      requisitos: { afinidade: "Conhecimento" },
     },
   },
   {
@@ -475,6 +504,7 @@ export const rituaisCatalog = [
     verdadeiro: {
       custoExtra: 5,
       desc: "Verdadeiro (+5 PE): muda o alcance para “pessoal” o alvo para “área: explosão com 6m de raio” e o dano para 8d8+8. As espirais afetam todos seres na área. Requer 3º círculo.",
+      requisitos: { circulo: 3 },
     },
   },
   {
@@ -488,10 +518,12 @@ export const rituaisCatalog = [
     discente: {
       custoExtra: 2,
       desc: "Discente (+2 PE): em vez do normal, o alvo fica exausto. Se passar na resistência, fica fatigado. Requer 2º círculo.",
+      requisitos: { circulo: 2 },
     },
     verdadeiro: {
       custoExtra: 5,
       desc: "Verdadeiro (+5 PE): como discente, mas muda o alvo para “até 5 seres”. Requer 3º círculo e afinidade com Morte.",
+      requisitos: { circulo: 3, afinidade: "Morte" },
     },
   },
   {
@@ -531,10 +563,12 @@ export const rituaisCatalog = [
     discente: {
       custoExtra: 3,
       desc: "Discente (+3 PE): muda o dano direto para 10d8 e o dano da hemorragia para 4d8. Requer 3º círculo.",
+      requisitos: { circulo: 3 },
     },
     verdadeiro: {
       custoExtra: 7,
       desc: "Verdadeiro (+7 PE): muda o alvo para você e a duração para sustentada. Enquanto o ritual durar, seus ataques corpo a corpo causam 4d8 pontos de dano de Sangue adicional e deixam o alvo com hemorragia automaticamente (como no efeito básico do ritual). O alvo ainda tem direito a um teste de Fortitude no início de seus turnos. Requer 3º círculo e afinidade.",
+      requisitos: { circulo: 3, afinidade: true },
     },
   },
   {
@@ -548,10 +582,12 @@ export const rituaisCatalog = [
     discente: {
       custoExtra: 3,
       desc: "Discente (+3 PE): além do normal, você não fica desprevenido contra perigos detectados e recebe +5 em testes de resistência contra armadilhas. Requer 3º círculo.",
+      requisitos: { circulo: 3 },
     },
     verdadeiro: {
       custoExtra: 5,
       desc: "Verdadeiro (+5 PE): muda a duração para “1 dia” e concede os mesmos benefícios de discente. Requer 4º círculo.",
+      requisitos: { circulo: 4 },
     },
   },
   {
@@ -578,6 +614,7 @@ export const rituaisCatalog = [
     verdadeiro: {
       custoExtra: 3,
       desc: "Verdadeiro (+3 PE): muda a duração para cena. Em vez do normal, nenhum som pode deixar a área, mas seres dentro da área podem falar, ouvir e conjurar rituais normalmente. Requer 3º círculo.",
+      requisitos: { circulo: 3 },
     },
   },
   {
@@ -604,6 +641,7 @@ export const rituaisCatalog = [
     verdadeiro: {
       custoExtra: 5,
       desc: "Verdadeiro (+5 PE): como em Discente, mas muda o alvo para “seres escolhidos”. Requer 3º círculo.",
+      requisitos: { circulo: 3 },
     },
   },
   {
@@ -621,6 +659,7 @@ export const rituaisCatalog = [
     verdadeiro: {
       custoExtra: 7,
       desc: "Verdadeiro (+7 PE): muda a duração para “até 3 rodadas”, permitindo que você se concentre nas duas primeiras e descarregue na terceira. Requer 4º círculo e afinidade.",
+      requisitos: { circulo: 4, afinidade: true },
     },
   },
   {
@@ -634,10 +673,12 @@ export const rituaisCatalog = [
     discente: {
       custoExtra: 2,
       desc: "Discente (+2 PE): muda o alvo para “área: linha de 30m”. Você dispara um poderoso raio que causa 6d6 pontos de dano de Energia em todos os seres e objetos livres na área. Requer 2º círculo.",
+      requisitos: { circulo: 2 },
     },
     verdadeiro: {
       custoExtra: 5,
       desc: "Verdadeiro (+5 PE): muda o alvo para “alvos escolhidos”. Em vez do normal, você dispara vários relâmpagos, um para cada alvo escolhido, causando 8d6 pontos de dano de Energia em cada. Requer 3º círculo.",
+      requisitos: { circulo: 3 },
     },
   },
   {
@@ -651,10 +692,12 @@ export const rituaisCatalog = [
     discente: {
       custoExtra: 2,
       desc: "Discente (+2 PE): muda o número de cópias para 5 (e o bônus na Defesa para +10). Requer 2º círculo.",
+      requisitos: { circulo: 2 },
     },
     verdadeiro: {
       custoExtra: 5,
       desc: "Verdadeiro (+5 PE): muda o número de cópias para 8 (e o bônus na Defesa para +16). Além do normal, toda vez que uma cópia é destruída, emite um clarão de luz. O ser que destruiu a cópia fica ofuscado por uma rodada. Requer 3º círculo.",
+      requisitos: { circulo: 3 },
     },
   },
   {
@@ -668,10 +711,12 @@ export const rituaisCatalog = [
     discente: {
       custoExtra: 2,
       desc: "Discente (+2 PE): em vez do normal, você sugere uma ação para o alvo e ele obedece. A sugestão deve ser feita de modo que pareça aceitável, a critério do mestre. Pedir que o alvo atire em seu companheiro, por exemplo, dissipa o efeito. Já sugerir a um guarda que descanse um pouco, de modo que você e seus aliados passem por ele, é aceitável. Quando o alvo executa a ação, o efeito termina. Você pode determinar uma condição específica para a sugestão: por exemplo, que o policial prenda a próxima pessoa de casaco verde que ele encontrar. Requer 2º círculo.",
+      requisitos: { circulo: 2 },
     },
     verdadeiro: {
       custoExtra: 5,
       desc: "Verdadeiro (+5 PE): afeta todos os alvos dentro do alcance. Requer 3º círculo.",
+      requisitos: { circulo: 3 },
     },
   },
   {
@@ -685,10 +730,12 @@ export const rituaisCatalog = [
     discente: {
       custoExtra: 3,
       desc: "Discente (+3 PE): muda a duração para “sustentada”. Em vez do normal, você gera uma esfera de invisibilidade. Você e todos os aliados a até 3m de você se tornam invisíveis, como no efeito normal do ritual (ainda ficam visíveis caso façam uma ação hostil). A esfera se move junto com você; qualquer coisa que saia da esfera fica visível. Requer 3º círculo.",
+      requisitos: { circulo: 3 },
     },
     verdadeiro: {
       custoExtra: 7,
       desc: "Verdadeiro (+7 PE): muda a execução para “ação padrão”, o alcance para “toque”, o alvo para “1 ser” e a duração para “sustentada”. O efeito não é dissipado caso o alvo faça um ataque ou ação hostil. Requer 4º círculo e afinidade.",
+      requisitos: { circulo: 4, afinidade: true },
     },
   },
   {
@@ -702,10 +749,12 @@ export const rituaisCatalog = [
     discente: {
       custoExtra: 2,
       desc: "Discente (+2 PE): muda a penalidade para -2d20. Requer 2º círculo.",
+      requisitos: { circulo: 2 },
     },
     verdadeiro: {
       custoExtra: 8,
       desc: "Verdadeiro (+8 PE): muda a penalidade para -2d20 e o alvo para “seres escolhidos”. Requer 3º círculo.",
+      requisitos: { circulo: 3 },
     },
   },
   {
@@ -719,6 +768,7 @@ export const rituaisCatalog = [
     verdadeiro: {
       custoExtra: 4,
       desc: "Verdadeiro (+4 PE): muda o alvo para “seres escolhidos”. Requer 4º círculo e afinidade.",
+      requisitos: { circulo: 4, afinidade: true },
     },
   },
   {
@@ -732,10 +782,12 @@ export const rituaisCatalog = [
     discente: {
       custoExtra: 5,
       desc: "Discente (+5 PE): muda a duração para “5 rodadas” e o efeito para que você não seja afetado. Requer afinidade.",
+      requisitos: { afinidade: true },
     },
     verdadeiro: {
       custoExtra: 10,
       desc: "Verdadeiro (+10 PE): muda a duração para “6 rodadas” e o efeito para que seres escolhidos dentro do alcance não sejam afetados. Requer afinidade.",
+      requisitos: { afinidade: true },
     },
   },
   {
@@ -749,10 +801,12 @@ export const rituaisCatalog = [
     discente: {
       custoExtra: 3,
       desc: "Discente (+3 PE): muda o alvo para “1 ser (exceto criaturas de Sangue)”. Requer 3º círculo.",
+      requisitos: { circulo: 3 },
     },
     verdadeiro: {
       custoExtra: 7,
       desc: "Verdadeiro (+7 PE): como Discente, e muda a duração para “1 dia”. Requer 4º círculo e afinidade.",
+      requisitos: { circulo: 4, afinidade: true },
     },
   },
   {
@@ -770,6 +824,7 @@ export const rituaisCatalog = [
     verdadeiro: {
       custoExtra: 9,
       desc: "Verdadeiro (+9 PE): muda os bônus em testes de ataque e rolagens de dano para +10 e os PV temporários para 50. Requer 4º círculo e afinidade.",
+      requisitos: { circulo: 4, afinidade: true },
     },
   },
   {
@@ -783,10 +838,12 @@ export const rituaisCatalog = [
     discente: {
       custoExtra: 2,
       desc: "Discente (+2 PE): além do normal, seus inimigos sofrem -1d20 em testes de ataque contra você. Requer 2º círculo.",
+      requisitos: { circulo: 2 },
     },
     verdadeiro: {
       custoExtra: 5,
       desc: "Verdadeiro (+5 PE): além do normal, você apura seus sentidos para perceber perigo. Você fica imune às condições surpreendido e desprevenido e recebe +10 em Defesa e Reflexos. Requer 4º círculo e afinidade.",
+      requisitos: { circulo: 4, afinidade: true },
     },
   },
   {
@@ -804,6 +861,7 @@ export const rituaisCatalog = [
     verdadeiro: {
       custoExtra: 7,
       desc: "Verdadeiro (+7 PE): muda o alcance para “pessoal”, o alvo para “você” e a duração para “cena”. Em vez do normal, a cada rodada você pode gastar uma ação padrão para tocar 1 ser e causar 4d6 pontos de dano de Sangue. Você recupera PV iguais à metade do dano causado. Requer 4º círculo.",
+      requisitos: { circulo: 4 },
     },
   },
   {
@@ -821,6 +879,7 @@ export const rituaisCatalog = [
     verdadeiro: {
       custoExtra: 10,
       desc: "Verdadeiro (+10 PE): muda o dano para 20d12+20 e o dano resistido para 4d12. Requer afinidade.",
+      requisitos: { afinidade: true },
     },
   },
   {
@@ -834,10 +893,12 @@ export const rituaisCatalog = [
     discente: {
       custoExtra: 3,
       desc: "Discente (+3 PE): se escolhar rajada mental, aumenta o dano para 10d6. Se escolher ligação telepática, em vez do normal, você cria um elo mental que permite que você gaste uma ação de movimento para ver e ouvir pelos sentidos do alvo. Um alvo involuntário pode fazer um teste de Vontade para suprimir o ritual por uma hora. Requer 3º círculo.",
+      requisitos: { circulo: 3 },
     },
     verdadeiro: {
       custoExtra: 7,
       desc: "Verdadeiro (+7 PE): se escolher rajada mental, aumenta o dano para 10d6 e muda o alvo para “seres escolhidos”. Se escolher ligação telepática, você pode criar um vínculo mental entre até 5 pessoas. Requer 4º círculo.",
+      requisitos: { circulo: 4 },
     },
   },
   {
@@ -873,6 +934,7 @@ export const rituaisCatalog = [
     verdadeiro: {
       custoExtra: 7,
       desc: "Verdadeiro (+7 PE): aumenta a área para círculo de 1km de raio. Requer 4º círculo.",
+      requisitos: { circulo: 4 },
     },
   },
   {
@@ -886,10 +948,12 @@ export const rituaisCatalog = [
     discente: {
       custoExtra: 2,
       desc: "Discente (+2 PE): muda o alcance para longo e o efeito para 4 esferas brilhantes. Cria esferas flutuantes de pura luz com 10cm de diâmetro, que você pode posicionar onde quiser dentro do alcance. Você pode enviar uma esfera à frente, outra para trás, outra para cima e manter uma perto de você, por exemplo. Uma vez por rodada, você pode mover as esferas com uma ação livre. Cada esfera ilumina uma área de 6m de raio, mas não produz calor. Se uma esfera ocupar o espaço de um ser, ele fica ofuscada e sua silhueta pode ser vista claramente (ela não recebe camuflagem por escuridão ou invisibilidade). Requer 2º círculo.",
+      requisitos: { circulo: 2 },
     },
     verdadeiro: {
       custoExtra: 5,
       desc: "Verdadeiro (+5 PE): a luz é cálida como a do sol. Dentro da área seus aliados recebem +1d20 em testes de Vontade, e seus inimigos ficam ofuscados. Requer 3º círculo.",
+      requisitos: { circulo: 3 },
     },
   },
   {
@@ -912,6 +976,7 @@ export const rituaisCatalog = [
     verdadeiro: {
       custoExtra: 4,
       desc: "Verdadeiro (+4 PE): muda a execução para 1 dia, o alcance para ilimitado e adiciona como componente ritualístico uma cuba de ouro cheia d’água e uma máscara (acessório de categoria II). Você pode realizar o mergulho mental à distância, submergindo seu rosto mascarado na água enquanto mentaliza o alvo. Para que esse ritual funcione, você precisa ter alguma informação sobre o alvo, como nome completo, e um objeto pessoal ou fotografia. Requer 4º círculo.",
+      requisitos: { circulo: 4 },
     },
   },
   {
@@ -929,6 +994,7 @@ export const rituaisCatalog = [
     verdadeiro: {
       custoExtra: 7,
       desc: "Verdadeiro (+7 PE): como a versão discente, mas muda a duração para 3 rodadas. Um ser que inicie seu turno dentro da área sofre o dano novamente. Requer 3º círculo.",
+      requisitos: { circulo: 3 },
     },
   },
   {
@@ -942,10 +1008,12 @@ export const rituaisCatalog = [
     discente: {
       custoExtra: 2,
       desc: "Discente (+2 PE): você pode escolher seres no alcance ao conjurar o ritual; eles enxergam através do efeito. Requer 2º círculo.",
+      requisitos: { circulo: 2 },
     },
     verdadeiro: {
       custoExtra: 5,
       desc: "Verdadeiro (+5 PE): além do normal, a nuvem fica espessa, quase sólida. Qualquer ser dentro dela tem seu deslocamento reduzido para 3m (independente de seu deslocamento normal) e sofre –2 em testes de ataque. Requer 3º círculo.",
+      requisitos: { circulo: 3 },
     },
   },
   {
@@ -963,6 +1031,7 @@ export const rituaisCatalog = [
     verdadeiro: {
       custoExtra: 5,
       desc: "Verdadeiro (+5 PE): muda o bônus de ataque e dano para +5 e o alvo passa a sofrer apenas metade do dano dos tipos balístico, corte, impacto e perfuração. Requer 3º círculo e afinidade.",
+      requisitos: { circulo: 3, afinidade: true },
     },
   },
   {
@@ -976,10 +1045,12 @@ export const rituaisCatalog = [
     discente: {
       custoExtra: 2,
       desc: "Discente (+2 PE): muda a execução para 1 minuto. Em vez do normal, você pode consultar os ecos fazendo uma pergunta sobre um evento que poderá acontecer até um dia no futuro. O mestre rola a chance de falha; com um resultado de 2 a 6, você recebe uma resposta, desde uma simples frase até uma profecia ou enigma. Em geral, este uso oferece pistas, indicando um caminho a tomar para descobrir a resposta que se procura. Numa falha você não recebe resposta alguma. Requer 2º círculo.",
+      requisitos: { circulo: 2 },
     },
     verdadeiro: {
       custoExtra: 5,
       desc: "Verdadeiro (+5 PE): muda a execução para 10 minutos e a duração para 5 rodadas. Em vez do normal, você consulta os ecos, podendo fazer uma pergunta por rodada, desde que ela possa ser respondida com “sim”, “não” ou “ninguém sabe”. O mestre rola a chance de falha para cada pergunta. Em caso de falha, a resposta também é “ninguém sabe”. Requer 3º círculo.",
+      requisitos: { circulo: 3 },
     },
   },
   {
@@ -997,6 +1068,7 @@ export const rituaisCatalog = [
     verdadeiro: {
       custoExtra: 7,
       desc: "Verdadeiro (+7 PE): muda o dano para 13d6. Seres reduzidos a 0 PV pelo dano do Paradoxo devem fazer um teste de Fortitude. Se falharem, são reduzidos a cinzas (morrem imediatamente). Requer 4º círculo.",
+      requisitos: { circulo: 4 },
     },
   },
   {
@@ -1014,6 +1086,7 @@ export const rituaisCatalog = [
     verdadeiro: {
       custoExtra: 5,
       desc: "Verdadeiro (+5 PE): muda o alvo para “até 5 seres” ou adiciona o seguinte comando: “Ataque. O alvo deve fazer a ação agredir contra um outro alvo a sua escolha em alcance médio, com todas as suas capacidades”. Requer 3º círculo e afinidade.",
+      requisitos: { circulo: 3, afinidade: true },
     },
   },
   {
@@ -1075,10 +1148,12 @@ export const rituaisCatalog = [
     discente: {
       custoExtra: 3,
       desc: "Discente (+3 PE): muda o alvo para até 5 seres tocados. Requer 3º círculo.",
+      requisitos: { circulo: 3 },
     },
     verdadeiro: {
       custoExtra: 6,
       desc: "Verdadeiro (+6 PE): muda o alvo para até 5 seres tocados, a resistência a dano para 10 e o bônus em testes de resistência para +10. Requer 4º círculo.",
+      requisitos: { circulo: 4 },
     },
   },
   {
@@ -1152,10 +1227,12 @@ export const rituaisCatalog = [
     discente: {
       custoExtra: 2,
       desc: "Discente (+2 PE): muda o efeito para até 8 cubos de 1,5m e a duração para sustentada. Você pode criar ilusões de imagem e som combinados, e pode criar sons complexos, odores e sensações térmicas. Também pode criar sensações táteis, como texturas; objetos ainda atravessam a ilusão, mas seres não conseguem atravessá-la sem passar em um teste de Vontade. A cada rodada, você pode usar uma ação livre para mover a imagem ou alterar o som, como aumentar o volume ou fazer com que pareça se afastar ou se aproximar, ainda dentro dos limites do efeito. Você pode, por exemplo, criar a ilusão de um fantasma que anda pela sala, controlando seus movimentos. A ilusão ainda é incapaz de causar ou sofrer dano. Quando você para de sustentar o ritual, a imagem ou som persiste por mais uma rodada antes do ritual se dissipar. Requer 2º círculo.",
+      requisitos: { circulo: 2 },
     },
     verdadeiro: {
       custoExtra: 5,
       desc: "Verdadeiro (+5 PE): você cria a ilusão de um perigo mortal. Quando o ritual é conjurado, e no início de cada um de seus turnos, um alvo interagindo com a ilusão deve fazer um teste de Vontade; se falhar, acredita que a ilusão é real e sofre 6d6 pontos de dano de Conhecimento. O alvo racionaliza o efeito sempre que falha no teste (por exemplo, acredita que o mesmo teto pode cair sobre ele várias vezes). Se um alvo passar em dois testes de Vontade seguidos, o efeito é anulado para ele. Requer 3º círculo.",
+      requisitos: { circulo: 3 },
     },
   },
   {
@@ -1173,6 +1250,7 @@ export const rituaisCatalog = [
     verdadeiro: {
       custoExtra: 7,
       desc: "Verdadeiro (+7 PE): muda o alcance para curto e o alvo para 1 ser ou objeto Enorme ou menor. Em vez do normal, cria uma esfera imóvel e tremeluzente com o tamanho do alvo e centrada nele. Nenhum ser, objeto ou efeito de dano pode passar pela esfera, embora seres possam respirar normalmente dentro dela. O alvo tem direito a um teste de Reflexos para evitar ser aprisionado. Requer 4º círculo.",
+      requisitos: { circulo: 4 },
     },
   },
   {
@@ -1246,6 +1324,7 @@ export const rituaisCatalog = [
     verdadeiro: {
       custoExtra: 7,
       desc: "Verdadeiro (+7 PE): também afeta todos os tipos de minerais e metais. Requer 4º círculo.",
+      requisitos: { circulo: 4 },
     },
   },
   {
@@ -1259,10 +1338,12 @@ export const rituaisCatalog = [
     discente: {
       custoExtra: 3,
       desc: "Discente (+3 PE): Você pode transferir até 50 pontos de vida. Requer 3º círculo.",
+      requisitos: { circulo: 3 },
     },
     verdadeiro: {
       custoExtra: 7,
       desc: "Verdadeiro (+7 PE): Você pode transferir até 100 pontos de vida. Requer 4º círculo.",
+      requisitos: { circulo: 4 },
     },
   },
   {
@@ -1280,6 +1361,7 @@ export const rituaisCatalog = [
     verdadeiro: {
       custoExtra: 7,
       desc: "Verdadeiro (+7 PE): muda o alvo para “alvos escolhidos”. Requer 4º círculo e afinidade.",
+      requisitos: { circulo: 4, afinidade: true },
     },
   },
   {
@@ -1328,10 +1410,12 @@ export const rituaisCatalog = [
     discente: {
       custoExtra: 4,
       desc: "Discente (+4 PE): muda o alvo para “1 ser”. Requer 4º círculo.",
+      requisitos: { circulo: 4 },
     },
     verdadeiro: {
       custoExtra: 11,
       desc: "Verdadeiro (+11 PE): muda o alvo para “seres escolhidos”. Requer 4º círculo e afinidade.",
+      requisitos: { circulo: 4, afinidade: true },
     },
   },
 ];

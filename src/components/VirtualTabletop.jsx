@@ -340,7 +340,7 @@ export function TabletopView({
               {onExitWorkspace && <button type="button" onClick={onExitWorkspace}>Voltar ao site</button>}
               {workspace && <button type="button" onClick={() => setOptionsOpen(true)} aria-haspopup="dialog" aria-expanded={optionsOpen}>Opções do mapa</button>}
               {combat && <button className="vt-combat-launch" type="button" aria-label="Abrir combate" aria-haspopup="dialog" aria-expanded={combatOpen} onClick={() => setCombatOpen(true)}>
-                Abrir combate <small>Rodada {combat.state?.rodada || round}</small>
+                Abrir combate <small>{combatControls.combatTurnsEnabled === false ? "Por voz" : `Rodada ${combat.state?.rodada || round}`}</small>
               </button>}
               {preview && workspace && <button type="button" onClick={() => togglePreview(false)}>Sair da prévia</button>}
               {!preview && workspaceActions}

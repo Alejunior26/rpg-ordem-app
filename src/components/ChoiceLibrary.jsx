@@ -55,7 +55,8 @@ export default function ChoiceLibrary({
               {(option.subtitle || option.elemento) && <small>{option.subtitle || option.elemento}</small>}
               {option.details && <p>{option.details}</p>}
               {option.desc && <p>{option.desc}</p>}
-              <button type="button" aria-label={`Escolher ${option.nome}`} onClick={() => changeStep(() => onSelect(option))}>Escolher</button>
+              {option.disabledReason && <p>{option.disabledReason}</p>}
+              <button type="button" disabled={Boolean(option.disabledReason)} aria-label={`Escolher ${option.nome}`} onClick={() => changeStep(() => onSelect(option))}>Escolher</button>
             </article>
           ))}
           {visible.length === 0 && <p>{emptyMessage}</p>}
