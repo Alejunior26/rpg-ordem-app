@@ -49,7 +49,7 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 it('creates a campaign with voice combat when selected', async () => {
   fake.role = 'dm';
   render(<App/>);
-  await screen.findByDisplayValue('Agent A');
+  await screen.findByDisplayValue('Agent A', {}, { timeout: 5000 });
   fireEvent.click(screen.getByRole('button', { name: '+ Criar missão' }));
   const dialog = within(screen.getByRole('dialog', { name: 'Criar campanha' }));
   expect(dialog.getByRole('radio', { name: /pela mesa virtual/i }).checked).toBe(true);

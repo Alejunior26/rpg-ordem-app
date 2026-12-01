@@ -10,6 +10,7 @@ export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [pending, setPending] = useState(false);
   const [feedback, setFeedback] = useState("");
+  const [duplicateSignup, setDuplicateSignup] = useState(false);
 
   async function submit(event) {
     event.preventDefault();
@@ -18,12 +19,23 @@ export default function LoginPage() {
     if (!address || !password) { setFeedback("Preencha o e-mail e a senha."); return; }
     if (mode === "register" && password !== confirmPassword) { setFeedback("As senhas não coincidem."); return; }
     if (mode === "register" && password.length < 6) { setFeedback("A senha deve ter pelo menos 6 caracteres."); return; }
-    setPending(true); setFeedback("");
+    setPending(true); setFeedback(""); setDuplicateSignup(false);
     try {
       const result=await (mode === "login" ? signIn(address,password) : signUp(address,password));
+      const identities = result.data?.user?.identities;
+      const isDuplicateSignup = mode === "register" &&
+        (["user_already_exists", "email_exists"].includes(result.error?.code) ||
+          (!result.error && !result.data?.session && Array.isArray(identities) && identities.length === 0));
+      if (isDuplicateSignup) {
+        setDuplicateSignup(true);
+        setFeedback("Já existe uma conta com este e-mail. Entre ou use \"Esqueci minha senha\".");
+        setPassword("");
+        setConfirmPassword("");
+        return;
+      }
       if (result.error) throw result.error;
-      if (mode === "register") {
-        setFeedback("Conta criada. Confira o e-mail de confirmação antes de entrar.");
+      if (mode === "register" && !result.data?.session) {
+        setFeedback("Se receber um e-mail de confirmação, abra o link para concluir o cadastro. Se já tem conta, entre ou use \"Esqueci minha senha\".");
         setMode("login"); setPassword(""); setConfirmPassword("");
       }
     } catch(error) {
@@ -56,7 +68,13 @@ export default function LoginPage() {
       <h1 style={styles.title}>A.S.A SYSTEM</h1>
       <p style={styles.subtitle}>{mode === "login" ? "Acesso autorizado necessário" : "Criar nova identidade"}</p>
       <label htmlFor="auth-email" className="field-label">E-mail</label>
-      <input id="auth-email" name="email" type="email" autoComplete="email" required style={styles.input} value={email} onChange={e=>setEmail(e.target.value)} />
+      <input id="auth-email" name="email" type="email" autoComplete="email" required style={styles.input} value={email} disabled={pending} onChange={e=>{
+        setEmail(e.target.value);
+        if (duplicateSignup) {
+          setDuplicateSignup(false);
+          setFeedback("");
+        }
+      }} />
       <label htmlFor="auth-password" className="field-label">Senha</label>
       <div style={styles.passwordRow}>
         <input id="auth-password" name="password" required type={showPassword ? "text" : "password"} autoComplete={mode === "login" ? "current-password" : "new-password"} style={styles.input} value={password} onChange={e=>setPassword(e.target.value)} />
@@ -66,8 +84,8 @@ export default function LoginPage() {
         <input id="auth-confirm" required type={showPassword ? "text" : "password"} autoComplete="new-password" style={styles.input} value={confirmPassword} onChange={e=>setConfirmPassword(e.target.value)} /></>}
       {feedback && <p className="auth-feedback" role="status" aria-live="polite">{feedback}</p>}
       <button type="submit" style={styles.primary} disabled={pending}>{pending ? "AGUARDE…" : mode === "login" ? "ENTRAR" : "CADASTRAR"}</button>
-      {mode === "login" && <button type="button" disabled={pending} style={styles.linkBtn} onClick={recover}>Esqueci minha senha</button>}
-      <button type="button" disabled={pending} style={styles.secondary} onClick={()=>{setMode(mode === "login" ? "register" : "login");setPassword("");setConfirmPassword("");setFeedback("");}}>{mode === "login" ? "Criar conta" : "Voltar"}</button>
+      {(mode === "login" || duplicateSignup) && <button type="button" disabled={pending} style={styles.linkBtn} onClick={recover}>Esqueci minha senha</button>}
+      <button type="button" disabled={pending} style={styles.secondary} onClick={()=>{setMode(mode === "login" ? "register" : "login");setPassword("");setConfirmPassword("");setFeedback("");setDuplicateSignup(false);}}>{mode === "login" ? "Criar conta" : duplicateSignup ? "Ir para o login" : "Voltar"}</button>
     </form>
   </div>;
 }
