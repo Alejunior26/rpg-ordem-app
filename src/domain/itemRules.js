@@ -234,6 +234,70 @@ export function getAllowedCursesForItem(item) {
   return CURSE_RULES[item.grupo] || [];
 }
 
+const shortBullets = "Balas Curtas (Pacote)";
+const longBullets = "Balas Longas (Pacote)";
+const shells = "Cartuchos (Pacote)";
+const arrows = "Flechas (Pacote)";
+const swornAmmo = "Munição Jurada";
+const calibers = new Set([shortBullets, longBullets, shells, swornAmmo]);
+const weaponAmmo = {
+  Pistola: shortBullets,
+  Revólver: shortBullets,
+  Submetralhadora: shortBullets,
+  "Fuzil de Caça": longBullets,
+  "Fuzil de Assalto": longBullets,
+  "Fuzil de Precisão": longBullets,
+  Metralhadora: longBullets,
+  Espingarda: shells,
+  Arco: arrows,
+  Besta: arrows,
+  "Arco Composto": arrows,
+  Balestra: arrows,
+  "Lança-Chamas": "Combustível (Pacote)",
+  Bazuca: "Foguete",
+};
+
+export const weaponAmmoName = weapon => Object.hasOwn(weaponAmmo, weapon.nome) ? weaponAmmo[weapon.nome] : "";
+export const canChooseAmmoCaliber = item => calibers.has(item?.nome);
+
+export function ammoFitsWeapon(weapon, ammo) {
+  const expected = weaponAmmoName(weapon);
+  if (!expected || !ammo) return false;
+  if (ammo.nome === swornAmmo) {
+    if (expected !== shortBullets && expected !== longBullets) return false;
+  } else if (ammo.nome !== expected) return false;
+  return !calibers.has(expected) ||
+    Boolean(ammo.heavyCaliber) === Boolean(weapon.modificacoes?.includes("Calibre Grosso"));
+}
+
+export function applyAmmoEffects(weapon, ammo) {
+  if (!ammoFitsWeapon(weapon, ammo) || (ammo.nome !== shortBullets && ammo.nome !== longBullets) ||
+      !ammo.modificacoes?.length) return weapon;
+  const crit = parseCrit(weapon.critico);
+  const dumDum = ammo.modificacoes.includes("Dum Dum");
+  const explosive = ammo.modificacoes.includes("Explosiva");
+  return {
+    ...weapon,
+    critico: dumDum && crit.mult ? formatCrit({ ...crit, mult: crit.mult + 1 }, weapon.critico) : weapon.critico,
+    dano: explosive ? addPlusFlatDamage(weapon.dano, "2d6") : weapon.dano,
+  };
+}
+
+export function swornAmmoAttack(weapon, ammo) {
+  if (ammo?.nome !== swornAmmo || !ammoFitsWeapon(weapon, ammo)) return null;
+  const crit = parseCrit(weapon.critico);
+  return {
+    critico: crit.margin ? formatCrit({ ...crit, margin: Math.max(1, 2 * crit.margin - 21) }, weapon.critico) : "",
+    dano: addPlusFlatDamage(weapon.dano, "6d12 de Conhecimento"),
+  };
+}
+
+export function removeInvalidAmmoLinks(inventory) {
+  const byId = new Map(inventory.map(item => [String(item.id), item]));
+  return inventory.map(item => item.ammoId && !ammoFitsWeapon(item, byId.get(String(item.ammoId)))
+    ? { ...item, ammoId: "" } : item);
+}
+
 export function applyFavoriteWeapon(item, categoryReduction, killingMachine = false) {
   if (!categoryReduction) return item;
   const weapon = { ...item, cat: Math.max(0, Number(item.cat || 0) - categoryReduction) };

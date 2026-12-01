@@ -43,12 +43,18 @@ export function trainingProgress(purchasedSteps, classe, intellect, nex) {
   const expert = purchasedSteps.filter(steps => steps.includes("expert")).length;
   const first = nex >= 35 ? perMilestone : 0;
   const second = nex >= 70 ? perMilestone : 0;
+  // Expert promotions use the same NEX 70 slots as Veteran promotions
+  // that did not fit in the NEX 35 budget.
+  const veteranFromSecond = Math.max(0, veteran - first);
+  const maxExpert = Math.max(0, second - veteranFromSecond);
+  const maxVeteran = first + second - expert;
   return {
     free,
     veteran,
     expert,
-    maxExpert: second,
-    maxVeteran: first + second - expert,
+    maxExpert,
+    maxVeteran,
+    remaining: Math.max(0, maxVeteran - veteran),
   };
 }
 

@@ -495,6 +495,37 @@ it('enforces the class and Intellect quota for skill promotions', async () => {
   expect(grade('Atletismo').value).toBe('veterano');
 });
 
+it('shows the shared NEX 70 promotion limit and allows reallocating a Veteran increase to Expert', async () => {
+  fake.sheet = {
+    nex: 70,
+    origin: 'Militar',
+    classSkillChoices: ['Luta', 'Fortitude'],
+    attrs: { FOR: 4, AGI: 4, INT: 0, VIG: 2, PRE: 0 },
+    skillStates: {
+      Pontaria: { treino: 'expert', outros: 0 },
+      Luta: { treino: 'veterano', outros: 0, trainingSteps: ['veterano'] },
+      Reflexos: { treino: 'veterano', outros: 0, trainingSteps: ['treinado', 'veterano'] },
+    },
+  };
+  render(<App />);
+  await screen.findByDisplayValue('Agent A');
+  fireEvent.click(screen.getByText('Confirmar missão e personagem'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Ver detalhado' }));
+  const grade = name => screen.getByRole('combobox', { name: `Grau de ${name}` });
+  const budget = screen.getByText('Aumentos de grau da classe').parentElement;
+
+  expect(budget.textContent).toContain('Veterano 3/3 · Expert 1/1 · 0 vagas');
+  fireEvent.change(grade('Luta'), { target: { value: 'expert' } });
+  expect(grade('Luta').value).toBe('veterano');
+  expect(screen.getByText(/Veterano e Expert compartilham as vagas do NEX 70%/)).toBeTruthy();
+
+  fireEvent.change(grade('Reflexos'), { target: { value: 'treinado' } });
+  expect(budget.textContent).toContain('Veterano 2/3 · Expert 1/2 · 1 vaga');
+  fireEvent.change(grade('Luta'), { target: { value: 'expert' } });
+  expect(grade('Luta').value).toBe('expert');
+  expect(budget.textContent).toContain('Veterano 2/2 · Expert 2/2 · 0 vagas');
+});
+
 it('offers a replacement training slot when class and origin both grant Pontaria', async () => {
   fake.sheet = {
     origin: 'Militar', originLocked: true, classSkillChoices: ['Pontaria', 'Reflexos'],
@@ -1058,6 +1089,111 @@ it('edits a saved weapon in place, using its base stats and the current A Favori
   fireEvent.click(screen.getByRole('button', { name: 'Salvar melhorias' }));
   expect(weapon.queryByText('MOD: Calibre Grosso')).toBeNull();
   expect(weapon.getByText('1d12', { exact: false })).toBeTruthy();
+});
+
+it('links an edited ammo pack to one compatible weapon and keeps its bonuses out of the saved weapon stats', async () => {
+  const shortAmmo = 'Balas Curtas (Pacote)';
+  fake.sheet = {
+    inventario: [
+      { id: 1, nome: 'Pistola', cat: 1, espacos: 1, dano: '1d12', critico: '18', acquisition: 'campo' },
+      { id: 2, nome: 'Revólver', cat: 1, espacos: 1, dano: '2d6', critico: '19/x3', acquisition: 'campo' },
+      { id: 3, nome: shortAmmo, cat: 0, espacos: 1, acquisition: 'campo' },
+      { id: 4, nome: 'Balas Longas (Pacote)', cat: 1, espacos: 1, acquisition: 'campo' },
+      { id: 5, nome: shortAmmo, cat: 0, espacos: 1, heavyCaliber: true, acquisition: 'campo' },
+    ],
+  };
+  render(<App />);
+  await screen.findByDisplayValue('Agent A');
+  fireEvent.click(screen.getByText('Confirmar missão e personagem'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Inventário' }));
+  const pistol = within(screen.getByRole('article', { name: 'Pistola' }));
+  const revolver = within(screen.getByRole('article', { name: 'Revólver' }));
+  const ammoPack = within(screen.getAllByRole('article', { name: shortAmmo })[0]);
+  const ammoSelect = pistol.getByLabelText('Munição vinculada');
+  expect([...ammoSelect.options].map(option => option.value)).toEqual(['', '3']);
+
+  fireEvent.click(ammoPack.getByRole('button', { name: `Editar melhorias de ${shortAmmo}` }));
+  fireEvent.click(screen.getByRole('checkbox', { name: /Dum Dum/ }));
+  fireEvent.click(screen.getByRole('checkbox', { name: /Explosiva/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Salvar melhorias' }));
+  fireEvent.change(ammoSelect, { target: { value: '3' } });
+
+  expect(pistol.getByText('DANO:').parentElement.textContent).toMatch(/1d12\+2d6$/);
+  expect(pistol.getByText('CRÍTICO:').parentElement.textContent).toMatch(/18\/x3$/);
+  expect(pistol.getByText('CAT I')).toBeTruthy();
+  expect(ammoPack.getByText('CAT II')).toBeTruthy();
+  expect(ammoPack.getByText('Vinculada a Pistola')).toBeTruthy();
+  expect(revolver.getByText('DANO:').parentElement.textContent).toMatch(/2d6$/);
+  expect(within(revolver.getByLabelText('Munição vinculada')).getByRole('option', { name: /em uso/ }).disabled).toBe(true);
+  await waitFor(() => {
+    const saved = fake.rpc.mock.calls.find(([name, args]) => name === 'asa_save_character' &&
+      args.p_sheet.inventario[0].ammoId === '3')?.[1].p_sheet;
+    expect(saved?.inventario[0]).toMatchObject({ ammoId: '3', dano: '1d12', critico: '18' });
+    expect(saved.inventario[2].modificacoes).toEqual(['Dum Dum', 'Explosiva']);
+  });
+
+  fireEvent.click(ammoPack.getByRole('button', { name: `Editar melhorias de ${shortAmmo}` }));
+  fireEvent.click(screen.getByRole('checkbox', { name: /Explosiva/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Salvar melhorias' }));
+  expect(ammoSelect.value).toBe('3');
+  expect(pistol.getByText('DANO:').parentElement.textContent).toMatch(/1d12$/);
+  expect(pistol.getByText('CRÍTICO:').parentElement.textContent).toMatch(/18\/x3$/);
+
+  fireEvent.click(ammoPack.getByTitle('Descartar Item'));
+  expect(ammoSelect.value).toBe('');
+  expect(pistol.getByText('DANO:').parentElement.textContent).toMatch(/1d12$/);
+  expect(pistol.getByText('CRÍTICO:').parentElement.textContent).toMatch(/18$/);
+});
+
+it('shows the sworn round as a conditional attack with a separate damage and critical preview', async () => {
+  fake.sheet = {
+    inventario: [
+      { id: 1, nome: 'Pistola', cat: 1, espacos: 1, dano: '1d12', critico: '18', ammoId: '2' },
+      { id: 2, nome: 'Munição Jurada', cat: 2, espacos: 1, acquisition: 'campo' },
+    ],
+  };
+  render(<App />);
+  await screen.findByDisplayValue('Agent A');
+  fireEvent.click(screen.getByText('Confirmar missão e personagem'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Inventário' }));
+  const pistol = within(screen.getByRole('article', { name: 'Pistola' }));
+  expect(pistol.getByLabelText('Munição vinculada').value).toBe('2');
+  expect(pistol.getByText('DANO:').parentElement.textContent).toMatch(/1d12$/);
+  fireEvent.click(pistol.getByText('Disparo contra o alvo jurado'));
+  expect(pistol.getByText('Ataque +10 · Crítico 15/x2 · Dano 1d12+6d12 de Conhecimento')).toBeTruthy();
+});
+
+it('edits saved protection and accessory upgrades without losing equipped skill choices', async () => {
+  fake.sheet = {
+    prestigio: 100,
+    inventario: [
+      { id: 1, nome: 'Proteção Leve', cat: 1, espacos: 2, equipped: true, acquisition: 'campo' },
+      { id: 2, nome: 'Vestimenta', cat: 1, espacos: 1, equipped: true, skillBonusSkill: 'Investigação', acquisition: 'campo' },
+    ],
+  };
+  render(<App />);
+  await screen.findByDisplayValue('Agent A');
+  fireEvent.click(screen.getByText('Confirmar missão e personagem'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Inventário' }));
+  const armor = within(screen.getByRole('article', { name: 'Proteção Leve' }));
+  const clothing = within(screen.getByRole('article', { name: 'Vestimenta' }));
+
+  fireEvent.click(armor.getByRole('button', { name: 'Editar melhorias de Proteção Leve' }));
+  fireEvent.click(screen.getByRole('checkbox', { name: /Reforçada/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Salvar melhorias' }));
+  expect(armor.getByText('MOD: Reforçada')).toBeTruthy();
+  expect(armor.getByText('3 ESPAÇOS')).toBeTruthy();
+  expect(armor.getByRole('button', { name: 'Desequipar Proteção Leve' })).toBeTruthy();
+
+  fireEvent.click(clothing.getByRole('button', { name: 'Editar melhorias de Vestimenta' }));
+  fireEvent.click(screen.getByRole('checkbox', { name: /Função Adicional/ }));
+  fireEvent.change(screen.getByLabelText('Perícia da Função Adicional'), { target: { value: 'Medicina' } });
+  fireEvent.click(screen.getByRole('checkbox', { name: /^Defesa/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Salvar melhorias' }));
+  expect(clothing.getByLabelText('Perícia de Vestimenta').value).toBe('Investigação');
+  expect(clothing.getByLabelText('Perícia da Função Adicional').value).toBe('Medicina');
+  expect(clothing.getByText(/MALDIÇÃO: Defesa/)).toBeTruthy();
+  expect(clothing.getByRole('button', { name: 'Desequipar Vestimenta' })).toBeTruthy();
 });
 
 it('removes obsolete weapon damage from Vibrante and Senciente while keeping Lancinante', async () => {

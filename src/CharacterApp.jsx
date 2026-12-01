@@ -52,13 +52,19 @@ import {
   ELEMENT_COLORS,
   MOD_FULL_DESC,
   OPPRESSOR_ELEMENTS,
+  ammoFitsWeapon,
+  applyAmmoEffects,
   applyFavoriteWeapon,
   applyItemCurses,
   applyItemModifications,
+  canChooseAmmoCaliber,
   getAllowedCursesForItem,
   getAllowedModsForItem,
   inventoryItemDescription,
+  removeInvalidAmmoLinks,
   repairLegacyCurseDamage,
+  swornAmmoAttack,
+  weaponAmmoName,
 } from "./domain/itemRules";
 import { useDialogFocus } from "./hooks/useDialogFocus";
 import { useMissionCombat } from "./hooks/useMissionCombat";
@@ -170,6 +176,11 @@ function itemLibraryGroup(group) {
 }
 
 const itemsByName = new Map(itemsCatalog.map(item => [item.nome, item]));
+
+function canEditItemUpgrades(item) {
+  const base = itemsByName.get(item.nome);
+  return getAllowedModsForItem(base).length > 0 || getAllowedCursesForItem(base).length > 0 || canChooseAmmoCaliber(base);
+}
 
 const favoriteWeaponNames = new Set(itemsCatalog.filter(item =>
   item.grupo.startsWith("Armas ") || ["Arcabuz dos Moretti", "Coletora"].includes(item.nome)
@@ -719,6 +730,7 @@ export default function AppContent() {
   const [itemRitualElement, setItemRitualElement] = useState("");
   const [itemCastDrafts, setItemCastDrafts] = useState({});
   const [draftItemSkills, setDraftItemSkills] = useState({});
+  const [draftHeavyCaliber, setDraftHeavyCaliber] = useState(false);
   const [modsSelecionadas, setModsSelecionadas] = useState([]);
   const [maldicoesSelecionadas, setMaldicoesSelecionadas] = useState([]);
   const [infoModal, setInfoModal] = useState(null);
@@ -992,8 +1004,8 @@ export default function AppContent() {
     setItemCastDrafts({});
     if (typeof data.prestigio === "number") setPrestigio(data.prestigio);
     if (Array.isArray(data.inventario)) {
-      setInventario(data.inventario.filter(item => item.nome !== "Coronhada")
-        .map(item => repairLegacyCurseDamage(item, itemsByName.get(item.nome))));
+      setInventario(removeInvalidAmmoLinks(data.inventario.filter(item => item.nome !== "Coronhada")
+        .map(item => repairLegacyCurseDamage(item, itemsByName.get(item.nome)))));
     }
   }
 
@@ -1422,7 +1434,7 @@ export default function AppContent() {
   }, [upgradeBase, modsSelecionadas, maldicoesSelecionadas, itemRitual, itemRitualElement]);
   const draftSkillFields = previewItem ? equipmentSkillFields({ ...previewItem, ...draftItemSkills }) : [];
   const draftSkillBonus = draftSkillFields.some(choice => choice.requiredForEquip);
-  const canEquipDraft = draftSkillBonus && !equipmentSlotFull(previewItem) &&
+  const canEquipDraft = editingItemId === null && draftSkillBonus && !equipmentSlotFull(previewItem) &&
     draftSkillFields.every(choice => !choice.requiredForEquip || draftItemSkills[choice.field]);
 
   useEffect(() => {
@@ -1989,11 +2001,12 @@ export default function AppContent() {
     setItemRitual("");
     setItemRitualElement("");
     setDraftItemSkills({});
+    setDraftHeavyCaliber(false);
     setModsSelecionadas([]);
     setMaldicoesSelecionadas([]);
   }
 
-  function editWeaponUpgrades(itemId) {
+  function editItemUpgrades(itemId) {
     const item = inventario.find(candidate => candidate.id === itemId);
     const catalogItem = item && itemsByName.get(item.nome);
     if (!catalogItem) return;
@@ -2005,21 +2018,26 @@ export default function AppContent() {
     setMaldicoesSelecionadas(item.maldicoes || []);
     setItemRitual(item.curseRitual || "");
     setItemRitualElement(item.curseRitualElement || "");
-    setDraftItemSkills({});
+    setDraftItemSkills(Object.fromEntries(equipmentSkillFields(item).map(({ field }) => [field, item[field] || ""])));
+    setDraftHeavyCaliber(Boolean(item.heavyCaliber));
   }
 
   function saveInventoryDraft() {
     if (!previewItem || itemLimitError) return;
     const upgrades = {
       ...previewItem,
-      ...(favoriteWeaponNames.has(previewItem.nome) && { upgradeBase }),
+      ...(canEditItemUpgrades(previewItem) && { upgradeBase }),
+      ...(canChooseAmmoCaliber(previewItem) && { heavyCaliber: draftHeavyCaliber }),
+      ...Object.fromEntries(draftSkillFields.map(({ field }) => [field, draftItemSkills[field] || ""])),
       modificacoes: modsSelecionadas,
       maldicoes: maldicoesSelecionadas,
       curseRitual: previewItem.curseRitual || "",
       curseRitualElement: previewItem.curseRitualElement || "",
     };
     if (editingItem) {
-      setInventario(previous => previous.map(item => item.id === editingItem.id ? { ...item, ...upgrades } : item));
+      const needsSkill = draftSkillFields.some(choice => choice.requiredForEquip && !draftItemSkills[choice.field]);
+      setInventario(previous => removeInvalidAmmoLinks(previous.map(item => item.id === editingItem.id
+        ? { ...item, ...upgrades, ...(item.equipped && needsSkill && { equipped: false }) } : item)));
       if (editingItem.curseRitual !== upgrades.curseRitual || editingItem.curseRitualElement !== upgrades.curseRitualElement) {
         setItemCastDrafts(previous => ({ ...previous, [editingItem.id]: {} }));
       }
@@ -2027,7 +2045,6 @@ export default function AppContent() {
       const item = {
         id: Date.now(),
         ...upgrades,
-        ...Object.fromEntries(draftSkillFields.map(({ field }) => [field, draftItemSkills[field] || ""])),
         ...(canEquipDraft && { equipped: true }),
         acquisition: itemAcquisition,
       };
@@ -2035,6 +2052,51 @@ export default function AppContent() {
       if (willFavoritePreview) setFavoriteWeaponId(String(item.id));
     }
     resetInventoryDraft();
+  }
+
+  function setWeaponAmmo(weaponId, ammoId) {
+    setInventario(previous => {
+      const weapon = previous.find(item => item.id === weaponId);
+      if (!weapon) return previous;
+      if (ammoId) {
+        const ammo = previous.find(item => String(item.id) === ammoId);
+        if (!ammoFitsWeapon(weapon, ammo) || previous.some(item => item !== weapon && String(item.ammoId) === ammoId)) {
+          return previous;
+        }
+      }
+      return previous.map(item => item === weapon ? { ...item, ammoId } : item);
+    });
+  }
+
+  function renderAmmoControl(weapon, linkedAmmo) {
+    const expected = weaponAmmoName(weapon);
+    if (!expected) return null;
+    const options = inventario.filter(item => ammoFitsWeapon(weapon, item));
+    const swornAttack = swornAmmoAttack(weapon, linkedAmmo);
+    return (
+      <div className="sheet-rule-fields sheet-item-skill-choices">
+        <label>Munição vinculada
+          <select value={linkedAmmo ? String(linkedAmmo.id) : ""} onChange={event => setWeaponAmmo(weapon.id, event.target.value)}>
+            <option value="">Sem vínculo</option>
+            {options.map((ammo, index) => {
+              const inUse = inventario.some(item => item.id !== weapon.id && String(item.ammoId) === String(ammo.id));
+              const label = [ammo.nome, ...(ammo.modificacoes || []), ammo.heavyCaliber && "Calibre grosso"].filter(Boolean).join(" · ");
+              return <option key={ammo.id} value={String(ammo.id)} disabled={inUse}>
+                {label}{options.filter(other => other.nome === ammo.nome).length > 1 ? ` · item ${index + 1}` : ""}{inUse ? " · em uso" : ""}
+              </option>;
+            })}
+          </select>
+        </label>
+        {!options.length && <small>Na mochila, adicione {expected}{canChooseAmmoCaliber({ nome: expected }) &&
+          weapon.modificacoes?.includes("Calibre Grosso") ? " de calibre grosso" : ""}.</small>}
+        {swornAttack && <details className="sheet-weapon-attack">
+          <summary>Disparo contra o alvo jurado</summary>
+          <p>{["Ataque +10", swornAttack.critico && `Crítico ${swornAttack.critico}`, swornAttack.dano && `Dano ${swornAttack.dano}`].filter(Boolean).join(" · ")}</p>
+          <small>{itemsByName.get(linkedAmmo.nome).desc} Os dados extras não são multiplicados no crítico.</small>
+        </details>}
+        {linkedAmmo?.modificacoes?.includes("Explosiva") && <small>Os +2d6 extras da munição Explosiva não são multiplicados no crítico.</small>}
+      </div>
+    );
   }
 
   function renderFavoriteWeaponControl() {
@@ -2148,9 +2210,12 @@ export default function AppContent() {
       flashSkillsError(`Você excedeu as perícias livres. Limite atual: ${freeChoicesAllowed}.`);
       return;
     }
-    if ((proposed.expert > proposed.maxExpert || proposed.veteran > proposed.maxVeteran) &&
-        (proposed.expert > training.expert || proposed.veteran > training.veteran)) {
-      flashSkillsError("A ficha atingiu o limite de aumentos de Grau de Treinamento.");
+    if ((proposed.expert > training.expert && proposed.expert > proposed.maxExpert) ||
+        (proposed.veteran > training.veteran && proposed.veteran > proposed.maxVeteran)) {
+      const sharedLimit = nex >= 70
+        ? " Veterano e Expert compartilham as vagas do NEX 70%. Para redistribuir, reduza outro aumento primeiro."
+        : "";
+      flashSkillsError(`A ficha atingiu o limite de aumentos de Grau de Treinamento.${sharedLimit}`);
       return;
     }
     setSkillsError("");
@@ -4906,7 +4971,7 @@ export default function AppContent() {
               {nex >= 35 && (
                 <p className="sheet-training-budget">
                   <strong>Aumentos de grau da classe</strong> · Veterano {training.veteran}/{training.maxVeteran}
-                  {nex >= 70 && ` · Expert ${training.expert}/${training.maxExpert}`}
+                  {nex >= 70 && ` · Expert ${training.expert}/${training.maxExpert} · ${training.remaining} ${training.remaining === 1 ? "vaga" : "vagas"}`}
                 </p>
               )}
               <div
@@ -6163,6 +6228,13 @@ export default function AppContent() {
                   </div>
                 )}
 
+                {canChooseAmmoCaliber(previewItem) && (
+                  <label className="sheet-favorite-choice">
+                    <input type="checkbox" checked={draftHeavyCaliber} onChange={event => setDraftHeavyCaliber(event.target.checked)} />
+                    Munição de calibre grosso
+                  </label>
+                )}
+
                 {draftSkillFields.length > 0 && (
                   <div className="sheet-rule-fields sheet-item-skill-choices">
                     {draftSkillFields.map(choice => renderEquipmentSkillChoice(choice, draftItemSkills,
@@ -6242,7 +6314,11 @@ export default function AppContent() {
                     A mochila está vazia. Solicite equipamentos para a Ordem.
                   </div>
                 )}
-                {effectiveInventory.map((item) => {
+                {effectiveInventory.map((entry) => {
+                  const linkedAmmo = entry.ammoId ? inventario.find(ammo =>
+                    String(ammo.id) === String(entry.ammoId) && ammoFitsWeapon(entry, ammo)) : undefined;
+                  const item = applyAmmoEffects(entry, linkedAmmo);
+                  const linkedWeapon = inventario.find(weapon => String(weapon.ammoId) === String(item.id) && ammoFitsWeapon(weapon, item));
                   const description = inventoryItemDescription(item);
                   return (
                   <article
@@ -6303,7 +6379,7 @@ export default function AppContent() {
                         </span>
                         <button
                           onClick={() => {
-                            setInventario(previous => previous.filter(existing => existing.id !== item.id));
+                            setInventario(previous => removeInvalidAmmoLinks(previous.filter(existing => existing.id !== item.id)));
                             if (String(item.id) === favoriteWeaponId) setFavoriteWeaponId("");
                             if (item.id === editingItemId) resetInventoryDraft();
                           }}
@@ -6321,15 +6397,16 @@ export default function AppContent() {
                       </div>
                     </div>
                     {renderItemRitual(item)}
-                    {favoriteWeaponNames.has(item.nome) && (
-                      getAllowedModsForItem(itemsByName.get(item.nome)).length > 0 ||
-                      getAllowedCursesForItem(itemsByName.get(item.nome)).length > 0
-                    ) && (
+                    {canEditItemUpgrades(item) && (
                       <button type="button" className="sheet-edit-upgrades" style={styles.btnStep}
-                        aria-label={`Editar melhorias de ${item.nome}`} onClick={() => editWeaponUpgrades(item.id)}>
+                        aria-label={`Editar melhorias de ${item.nome}`} onClick={() => editItemUpgrades(item.id)}>
                         Editar melhorias
                       </button>
                     )}
+                    {(item.heavyCaliber || linkedWeapon) && (
+                      <small>{[item.heavyCaliber && "Calibre grosso", linkedWeapon && `Vinculada a ${linkedWeapon.nome}`].filter(Boolean).join(" · ")}</small>
+                    )}
+                    {renderAmmoControl(item, linkedAmmo)}
                     {Array.isArray(item.modificacoes) &&
                       item.modificacoes.length > 0 && (
                         <div
