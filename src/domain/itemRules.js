@@ -33,37 +33,19 @@ export const MOD_RULES = {
   "Munição:Balas Longas (Pacote)": ["Dum Dum", "Explosiva"],
 };
 
-export const MOD_EFFECTS = {
-  Alongada: "+2 em testes de ataque.",
-  "Calibre Grosso": "Aumenta o dano em mais um dado do mesmo tipo.",
-  Compensador: "Anula penalidade por rajadas.",
-  Certeira: "+2 em testes de ataque.",
-  Cruel: "+2 em rolagens de dano.",
-  Discreta: "+5 em Crime para ocultar e -1 espaço.",
-  "Ferrolho Automático": "A arma se torna automática.",
-  "Mira Laser": "+2 na margem de ameaça.",
-  "Mira Telescópica": "Aumenta alcance em uma categoria e melhora Ataque Furtivo.",
-  Perigosa: "+2 na margem de ameaça.",
-  Silenciador: "Reduz em -10 a penalidade de Furtividade após atacar.",
-  Tática: "Pode sacar como ação livre.",
-  "Visão de Calor": "Ignora camuflagem.",
-  "Dum Dum": "+1 no multiplicador de crítico.",
-  Explosiva: "+2d6 de dano.",
-};
-
 export const MOD_FULL_DESC = {
-  Antibombas: "+5 em resistência contra efeitos de área. Exclusiva de proteção pesada.",
-  Blindada: "Eleva a RD física da proteção pesada a 5 e aumenta o espaço ocupado em 1.",
-  Reforçada: "+2 de Defesa e +1 espaço. Incompatível com Discreta na mesma proteção.",
-  Aprimorado: "Eleva para +5 o bônus de perícia ao qual for aplicado.",
+  Antibombas: "A proteção pesada recebe tratamento contra calor, clarões e estilhaços. Você ganha +5 em testes de resistência contra efeitos de área. Disponível apenas para proteção pesada.",
+  Blindada: "Placas de aço e cerâmica elevam de 2 para 5 a resistência da proteção pesada a dano balístico, corte, impacto e perfuração. A proteção ocupa 1 espaço a mais. Disponível apenas para proteção pesada.",
+  Reforçada: "Aumenta em +2 a Defesa fornecida pela proteção e faz o item ocupar 1 espaço a mais. Uma proteção com Discreta não pode receber Reforçada.",
+  Aprimorado: "Eleva para +5 o bônus de perícia fornecido pelo acessório. Se o acessório tiver Função Adicional, você pode aplicar Aprimorado novamente para elevar também o bônus dessa segunda perícia.",
   "Aprimorado (função adicional)": "Eleva para +5 o bônus da perícia concedida por Função Adicional.",
   Discreto: "Ocupa 1 espaço a menos. Concede +5 em Crime para ocultar o acessório, mesmo sem treinamento.",
   "Função Adicional": "Oferece +2 em outra perícia escolhida com a aprovação do mestre.",
-  Instrumental: "Permite usar o acessório como um kit da perícia escolhida.",
+  Instrumental: "Ao aplicar esta modificação, escolha uma perícia. O acessório também pode ser usado como um kit dessa perícia.",
   Alongada:
     "Com um cano mais longo, que aumenta a precisão dos disparos, a arma fornece +2 nos testes de ataque.",
   "Calibre Grosso":
-    "A arma é modificada para disparar munição de maior calibre, aumentando seu dano em mais um dado do mesmo tipo. Armas com esta modificação precisam usar munição específica de calibre grosso.",
+    "A arma causa um dado de dano adicional do mesmo tipo e exige munição de calibre grosso. Essa munição tem a mesma categoria da munição comum correspondente e só pode ser usada em armas com Calibre Grosso.",
   Compensador:
     "Apenas para armas automáticas. Um sistema de amortecimento reduz o coice da arma, anulando a penalidade em testes de ataque por disparar rajadas.",
   Certeira:
@@ -73,15 +55,15 @@ export const MOD_FULL_DESC = {
   Discreta:
     "Ocupa 1 espaço a menos e concede +5 em Crime para ocultar o item, mesmo sem treinamento. Entre as proteções, só se aplica à proteção leve.",
   "Ferrolho Automático":
-    "O mecanismo de ação da arma é modificado para disparar várias vezes em sequência. A arma se torna automática.",
+    "A arma se torna automática. Você pode disparar um tiro único normalmente ou uma rajada. A rajada impõe −1d20 no teste de ataque e causa um dado de dano adicional do mesmo tipo.",
   "Mira Laser":
     "Um laser interno ajuda disparos mais letais. Aumenta a margem de ameaça em +2.",
   "Mira Telescópica":
-    "A arma possui uma luneta para disparos de longa distância. Aumenta o alcance da arma em uma categoria e permite usar Ataque Furtivo em qualquer alcance.",
+    "A luneta aumenta o alcance da arma em uma categoria, de curto para médio, de médio para longo ou de longo para extremo. Também permite usar Ataque Furtivo em qualquer alcance, cumprindo os demais requisitos da habilidade.",
   Perigosa:
     "A arma possui impacto terrível. Aumenta a margem de ameaça em +2.",
   Silenciador:
-    "Um silenciador reduz em -10 a penalidade em Furtividade para se esconder no mesmo turno em que atacou com arma de fogo.",
+    "Ao tentar se esconder no mesmo turno em que atacou com esta arma de fogo, reduza em 2d20 a penalidade do teste de Furtividade. A penalidade usual de −3d20 passa a −1d20.",
   Tática:
     "A arma possui acessórios que facilitam manuseio. Você pode sacar a arma como ação livre.",
   "Visão de Calor":
@@ -158,36 +140,21 @@ export const CURSE_RULES = {
   ],
 };
 
-export const CURSE_EFFECTS = {
-  Antielemento: "Pode gastar 2 PE para causar +4d8 contra elemento alvo.",
-  "Ritualística": "Armazena ritual e descarrega ao acertar ataque.",
-  Empuxo: "Arremessável e retorna; +1 dado ao arremessar.",
-  Energética: "Gasto de 2 PE: +5 ataque, ignora RD e dano de Energia.",
-  Lancinante: "A arma causa +1d8 de dano de Sangue.",
-  Vibrante: "A arma causa +1d8 de dano de Energia.",
-  Senciente: "A arma pode atacar sozinha ao seu lado.",
-  Consumidora: "Pode gastar 2 PE para deixar alvo imóvel por 1 rodada.",
-  Erosiva: "A arma causa +1d8 de dano de Morte.",
-  Repulsora: "+2 Defesa empunhada; bloqueio com +5 adicional por 2 PE.",
-  Predadora: "Ignora camuflagem/cobertura leves e duplica margem de ameaça.",
-  Sanguinária: "Causa sangramento cumulativo e gera PV temporários em crítico.",
-};
-
 export const CURSE_FULL_DESC = {
-  Abascanta: "+5 em resistência a rituais. Uma vez por cena, reaja pagando o custo em PE do ritual para devolvê-lo ao conjurador.",
-  Profética: "RD 10 de Conhecimento. Gaste 2 PE para repetir um teste de resistência.",
-  Sombria: "+5 em Furtividade e ignora a penalidade de carga nessa perícia. Uma ação de movimento e 1 PE disfarçam a proteção como roupa comum.",
+  Abascanta: "Você recebe +5 em testes de resistência contra rituais. Uma vez por cena, quando for alvo de um ritual, pode gastar uma reação e PE iguais ao custo do ritual para refleti-lo ao conjurador. A DT e os demais efeitos se mantêm, e você toma as decisões exigidas pelo ritual.",
+  Profética: "A proteção concede resistência a dano de Conhecimento 10. Quando fizer um teste de resistência, você pode gastar 2 PE para rolá-lo de novo.",
+  Sombria: "Você recebe +5 em Furtividade e ignora a penalidade de carga nessa perícia. Com uma ação de movimento e 1 PE, pode dar à proteção a aparência de uma roupa comum. Ela conserva suas propriedades, incluindo Defesa, espaços ocupados e penalidades em perícias.",
   Cinética: "+2 de Defesa e RD 2 em proteção leve ou escudo, ou RD 5 em proteção pesada.",
   Lépida: "+10 em Atletismo e +3 m de deslocamento. Por 2 PE, até o fim do turno, ignora terreno difícil, escala à velocidade terrestre e ignora dano de quedas de até 9 m.",
-  Voltaica: "RD 10 de Energia. Uma ação de movimento e 2 PE ativam arcos que causam 2d6 de Energia aos seres adjacentes no fim de seus turnos até a cena acabar.",
+  Voltaica: "A proteção concede resistência a dano de Energia 10. Com uma ação de movimento e 2 PE, você ativa arcos elétricos até o fim da cena. No fim de cada um dos seus turnos, os arcos causam 2d6 de dano de Energia a todos os seres adjacentes.",
   Letárgica: "+2 de Defesa e chance de ignorar dano extra de crítico ou ataque furtivo: 25% em proteção leve ou escudo, 50% em proteção pesada.",
   Repulsiva: "RD 10 de Morte. Uma ação de movimento e 2 PE fazem seus atacantes corpo a corpo sofrerem 2d8 de Morte pelo resto da cena.",
   Regenerativa: "RD 10 de Sangue. Uma ação de movimento e 1 PE recuperam 1d12 PV.",
   Sádica: "No início do turno, ganha +1 em ataque e dano por cada 10 de dano sofrido desde o fim do seu turno anterior.",
   Carisma: "+1 em Presença, sem aumentar PE.",
-  "Conjuração": "Carrega um ritual de 1º círculo. Empunhe o item para conjurá-lo como se o conhecesse. Se já o conhece, paga 1 PE a menos.",
+  "Conjuração": "O acessório contém um ritual de 1º círculo. Enquanto estiver empunhando o item, você pode conjurá-lo como se o conhecesse. Se já conhece o ritual, o custo diminui em 1 PE. A conjuração pelo item dispensa gestos e componentes. Formas avançadas exigem o custo adicional e o cumprimento dos pré-requisitos.",
   "Escudo Mental": "RD mental 10.",
-  "Reflexão": "Uma vez por rodada, pague o custo em PE de um ritual que tem você como alvo para refleti-lo ao conjurador.",
+  "Reflexão": "Uma vez por rodada, quando for alvo de um ritual, você pode gastar PE iguais ao custo dele para refleti-lo ao conjurador. A DT e os demais efeitos se mantêm, e você toma as decisões exigidas pelo ritual.",
   Sagacidade: "+1 em Intelecto, sem conceder perícias nem graus de treinamento.",
   Defesa: "+5 de Defesa.",
   Destreza: "+1 em Agilidade.",
@@ -196,21 +163,21 @@ export const CURSE_FULL_DESC = {
   "Disposição": "+1 em Vigor.",
   Pujança: "+1 em Força.",
   Vitalidade: "+15 PV após um dia de uso.",
-  ...Object.fromEntries(elementalProtection.map(([name, element]) => [name, `RD 10 de ${element}.`])),
+  ...Object.fromEntries(elementalProtection.map(([name, element]) => [name, `Você recebe resistência a dano de ${element} 10. Para efeitos das regras de itens amaldiçoados, o acessório conta como um item de ${element}.`])),
   Antielemento:
-    "A arma é letal contra criaturas de um elemento. Quando ataca uma criatura desse elemento, você pode gastar 2 PE. Se fizer isso e acertar o ataque, causa +4d8 pontos de dano.",
+    "A arma é letal contra criaturas de um elemento específico. Ao atacar uma criatura desse elemento, você pode gastar 2 PE. Se acertar, causa +4d8 de dano. Para sortear o elemento afetado, role 1d4. 1 é Conhecimento, 2 é Energia, 3 é Morte e 4 é Sangue.",
   "Ritualística":
-    "Você pode armazenar na arma um ritual que tenha como alvo um ser ou que afete uma área, gastando os PE normalmente. O ritual fica guardado e pode ser descarregado como ação livre quando você acerta um ataque.",
+    "Você pode armazenar na arma um ritual que tenha um ser como alvo ou afete uma área, pagando os PE da conjuração. O efeito fica guardado até você acertar um ataque com a arma e decidir descarregá-lo como ação livre. O ser atingido vira o alvo do ritual ou o centro da área. Depois de descarregar, você pode armazenar outro ritual.",
   Senciente:
-    "Você pode gastar uma ação de movimento e 2 PE para imbuir a arma com uma fagulha de sua consciência. A arma flutua ao seu lado e, uma vez por rodada, ataca um ser em alcance curto (ou no alcance da arma, o que for maior).",
+    "Com uma ação de movimento e 2 PE, a arma passa a flutuar ao seu lado. Uma vez por rodada, ela ataca um ser à sua escolha usando as mesmas estatísticas que teria se você a empunhasse. O alcance é curto ou o alcance da arma, o que for maior. No início de cada turno seu, gaste 1 PE para mantê-la flutuando. Se o pagamento não for feito, ela cai. Você pode pegá-la no ar com uma ação de movimento e soltá-la como ação livre para que volte a flutuar.",
   Empuxo:
-    "A arma ganha a capacidade de ser arremessada em alcance curto (ou aumenta uma categoria se já era arremessável), causa mais um dado de dano do mesmo tipo quando usada assim e retorna voando para você. Somente armas corpo a corpo podem receber essa maldição.",
+    "Disponível apenas para armas corpo a corpo. A arma pode ser arremessada em alcance curto. Se já for arremessável, seu alcance sobe uma categoria. Ao arremessá-la, acrescente um dado de dano do mesmo tipo. Após o ataque, ela retorna no mesmo turno e pegá-la exige uma reação.",
   Energética:
-    "Você pode gastar 2 PE por ataque para transformar a arma (ou munição) em Energia pura. Neste ataque, recebe +5 em testes de ataque, ignora resistência a dano e converte todo o dano para Energia.",
+    "Você pode gastar 2 PE por ataque para transformar em Energia pura a arma, exceto a empunhadura, ou a munição disparada. Nesse ataque, você recebe +5 no teste de ataque, ignora resistência a dano e converte todo o dano para Energia. Armas corpo a corpo iluminam como uma lâmpada e a munição assume a forma de feixes luminosos de plasma.",
   Vibrante:
     "A arma vibra com um fluxo de Energia. Você recebe a habilidade Ataque Extra da trilha Operações Especiais do combatente; se já a possui, o custo para usá-la diminui em -1 PE.",
   Consumidora:
-    "A arma drena a entropia dos seres. Quando ataca, você pode gastar 2 PE. Se fizer isso e acertar, o alvo fica imóvel por uma rodada.",
+    "Alvos atingidos ficam lentos até o fim da cena. Ao atacar, você também pode gastar 2 PE para deixar o alvo imóvel por uma rodada se acertar.",
   Erosiva:
     "A arma acelera o envelhecimento dos alvos, causando +1d8 de dano de Morte. Quando ataca, você pode gastar 2 PE. Se acertar, a vítima sofre 2d4 de dano de Morte no início dos turnos pelas próximas duas rodadas.",
   Repulsora:
@@ -218,9 +185,9 @@ export const CURSE_FULL_DESC = {
   Lancinante:
     "A arma inflige ferimentos terríveis, causando +1d8 de dano de Sangue. Este dado é multiplicado em acertos críticos.",
   Predadora:
-    "A arma anula penalidades por camuflagem e cobertura leves. Se for à distância, o alcance aumenta em uma categoria. Além disso, a margem de ameaça da arma duplica.",
+    "A arma anula as penalidades por camuflagem leve e cobertura leve. Se for uma arma de ataque à distância, seu alcance aumenta em uma categoria. Ela também dobra a margem de ameaça. Aplique a duplicação antes dos bônus que aumentam a margem.",
   Sanguinária:
-    "Os ferimentos causados pela arma se rasgam além da área acertada. O alvo fica sangrando e o sangramento é cumulativo. Em acerto crítico, você recebe 2d10 PV temporários.",
+    "Os ferimentos causados pela arma se rasgam além da área acertada. Um ser atingido fica sangrando. Sangramento causado pela arma é cumulativo — um ser atingido duas vezes sofre 2d6 pontos de dano de sangramento por rodada. Além disso, quando você faz um acerto crítico com a arma ela drena o sangue derramado, o que deixa o alvo fraco e concede a você 2d10 pontos de vida temporários.",
 };
 
 export const CURSE_ELEMENT = {
@@ -331,6 +298,17 @@ export function formatCrit({ margin, mult }, original) {
   return `${margin}/x${mult}`;
 }
 
+const modificationSection = "Modificações aplicadas:\n";
+const curseSection = "Maldições aplicadas:\n";
+const modificationLabel = name => name;
+const curseLabel = name => CURSE_ELEMENT[name] ? `${name} (${CURSE_ELEMENT[name]})` : name;
+
+function appendUpgradeNotes(description, heading, upgrades, descriptions, label) {
+  if (!upgrades.length) return description;
+  const notes = upgrades.map(name => `${label(name)}. ${descriptions[name] || ""}`.trimEnd());
+  return [description, heading + notes.join("\n\n")].filter(Boolean).join("\n\n").trim();
+}
+
 export function applyItemModifications(baseItem, selectedMods) {
   const item = { ...baseItem };
   const crit = parseCrit(item.critico);
@@ -372,50 +350,80 @@ export function applyItemModifications(baseItem, selectedMods) {
   });
 
   item.critico = formatCrit(crit, item.critico);
-  if (selectedMods.length) {
-    const fullModsText = selectedMods
-      .map((m) => `${m}. ${MOD_FULL_DESC[m] || MOD_EFFECTS[m] || ""}`)
-      .join("\n\n");
-    item.desc =
-      `${item.desc || ""}\n\nModificações aplicadas:\n${fullModsText}`.trim();
-  }
+  if (selectedMods.length) item.desc = appendUpgradeNotes(item.desc, modificationSection, selectedMods, MOD_FULL_DESC, modificationLabel);
   item.modificacoes = selectedMods;
   return item;
 }
 
+function refreshUpgradeNotes(description, heading, upgrades, descriptions, label) {
+  const knownUpgrades = upgrades.filter(name => Object.hasOwn(descriptions, name));
+  if (!knownUpgrades.length) return description;
+
+  const paragraphs = description.split("\n\n");
+  const sectionIndex = paragraphs.findIndex(paragraph => paragraph.startsWith(heading));
+  if (sectionIndex === -1) {
+    return appendUpgradeNotes(description, heading, knownUpgrades, descriptions, label);
+  }
+
+  // Keep the base description and any item-specific notes outside this section.
+  const nextSection = paragraphs.findIndex((paragraph, index) => index > sectionIndex &&
+    [modificationSection, curseSection, "Ritual de Conjuração:", "Ritual do selo:"].some(prefix => paragraph.startsWith(prefix)));
+  const end = nextSection === -1 ? paragraphs.length : nextSection;
+  const notes = paragraphs.slice(sectionIndex, end);
+  notes[0] = notes[0].slice(heading.length);
+  for (const name of knownUpgrades) {
+    const index = notes.findIndex(note => note.startsWith(`${label(name)}. `) || note.startsWith(`${name}. `));
+    const current = `${label(name)}. ${descriptions[name]}`;
+    if (index === -1) notes.push(current);
+    else notes[index] = current;
+  }
+  return [...paragraphs.slice(0, sectionIndex), heading + notes.filter(Boolean).join("\n\n"), ...paragraphs.slice(end)].join("\n\n");
+}
+
+export function inventoryItemDescription(item) {
+  const withModifications = refreshUpgradeNotes(item.desc || "", modificationSection,
+    item.modificacoes || [], MOD_FULL_DESC, modificationLabel);
+  return refreshUpgradeNotes(withModifications, curseSection, item.maldicoes || [], CURSE_FULL_DESC, curseLabel);
+}
+
+const curseDamageElements = new Map([["Lancinante", "Sangue"], ["Erosiva", "Morte"]]);
+const obsoleteCurseDamageElements = new Map([["Vibrante", "Energia"], ["Senciente", "Conhecimento"]]);
+
+function addCurseDamage(item, element) {
+  item.dano = addPlusFlatDamage(item.dano, "1d8");
+  item.tipo = item.tipo ? `${item.tipo} + ${element}` : element;
+}
+
+export function repairLegacyCurseDamage(item, catalogItem) {
+  const curses = item.maldicoes || [];
+  if (!curses.some(name => obsoleteCurseDamageElements.has(name))) return item;
+  if (!item.upgradeBase && !catalogItem) return item;
+
+  const base = { ...catalogItem, ...item.upgradeBase };
+  const modified = applyItemModifications(base, item.modificacoes || []);
+  const legacy = { ...modified };
+  const corrected = { ...modified };
+  for (const curse of curses) {
+    const element = curseDamageElements.get(curse);
+    const legacyElement = element || obsoleteCurseDamageElements.get(curse);
+    if (legacyElement) addCurseDamage(legacy, legacyElement);
+    if (element) addCurseDamage(corrected, element);
+  }
+
+  // Match the obsolete calculation before adjusting a saved field, so custom stats are preserved.
+  const damage = item.dano === legacy.dano ? corrected.dano : item.dano;
+  const type = item.tipo === legacy.tipo ? corrected.tipo : item.tipo;
+  return damage === item.dano && type === item.tipo ? item : { ...item, dano: damage, tipo: type };
+}
+
 export function applyItemCurses(baseItem, selectedCurses) {
   const item = { ...baseItem };
-  const notes = [];
   selectedCurses.forEach((curse, index) => {
     item.cat = Number(item.cat || 0) + (index === 0 ? 2 : 1);
-    if (curse === "Lancinante") {
-      item.dano = addPlusFlatDamage(item.dano, "1d8");
-      item.tipo = item.tipo ? `${item.tipo} + Sangue` : "Sangue";
-    }
-    if (curse === "Vibrante") {
-      item.dano = addPlusFlatDamage(item.dano, "1d8");
-      item.tipo = item.tipo ? `${item.tipo} + Energia` : "Energia";
-    }
-    if (curse === "Senciente") {
-      item.dano = addPlusFlatDamage(item.dano, "1d8");
-      item.tipo = item.tipo ? `${item.tipo} + Conhecimento` : "Conhecimento";
-    }
-    if (curse === "Erosiva") {
-      item.dano = addPlusFlatDamage(item.dano, "1d8");
-      item.tipo = item.tipo ? `${item.tipo} + Morte` : "Morte";
-    }
-    notes.push(CURSE_FULL_DESC[curse] || CURSE_EFFECTS[curse] || curse);
+    const element = curseDamageElements.get(curse);
+    if (element) addCurseDamage(item, element);
   });
-  if (notes.length) {
-    const fullCurseText = selectedCurses
-      .map((c) => {
-        const el = CURSE_ELEMENT[c];
-        return `${c}${el ? ` (${el})` : ""}. ${CURSE_FULL_DESC[c] || CURSE_EFFECTS[c] || ""}`;
-      })
-      .join("\n\n");
-    item.desc =
-      `${item.desc || ""}\n\nMaldições aplicadas:\n${fullCurseText}`.trim();
-  }
+  if (selectedCurses.length) item.desc = appendUpgradeNotes(item.desc, curseSection, selectedCurses, CURSE_FULL_DESC, curseLabel);
   item.maldicoes = selectedCurses;
   return item;
 }

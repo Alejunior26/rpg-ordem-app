@@ -8,10 +8,10 @@ export const modules = [
 export function chromeLoad(installed) {
   return installed.reduce((total, key) => total + (modules[key]?.load || 0), 0);
 }
-export default function ChromePanel({ gear, setGear, base, san, setSan, nex, setNex }) {
+export default function ChromePanel({ gear, setGear, base, effectiveCap, san, setSan, nex, setNex }) {
   const [pending, setPending] = useState(null);
   const load = chromeLoad(gear.installed);
-  const cap = base - load * 4;
+  const cap = effectiveCap ?? base - load * 4;
   const drain = load >= 5 ? 3 : load >= 3 ? 2 : Number(load > 0);
   const dt = [0, 15, 18, 20][drain];
   const change = (patch) => setGear({ ...gear, ...patch });

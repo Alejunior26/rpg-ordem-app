@@ -1,7 +1,23 @@
-import { NEX_VALUES } from "../data/gameData";
+import { NEX_VALUES, trilhasData } from "../data/gameData";
 
 const occultistCircleNex = [25, 55, 85];
 const powerCircleNex = [45, 75];
+
+const exclusiveTrailRituals = new Set(
+  Object.values(trilhasData).flatMap(trails => Object.values(trails).flatMap(abilities =>
+    abilities.filter(ability => ability.ritualExclusivo).map(ability => ability.ritualConcedido)))
+);
+
+export const isExclusiveTrailRitual = name => exclusiveTrailRituals.has(name);
+
+export function trailRitualGrants({ classe, trilha, nex, versatileTrail }) {
+  const active = (trilhasData[classe]?.[trilha] || []).filter(ability => ability.nex <= nex && ability.ritualConcedido);
+  const grants = new Map(active.map(ability => [ability.ritualConcedido, { ability: ability.nome, nex: ability.nex }]));
+  if (nex >= 50 && versatileTrail?.ritualConcedido && !grants.has(versatileTrail.ritualConcedido)) {
+    grants.set(versatileTrail.ritualConcedido, { ability: versatileTrail.nome, nex: 50 });
+  }
+  return grants;
+}
 
 export function maxRitualCircle(nex, occultist) {
   const thresholds = occultist ? occultistCircleNex : powerCircleNex;
@@ -70,17 +86,25 @@ export function ritualCanReact(ritual, form) {
 }
 
 export function ritualChoosesElement(ritual) {
-  return ritual.escolheElemento ?? (ritual.nome === "Amaldiçoar Arma" && ritual.elemento === "Geral");
+  return ritual?.escolheElemento ?? (ritual?.nome === "Amaldiçoar Arma" && ritual.elemento === "Geral");
 }
 
-export function ritualCastingRules(ritual, form, { maxCircle, activeAffinity, chosenElement, peLimit }) {
+export function sealRitualCircle(item) {
+  return Number(/^Selos Paranormais · ([1-4])º círculo$/u.exec(item?.nome)?.[1] || 0);
+}
+
+export function ritualCastingRules(ritual, form, { maxCircle, activeAffinity, chosenElement, peLimit, source }) {
   const choosesElement = ritualChoosesElement(ritual);
   const element = choosesElement ? chosenElement : ritual.elemento;
   const variant = form === "basico" ? null : ritual[form];
   if (form !== "basico" && (!["discente", "verdadeiro"].includes(form) || !variant)) {
     return { element, cost: ritual.custoBase, reason: "Esta forma não está disponível para o ritual." };
   }
-  const cost = ritual.custoBase + (variant?.custoExtra || 0);
+  const extra = variant?.custoExtra || 0;
+  const ordinaryCost = ritual.custoBase + extra;
+  const cost = source?.kind === "seal" ? extra
+    : source?.kind === "accessory" && source.known ? Math.max(1, ordinaryCost - 1) : ordinaryCost;
+  const minimum = source?.kind === "seal" ? 0 : ritual.custoBase;
   // A dev server can serve an older catalog with prerequisites only in the description.
   const requirementText = variant?.desc?.match(/\bRequer\s+([^.]+)/i)?.[1] || "";
   const describedCircle = Number(requirementText.match(/([1-4])\s*[º°]\s*círculo/i)?.[1]) || 0;
@@ -89,12 +113,13 @@ export function ritualCastingRules(ritual, form, { maxCircle, activeAffinity, ch
   const requiredAffinity = describedAffinity?.[1] || variant?.requisitos?.afinidade || Boolean(describedAffinity);
   const affinityElement = requiredAffinity === true ? element : requiredAffinity;
   const reasons = [];
-  if (requiredCircle > maxCircle) reasons.push(`Requer acesso ao ${requiredCircle}º círculo.`);
+  if (source?.kind === "seal" && variant && !source.known) reasons.push("Para usar uma forma avançada do selo, é preciso conhecer o ritual.");
+  if ((!source || variant) && requiredCircle > maxCircle) reasons.push(`Requer acesso ao ${requiredCircle}º círculo.`);
   if (choosesElement && !element) reasons.push("Escolha o elemento do ritual.");
   if (requiredAffinity && affinityElement && activeAffinity !== affinityElement) {
     reasons.push(`Requer afinidade ativa com ${affinityElement}.`);
   }
-  if (cost > Math.max(peLimit, ritual.custoBase)) reasons.push(`Custa ${cost} PE e o limite por conjuração é ${peLimit} PE.`);
+  if (cost > Math.max(peLimit, minimum)) reasons.push(`Custa ${cost} PE e o limite por conjuração é ${peLimit} PE.`);
   return { element, cost, reason: reasons.join(" ") };
 }
 
