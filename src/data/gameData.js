@@ -2369,6 +2369,8 @@ export const trilhasData = {
       {
         nex: 99,
         nome: "Canalizar o Medo",
+        ritualConcedido: "Canalizar o Medo",
+        ritualExclusivo: true,
         desc: "Você aprende o ritual Canalizar o Medo.",
       },
     ],
@@ -2391,6 +2393,8 @@ export const trilhasData = {
       {
         nex: 99,
         nome: "Medo Tangível",
+        ritualConcedido: "Medo Tangível",
+        ritualExclusivo: true,
         desc: "Você aprende o ritual Medo Tangível.",
       },
     ],
@@ -2413,6 +2417,8 @@ export const trilhasData = {
       {
         nex: 99,
         nome: "Conhecendo o Medo",
+        ritualConcedido: "Conhecendo o Medo",
+        ritualExclusivo: true,
         desc: "Você aprende o ritual Conhecendo o Medo.",
       },
     ],
@@ -2435,6 +2441,8 @@ export const trilhasData = {
       {
         nex: 99,
         nome: "Presença do Medo",
+        ritualConcedido: "Presença do Medo",
+        ritualExclusivo: true,
         desc: "Você aprende o ritual Presença do Medo.",
       },
     ],
@@ -2442,6 +2450,7 @@ export const trilhasData = {
       {
         nex: 10,
         nome: "Lâmina Maldita",
+        ritualConcedido: "Amaldiçoar Arma",
         desc: "Você aprende o ritual Amaldiçoar Arma. Se já o conhece, pode gastar +1 PE quando o lança para reduzir seu tempo de conjuração para movimento. Além disso, quando conjura esse ritual, você pode usar Ocultismo, em vez de Luta ou Pontaria, para testes de ataque com a arma amaldiçoada.",
       },
       {
@@ -2457,6 +2466,8 @@ export const trilhasData = {
       {
         nex: 99,
         nome: "Lâmina do Medo",
+        ritualConcedido: "Lâmina do Medo",
+        ritualExclusivo: true,
         desc: "Você aprende o ritual Lâmina do Medo.",
       },
     ],
@@ -2499,7 +2510,7 @@ export const classBaseAbilities = {
       nex: 35,
       nome: "Grau de Treinamento",
       tipo: "progressão",
-      desc: "Aumente o grau de treinamento de 3 + Int perícias.",
+      desc: "Aumente o grau de treinamento de 2 + Int perícias.",
     },
     {
       nex: 50,
@@ -2517,7 +2528,7 @@ export const classBaseAbilities = {
       nex: 70,
       nome: "Grau de Treinamento",
       tipo: "progressão",
-      desc: "Aumente novamente o grau de treinamento de 3 + Int perícias.",
+      desc: "Aumente novamente o grau de treinamento de 2 + Int perícias.",
     },
     {
       nex: 80,
@@ -2574,7 +2585,7 @@ export const classBaseAbilities = {
       nex: 35,
       nome: "Grau de Treinamento",
       tipo: "progressão",
-      desc: "Aumente o grau de treinamento de 3 + Int perícias.",
+      desc: "Aumente o grau de treinamento de 5 + Int perícias.",
     },
     {
       nex: 50,
@@ -2592,7 +2603,7 @@ export const classBaseAbilities = {
       nex: 70,
       nome: "Grau de Treinamento",
       tipo: "progressão",
-      desc: "Aumente novamente o grau de treinamento de 3 + Int perícias.",
+      desc: "Aumente novamente o grau de treinamento de 5 + Int perícias.",
     },
     {
       nex: 80,

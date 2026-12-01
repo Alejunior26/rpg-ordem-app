@@ -136,5 +136,5 @@ export function useMissionCombat(missionId) {
     } catch { patch({ error: 'Não foi possível carregar ações anteriores. Tente novamente.' }); }
     finally { scope.history = false; patch({ historyBusy: false }); }
   }
-  return { ...(snapshot.scope === scope ? snapshot : empty), action, spendEffort, appendLogs, refresh, loadMoreLogs };
+  return { ...(snapshot.scope === scope ? snapshot : empty), action, spendEffort, acceptState: accept, appendLogs, refresh, loadMoreLogs };
 }

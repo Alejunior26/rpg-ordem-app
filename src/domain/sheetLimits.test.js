@@ -1,6 +1,42 @@
 import { expect, it } from "vitest";
-import { maxRitualCircle, requisitionError, ritualCastingRules, ritualLearningError, ritualLearningSlots } from "./sheetLimits";
-import { rituaisCatalog } from "../data/gameData";
+import { isExclusiveTrailRitual, maxRitualCircle, requisitionError, ritualCastingRules, ritualLearningError, ritualLearningSlots, trailRitualGrants } from "./sheetLimits";
+import { rituaisCatalog, trilhasData } from "../data/gameData";
+
+it("applies the 1 PE floor to accessories and charges only the upgrade of a known seal", () => {
+  const ritual = rituaisCatalog.find(entry => entry.nome === "Arma Atroz");
+  const context = { maxCircle: 2, peLimit: 6 };
+  const accessory = { ...context, source: { kind: "accessory", known: true } };
+  expect(ritualCastingRules(ritual, "basico", accessory)).toMatchObject({ cost: 1, reason: "" });
+  expect(ritualCastingRules(ritual, "discente", accessory)).toMatchObject({ cost: 2, reason: "" });
+  const seal = { ...context, source: { kind: "seal", known: false } };
+  expect(ritualCastingRules(ritual, "basico", { ...seal, maxCircle: 0 })).toMatchObject({ cost: 0, reason: "" });
+  expect(ritualCastingRules(ritual, "discente", seal).reason).toContain("conhecer");
+  expect(ritualCastingRules(ritual, "discente", { ...seal, source: { kind: "seal", known: true } }))
+    .toMatchObject({ cost: 2, reason: "" });
+});
+
+it.each([
+  ["Conduíte", "Canalizar o Medo"],
+  ["Flagelador", "Medo Tangível"],
+  ["Graduado", "Conhecendo o Medo"],
+  ["Intuitivo", "Presença do Medo"],
+  ["Lâmina Paranormal", "Lâmina do Medo"],
+])("grants the exclusive ritual for %s at NEX 99 only", (trilha, ritual) => {
+  expect(isExclusiveTrailRitual(ritual)).toBe(true);
+  expect(trailRitualGrants({ classe: "Ocultista", trilha, nex: 95 }).has(ritual)).toBe(false);
+  expect(trailRitualGrants({ classe: "Ocultista", trilha, nex: 99 }).get(ritual)).toMatchObject({ nex: 99 });
+});
+
+it("grants only Lâmina Maldita through Versatilidade", () => {
+  const versatileTrail = trilhasData.Ocultista["Lâmina Paranormal"][0];
+  const settings = { classe: "Ocultista", trilha: "Conduíte", versatileTrail };
+  expect(trailRitualGrants({ ...settings, nex: 45 }).size).toBe(0);
+  expect(trailRitualGrants({ ...settings, nex: 50 }).get("Amaldiçoar Arma"))
+    .toEqual({ ability: "Lâmina Maldita", nex: 50 });
+  expect(trailRitualGrants({ ...settings, nex: 99 }).has("Lâmina do Medo")).toBe(false);
+  expect(isExclusiveTrailRitual("Amaldiçoar Arma")).toBe(false);
+  expect(isExclusiveTrailRitual("Cinerária")).toBe(false);
+});
 
 it("uses different NEX thresholds for class rituals and Aprender Ritual", () => {
   expect([24,25,55,85].map(nex => maxRitualCircle(nex, true))).toEqual([1,2,3,4]);

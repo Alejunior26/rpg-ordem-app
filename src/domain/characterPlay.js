@@ -3,7 +3,27 @@ export const STARTING_AFFINITY = { element: "", active: false };
 export const STARTING_HEALTH = { condition: "normal", scene: "", round: 0, turns: 0 };
 export const STARTING_REST = { quality: "normal", slept: false, relaxed: false, companions: 0, favoriteMeal: false, other: 0 };
 
+export function applyParanormalSanityLoss(sanity, loss, permanentLoss, unscarredCap) {
+  const current = Math.min(sanity.current, unscarredCap - sanity.permanentLoss);
+  return {
+    ...sanity,
+    current: Math.max(0, current - loss - permanentLoss),
+    permanentLoss: sanity.permanentLoss + permanentLoss,
+  };
+}
+
 const resistanceSkills = ["Fortitude", "Reflexos", "Vontade"];
+
+export function characterResourceCaps({ rule, attrs, level, origin, transcends, tough, bloodOfIron, effortPerLevel }) {
+  const advances = level - 1;
+  return {
+    pv: rule.pvBase + attrs.VIG + advances * (rule.pvNivel + attrs.VIG) +
+      level * (Number(origin === "Desgarrado") + Number(tough) + 2 * Number(bloodOfIron)),
+    pe: rule.peBase + attrs.PRE + advances * (rule.peNivel + attrs.PRE) +
+      level * effortPerLevel + (origin === "Universitário" ? Math.ceil(level / 2) : 0),
+    san: rule.sanBase + (advances - transcends) * rule.sanNivel + (origin === "Vítima" ? level : 0),
+  };
+}
 
 export function passiveSkillBonuses(skill, powers, bloodOfIronAffinity) {
   return [

@@ -35,6 +35,7 @@ beforeAll(async () => {
   await db.exec(readFileSync(new URL('./migrations/20261130005823_admin_character_mission_links.sql',import.meta.url),'utf8'));
   await db.exec(readFileSync(new URL('./migrations/20261130193703_campaign_combat_turn_effort.sql',import.meta.url),'utf8'));
   await db.exec(readFileSync(new URL('./migrations/20261130194756_character_power_locks.sql',import.meta.url),'utf8'));
+  await db.exec(readFileSync(new URL('./migrations/20261201020651_cast_ritual_from_inventory.sql',import.meta.url),'utf8'));
 });
 afterAll(async()=>{await db?.close();});
 describe('campaign migration and authorization',()=>{
@@ -180,4 +181,33 @@ it('keeps voice campaigns playable while enforcing and resetting PE in automated
   expect((await spend(2,'ability',9,3))[0].result.character.sheet_json.peAtual).toBe(2);
   expect((await as(a,'select acao from asa_combat_log where mission_id=$1',[tracked])).map(row=>row.acao))
     .toEqual(['Usou ação [-1 PE]','Usou ação [-1 PE]','Usou ação [-3 PE]','Usou ação [-2 PE]']);
+});
+
+it('charges only the extra PE of an advanced seal in combat and consumes a seal exactly once', async()=>{
+  const campaign = id(70), sheetId = id(71), independent = id(72);
+  const item = { id: 12, nome: 'Selos Paranormais · 1º círculo', curseRitual: 'Arma Atroz' };
+  await db.query("insert into missions(id,name,created_by) values($1,'Seals',$2)", [campaign,admin]);
+  await db.query('insert into asa_mission_members values ($1,$2)', [campaign,a]);
+  await db.query("insert into characters(id,owner_id,mission_id,name,sheet_json) values ($1,$2,$3,'Ritual Agent',$4),($5,$2,null,'Independent Seal',$6)", [
+    sheetId,a,campaign,JSON.stringify({nex:30,peAtual:8,rituaisSelecionados:['Arma Atroz'],inventario:[item]}),
+    independent,JSON.stringify({nex:5,peAtual:0,inventario:[item]}),
+  ]);
+  const use = (user, character, revision, version, form, cost, roll) =>
+    as(user,"select asa_cast_item_ritual($1,'12',$2,$3,'Arma Atroz',$4,$5,false,$6,'Ativou selo') as result",
+      [character,revision,version,form,cost,roll]);
+  await expect(use(b,independent,0,null,'basico',0,21)).rejects.toThrow(/not owned/);
+  await expect(use(a,independent,0,null,'basico',0,20)).rejects.toThrow(/occultism/);
+  await expect(use(a,independent,0,null,'discente',2,25)).rejects.toThrow(/occultism/);
+  const [basic] = await use(a,independent,0,null,'basico',0,21);
+  expect(basic.result.character.sheet_json).toMatchObject({peAtual:0,inventario:[]});
+  await expect(use(a,independent,1,null,'basico',0,21)).rejects.toThrow(/item unavailable/);
+
+  await action(a,'READ',{},null,campaign);
+  await action(a,'JOIN',{userId:a,characterId:sheetId},0,campaign);
+  await expect(use(a,sheetId,0,1,'discente',2,null)).rejects.toThrow(/eligible turn/);
+  await action(admin,'SET_ORDER',{order:[a]},1,campaign);
+  const [advanced] = await use(a,sheetId,0,2,'discente',2,null);
+  expect(advanced.result.character.sheet_json).toMatchObject({peAtual:6,inventario:[]});
+  expect(advanced.result.state.turn_effort[a]).toEqual({ total:2, ability:0 });
+  expect((await as(a,'select acao from asa_combat_log where mission_id=$1',[campaign]))).toEqual([{ acao:'Ativou selo [-2 PE]' }]);
 });
