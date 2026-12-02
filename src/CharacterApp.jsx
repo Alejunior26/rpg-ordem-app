@@ -11,7 +11,8 @@ import {
   powersFromOtherClasses, rankSteps, resolvePowerTraining, skillEntitlements, skillProgress, trainingGrades, validParanormalChoices,
 } from "./domain/powerChoices";
 import { categoryLabels, isExclusiveTrailRitual, requisitionError, ritualCanReact, ritualCastingRules, ritualChoosesElement, ritualLearningError, ritualLearningSlots, sealRitualCircle, trailRitualGrants, turnEffortError } from "./domain/sheetLimits";
-import ChromePanel, { chromeLoad } from "./components/ChromePanel";
+import ChromePanel from "./components/ChromePanel";
+import { chromeCount, chromeLoad, chromeSanCap, chromeSkillBonuses, chromeSkillDice, normalizeChromeGear } from "./domain/chrome";
 import { useAuth } from "./auth/AuthProvider";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "./lib/supabase";
@@ -188,6 +189,9 @@ function canEditItemUpgrades(item) {
 
 const favoriteWeaponNames = new Set(itemsCatalog.filter(item =>
   item.grupo.startsWith("Armas ") || ["Arcabuz dos Moretti", "Coletora"].includes(item.nome)
+).map(item => item.nome));
+const paranormalToolNames = new Set(itemsCatalog.filter(item =>
+  ["Itens Paranormais", CURSED_ITEM_GROUP].includes(item.grupo) && Number(item.cat) > 0
 ).map(item => item.nome));
 
 const trainingGradeNames = { destreinado: "Destreinado", treinado: "Treinado", veterano: "Veterano", expert: "Expert" };
@@ -591,6 +595,8 @@ export default function AppContent() {
   const [pvAtual, setPvAtual] = useState(STARTING_RESOURCES.pvAtual);
   const [peAtual, setPeAtual] = useState(STARTING_RESOURCES.peAtual);
   const [gear,setGear] = useState({installed:[], origin:"", chips:0});
+  const [chromeSkillContext, setChromeSkillContext] = useState({});
+  const [chromeCheck, setChromeCheck] = useState({ skill: "", result: "" });
   const [{ current: sanAtual, permanentLoss: sanPermanentLoss, checks: paranormalChecks }, setSanity] =
     useState({ current: STARTING_RESOURCES.sanAtual, permanentLoss: 0, checks: [] });
   const [paranormalNotice, setParanormalNotice] = useState("");
@@ -614,6 +620,8 @@ export default function AppContent() {
   const [trilha, setTrilha] = useState(rulesByClass.Combatente.defaultTrilha);
   const [favoriteWeaponId, setFavoriteWeaponId] = useState("");
   const [favoriteOnAdd, setFavoriteOnAdd] = useState(false);
+  const [paranormalToolItemId, setParanormalToolItemId] = useState("");
+  const [paranormalToolOnAdd, setParanormalToolOnAdd] = useState(false);
   const [classSkillChoices, setClassSkillChoices] = useState(["", ""]);
   const [skillStates, setSkillStates] = useState(createDefaultSkillState);
 
@@ -900,6 +908,7 @@ export default function AppContent() {
       classe: "Combatente",
       trilha: rulesByClass.Combatente.defaultTrilha,
       favoriteWeaponId: "",
+      paranormalToolItemId: "",
       classSkillChoices: ["", ""],
       skillStates: createDefaultSkillState(),
       selectedPowers: [],
@@ -939,6 +948,7 @@ export default function AppContent() {
       classe,
       trilha,
       favoriteWeaponId,
+      paranormalToolItemId,
       classSkillChoices,
       skillStates,
       selectedPowers,
@@ -982,7 +992,9 @@ export default function AppContent() {
     if (data.attrs) setAttrs(data.attrs);
     if (typeof data.pvAtual === "number") setPvAtual(data.pvAtual);
     if (typeof data.peAtual === "number") setPeAtual(data.peAtual);
-    setGear({...data.gear,installed:Array.isArray(data.gear?.installed)?data.gear.installed.filter(i=>[0,1,2].includes(i)):[]});
+    setGear(normalizeChromeGear(data.gear));
+    setChromeSkillContext({});
+    setChromeCheck({ skill: "", result: "" });
     setSanity({
       current: typeof data.sanAtual === "number" ? data.sanAtual : STARTING_RESOURCES.sanAtual,
       permanentLoss: Number.isSafeInteger(data.sanPermanentLoss) ? Math.max(0, data.sanPermanentLoss) : 0,
@@ -1001,6 +1013,8 @@ export default function AppContent() {
     if (data.trilha) setTrilha(data.trilha);
     setFavoriteWeaponId(data.favoriteWeaponId == null ? "" : String(data.favoriteWeaponId));
     setFavoriteOnAdd(false);
+    setParanormalToolItemId(data.paranormalToolItemId == null ? "" : String(data.paranormalToolItemId));
+    setParanormalToolOnAdd(false);
     if (Array.isArray(data.classSkillChoices)) setClassSkillChoices(data.classSkillChoices);
     const loadedSkills = { ...createDefaultSkillState(), ...data.skillStates };
     const { automatic } = skillEntitlements(data.origin, data.classe || "Combatente", data.classSkillChoices || [], data.attrs?.INT || 0);
@@ -1580,6 +1594,7 @@ export default function AppContent() {
     classe,
     trilha,
     favoriteWeaponId,
+    paranormalToolItemId,
     classSkillChoices,
     skillStates,
     selectedPowers,
@@ -1620,54 +1635,6 @@ export default function AppContent() {
     : versatileTrail?.nome === "A Favorita" ? 1 : 0;
   const favoriteOptions = inventario.filter(item => favoriteWeaponNames.has(item.nome));
   const favorite = favoriteOptions.find(item => String(item.id) === favoriteWeaponId);
-  const effectiveInventory = favoriteDiscount && favorite
-    ? inventario.map(item => item === favorite ? applyFavoriteWeapon(item, favoriteDiscount, killingMachine) : item)
-    : inventario;
-  const editingItem = editingItemId === null ? null : inventario.find(item => item.id === editingItemId);
-  const canFavoritePreview = Boolean(!editingItem && favoriteDiscount && previewItem && favoriteWeaponNames.has(previewItem.nome));
-  const willFavoritePreview = canFavoritePreview && favoriteOnAdd;
-  const previewIsFavorite = willFavoritePreview || Boolean(editingItem && editingItem === favorite);
-  const effectivePreview = previewItem && previewIsFavorite
-    ? applyFavoriteWeapon(previewItem, favoriteDiscount, killingMachine) : previewItem;
-
-  function countRequisitions(items) {
-    const counts = { I: 0, II: 0, III: 0, IV: 0 };
-    for (const item of items) {
-      if (item.acquisition === "campo") continue;
-      const category = categoryLabels[item.cat];
-      if (category && category !== "0") counts[category]++;
-    }
-    return counts;
-  }
-  const categoriasUsadas = countRequisitions(effectiveInventory);
-  const requisitionCounts = willFavoritePreview ? countRequisitions(inventario)
-    : editingItem ? countRequisitions(effectiveInventory.filter(item => item.id !== editingItem.id))
-    : categoriasUsadas;
-  const inventoryOverLimit = Object.keys(categoriasUsadas).some(category => categoriasUsadas[category] > patenteInfo.limite[category])
-    || effectiveInventory.some(item => item.acquisition !== "campo" && Number(item.cat) > 4);
-  let itemLimitError = "";
-  if (previewItem && maldicoesSelecionadas.includes("Conjuração") && !itemRitual) {
-    itemLimitError = "Escolha o ritual de 1º círculo do acessório.";
-  } else if (previewItem?.curseRitual && ritualChoosesElement(ritualsByName.get(previewItem.curseRitual)) && !itemRitualElement) {
-    itemLimitError = "Escolha o elemento gravado no item.";
-  } else if (previewItem && itemBaseSelecionado.unico && inventario.some(item => item.nome === previewItem.nome && item.id !== editingItemId)) {
-    itemLimitError = "Esta ficha já carrega esse item único.";
-  } else if (effectivePreview && itemAcquisition === "ordem") {
-    const currentCategory = effectiveInventory.find(item => item.id === editingItemId)?.cat;
-    if (!editingItem && itemBaseSelecionado.grupo === CURSED_ITEM_GROUP && !canUseCursedItems) {
-      itemLimitError = "A requisição de itens amaldiçoados exige a patente de Agente Especial ou superior.";
-    } else if (!editingItem || effectivePreview.cat !== currentCategory) {
-      itemLimitError = requisitionError(effectivePreview.cat, requisitionCounts, patenteInfo.limite);
-    }
-  }
-
-  if (!itemLimitError && previewItem) {
-    const novaCarga = cargaAtual - Number(editingItem?.espacos || 0) + Number(previewItem.espacos || 0);
-    const limite = 2 * (capacidadeBase + (temMochilaMilitar || previewItem.nome === "Mochila Militar" ? 2 : 0));
-    if (novaCarga > limite && novaCarga > cargaAtual) {
-      itemLimitError = `O item elevaria a carga a ${novaCarga} espaços. O máximo é ${limite}.`;
-    }
-  }
   const grantedRituals = trailRitualGrants({ classe, trilha, nex, versatileTrail });
   const learnedRituals = rituaisSelecionados.filter(name => !isExclusiveTrailRitual(name));
   const knownRituals = [...new Set([...learnedRituals, ...grantedRituals.keys()])];
@@ -1707,6 +1674,64 @@ export default function AppContent() {
   const candidates = [...classEntries.map(entry => ({ ...entry, power: classPowerList.find(power => power.nome === entry.name) })),
     ...expandedCandidates].filter(entry => entry.power);
   const validClassEntries = eligibleClassChoices(candidates);
+  const hasParanormalTools = validClassEntries.some(entry => entry.name === "Ferramentas Paranormais");
+  const paranormalTools = inventario.filter(item => paranormalToolNames.has(item.nome));
+  const discountedTool = hasParanormalTools ? paranormalTools.find(item => String(item.id) === paranormalToolItemId) : undefined;
+
+  function inventoryBenefits(item, useFavorite = true, useTool = true) {
+    let effective = useFavorite && favoriteDiscount && item === favorite ? applyFavoriteWeapon(item, favoriteDiscount, killingMachine) : item;
+    if (useTool && item === discountedTool) effective = { ...effective, cat: Math.max(0, Number(effective.cat || 0) - 1) };
+    return effective;
+  }
+
+  const effectiveInventory = inventario.map(item => inventoryBenefits(item));
+  const editingItem = editingItemId === null ? null : inventario.find(item => item.id === editingItemId);
+  const canFavoritePreview = Boolean(!editingItem && favoriteDiscount && previewItem && favoriteWeaponNames.has(previewItem.nome));
+  const willFavoritePreview = canFavoritePreview && favoriteOnAdd;
+  const canToolPreview = Boolean(!editingItem && hasParanormalTools && previewItem && paranormalToolNames.has(previewItem.nome));
+  const willToolPreview = canToolPreview && paranormalToolOnAdd;
+  const previewIsFavorite = willFavoritePreview || Boolean(editingItem && editingItem === favorite);
+  const previewIsTool = willToolPreview || Boolean(editingItem && editingItem === discountedTool);
+  const effectivePreview = previewItem && previewIsFavorite ? applyFavoriteWeapon(previewItem, favoriteDiscount, killingMachine)
+    : previewItem && previewIsTool ? { ...previewItem, cat: Math.max(0, Number(previewItem.cat || 0) - 1) } : previewItem;
+
+  function countRequisitions(items) {
+    const counts = { I: 0, II: 0, III: 0, IV: 0 };
+    for (const item of items) {
+      if (item.acquisition === "campo") continue;
+      const category = categoryLabels[item.cat];
+      if (category && category !== "0") counts[category]++;
+    }
+    return counts;
+  }
+  const categoriasUsadas = countRequisitions(effectiveInventory);
+  const requisitionCounts = countRequisitions(inventario.filter(item => item.id !== editingItemId)
+    .map(item => inventoryBenefits(item, !willFavoritePreview, !willToolPreview)));
+  const inventoryOverLimit = Object.keys(categoriasUsadas).some(category => categoriasUsadas[category] > patenteInfo.limite[category])
+    || effectiveInventory.some(item => item.acquisition !== "campo" && Number(item.cat) > 4);
+  let itemLimitError = "";
+  if (previewItem && maldicoesSelecionadas.includes("Conjuração") && !itemRitual) {
+    itemLimitError = "Escolha o ritual de 1º círculo do acessório.";
+  } else if (previewItem?.curseRitual && ritualChoosesElement(ritualsByName.get(previewItem.curseRitual)) && !itemRitualElement) {
+    itemLimitError = "Escolha o elemento gravado no item.";
+  } else if (previewItem && itemBaseSelecionado.unico && inventario.some(item => item.nome === previewItem.nome && item.id !== editingItemId)) {
+    itemLimitError = "Esta ficha já carrega esse item único.";
+  } else if (effectivePreview && itemAcquisition === "ordem") {
+    const currentCategory = effectiveInventory.find(item => item.id === editingItemId)?.cat;
+    if (!editingItem && itemBaseSelecionado.grupo === CURSED_ITEM_GROUP && !canUseCursedItems) {
+      itemLimitError = "A requisição de itens amaldiçoados exige a patente de Agente Especial ou superior.";
+    } else if (!editingItem || effectivePreview.cat !== currentCategory) {
+      itemLimitError = requisitionError(effectivePreview.cat, requisitionCounts, patenteInfo.limite);
+    }
+  }
+
+  if (!itemLimitError && previewItem) {
+    const novaCarga = cargaAtual - Number(editingItem?.espacos || 0) + Number(previewItem.espacos || 0);
+    const limite = 2 * (capacidadeBase + (temMochilaMilitar || previewItem.nome === "Mochila Militar" ? 2 : 0));
+    if (novaCarga > limite && novaCarga > cargaAtual) {
+      itemLimitError = `O item elevaria a carga a ${novaCarga} espaços. O máximo é ${limite}.`;
+    }
+  }
   const trainingCap = trainingGrades[maxTrainingRank(nex)];
   const affinityUpgraded = name => activeAffinity && activeParanormalNames.filter(power => power === name).length >= 2;
   const oppressor = OPPRESSOR_ELEMENTS[activeAffinity];
@@ -1821,7 +1846,6 @@ export default function AppContent() {
       ? limitePE + attrs.PRE
       : limitePE;
   const defenseFromPowers = activeParanormalNames.includes("Precognição") ? 2 : 0;
-  const defesaTotal = 10 + attrs.AGI + defArmadura + equipment.defense + defenseFromPowers + defOutros - (sobrecarregado ? 5 : 0);
 
   const temSangueDeFerro = activeParanormalNames.includes("Sangue de Ferro");
   const temCascaGrossa = (classe === "Combatente" && trilha === "Tropa de Choque" && nex >= 10) ||
@@ -1837,12 +1861,13 @@ export default function AppContent() {
     tough: temCascaGrossa, bloodOfIron: temSangueDeFerro, effortPerLevel: peByPower,
   };
   const { pv: maxPVCalculado, pe: maxPECalculado, san: rawBaseSAN } = characterResourceCaps(resourceRules);
-  const baseSAN = Math.max(0, rawBaseSAN - sanPermanentLoss);
 
   const hasMission = isUuid(selectedMission);
   const characterInMission = hasMission &&
     playerCharacters.some(character => character.id === selectedCharacterId && character.missionId === selectedMission);
   const asaSheet = contentPack === "asa_tower_2077" && characterInMission;
+  const defesaTotal = 10 + attrs.AGI + defArmadura + equipment.defense + defenseFromPowers + defOutros +
+    (asaSheet && chromeCount(gear, "proximidade") ? 2 : 0) - (sobrecarregado ? 5 : 0);
   const usesCombatTurns = combatSettingsAvailable && Boolean(selectedCampaign) && combatTurnsEnabled;
   const tracksTurnEffort = usesCombatTurns && characterInMission && turnOrder.length > 0;
   const currentActor = turnOrder[turnIndex];
@@ -1860,8 +1885,13 @@ export default function AppContent() {
   useEffect(() => {
     setEffortError("");
   }, [selectedMission, selectedCharacterId, rodadaAtual, turnIndex, currentActor, effortTurn, missionCombat.state?.reset_at]);
-  const unscarredSanCap = asaSheet ? Math.max(1, rawBaseSAN - 4 * chromeLoad(gear.installed)) : rawBaseSAN;
+  const unscarredSanCap = asaSheet ? chromeSanCap(rawBaseSAN, gear) : rawBaseSAN;
   const maxSANCalculado = Math.max(0, unscarredSanCap - sanPermanentLoss);
+  useEffect(() => {
+    if (asaSheet && Math.min(sanAtual, maxSANCalculado) > 0 && gear.crisis === "aviso") {
+      setGear(previous => previous.crisis === "aviso" ? { ...previous, crisis: "", anchored: false } : previous);
+    }
+  }, [asaSheet, gear.crisis, maxSANCalculado, sanAtual]);
   const combatActor = combatParticipants.find(participant => participant.userId === user.id);
   const joinedSheet = combatActor && (
     combatActor.nome === nomePersonagem ||
@@ -1870,6 +1900,36 @@ export default function AppContent() {
   const combatScene = joinedSheet && missionCombat.state?.reset_at
     ? `${selectedMission}:${missionCombat.state.reset_at}` : "";
   const startedRound = combatScene && (turnOrder[turnIndex] === user.id || turnDoneBy.includes(user.id)) ? rodadaAtual : 0;
+  const chromeScene = usesCombatTurns ? missionCombat.state?.reset_at || "" : "";
+  const chromeCombatScene = usesCombatTurns ? (turnOrder.length ? chromeScene : "") : gear.manualCombatScene;
+  const chromeTemporaryPV = asaSheet && chromeCombatScene && chromeCount(gear, "coracao")
+    ? Math.max(0, 5 - (gear.tempScene === chromeCombatScene ? gear.tempSpent || 0 : 0)) : 0;
+  const chromePlateActive = asaSheet && chromeCount(gear, "placa") > 0 &&
+    (!chromeScene || gear.scene === chromeScene) && gear.active?.includes("placa");
+  const [physicalDamage, setPhysicalDamage] = useState("");
+
+  useEffect(() => {
+    if (!asaSheet || !isUuid(selectedCharacterId)) return;
+    const id = selectedCharacterId;
+    const channel = supabase.channel(`owned-chrome:${id}`).on("postgres_changes", {
+      event: "UPDATE", schema: "public", table: "characters", filter: `id=eq.${id}`,
+    }, ({ new: row }) => {
+      if (!row?.sheet_json || row.revision <= saveQueue.revisionFor(id) || saveQueue.isSyncing(id) ||
+        prevCharacterIdRef.current !== id) return;
+      const snapshot = saveQueue.seed(id, row.revision, row.sheet_json);
+      applyCharacterSnapshot(snapshot);
+      setCharacterSheets(previous => ({ ...previous, [id]: snapshot }));
+    }).subscribe();
+    return () => { void supabase.removeChannel(channel); };
+  }, [asaSheet, selectedCharacterId, saveQueue]);
+
+  function adjustPV(update) {
+    const next = update(pvAtual + chromeTemporaryPV);
+    const absorbed = Math.min(chromeTemporaryPV, Math.max(0, pvAtual + chromeTemporaryPV - next));
+    if (absorbed) setGear(previous => ({ ...previous, tempScene: chromeCombatScene,
+      tempSpent: (previous.tempScene === chromeCombatScene ? previous.tempSpent || 0 : 0) + absorbed }));
+    setPvAtual(Math.max(0, next - chromeTemporaryPV + absorbed));
+  }
   const healthStatus = {
     dying: `Morrendo · ${health.turns}/3 turnos iniciados nesta cena.`,
     stable: "Estabilizado · inconsciente enquanto estiver a 0 PV.",
@@ -1904,7 +1964,7 @@ export default function AppContent() {
     });
     setPvAtual(current => current + next.pv - maxPVCalculado);
     setPeAtual(current => current + next.pe - maxPECalculado);
-    const newSanCap = Math.max(0, Math.max(1, next.san - 4 * chromeLoad(gear.installed)) - sanPermanentLoss);
+    const newSanCap = chromeSanCap(next.san, gear, sanPermanentLoss);
     setSanAtual(current => Math.min(current,maxSANCalculado) + newSanCap - maxSANCalculado);
     setNex(nextNex);
   }
@@ -2048,9 +2108,45 @@ export default function AppContent() {
     const loadPenalty = sobrecarregado && sofreCarga ? 5 : 0;
     const powerBonuses = passiveSkillBonuses(skillName, activeParanormalNames,
       activeAffinity === "Sangue" && affinityUpgraded("Sangue de Ferro"));
+    if (asaSheet) powerBonuses.push(...chromeSkillBonuses(gear, skillName, chromeSkillContext[skillName])
+      .map(effect => ({ ...effect, source: effect.name })));
     const fromPowers = powerBonuses.reduce((total, power) => total + power.value, 0);
     return { auto, currentTraining, outros, fromEquipment, armorPenalty, loadPenalty, powerBonuses,
       bonus: TRAINING_BONUS[currentTraining] + outros + fromEquipment + fromPowers - armorPenalty - loadPenalty };
+  }
+
+  function renderChromeCheck() {
+    const available = skillsCatalog.filter(skill => chromeSkillBonuses(gear, skill.nome, true).length);
+    if (!available.length) return null;
+    const skill = available.find(entry => entry.nome === chromeCheck.skill);
+    const context = skill && chromeSkillBonuses(gear, skill.nome, true).find(effect => effect.context);
+    const stats = skill && getSkillModifiers(skill.nome);
+    const penalty = skill && withoutProtectionProficiency && ["AGI", "FOR"].includes(skill.attr) ? 2 : 0;
+    const dice = skill && chromeSkillDice(attrs[skill.attr], affinityDice - penalty);
+    const chosen = Number(chromeCheck.roll);
+    const validRoll = Number.isInteger(chosen) && chosen >= 1 && chosen <= 20;
+    return <div className="chrome-module">
+      <label>Teste de perícia <select value={skill?.nome || ""} onChange={event => setChromeCheck({ skill: event.target.value, result: "" })}>
+        <option value="">Selecione a perícia</option>
+        {available.map(entry => <option key={entry.nome}>{entry.nome}</option>)}
+      </select></label>
+      {context && <label><input type="checkbox" checked={Boolean(chromeSkillContext[skill.nome])}
+        onChange={event => setChromeSkillContext(previous => ({ ...previous, [skill.nome]: event.target.checked }))} /> {context.context}</label>}
+      {dice && <label>Resultado do d20 na mesa
+        <small>Role {dice.count}d20 e informe {dice.count === 1 ? "o resultado" : dice.takeHighest ? "o maior dado" : "o menor dado"} antes dos bônus.</small>
+        <input type="number" min="1" max="20" step="1" value={chromeCheck.roll ?? ""}
+          onChange={event => setChromeCheck(previous => ({ ...previous, roll: event.target.value }))} />
+      </label>}
+      <button type="button" disabled={!skill || !validRoll || missionCombat.logBusy || (skill.trainedOnly && stats.currentTraining === "destreinado")} onClick={async () => {
+        if (!validRoll) return;
+        const effects = chromeSkillBonuses(gear, skill.nome, chromeSkillContext[skill.nome]);
+        const detail = effects.map(effect => `+${effect.value} ${effect.name}`).join(", ");
+        const result = `${skill.nome} · d20 informado ${chosen} ${stats.bonus < 0 ? "−" : "+"} ${Math.abs(stats.bonus)} = ${chosen + stats.bonus}${detail ? ` (${detail})` : ""}.`;
+        const logged = await appendCombatLog([{ personagem: getActiveCharacterName(), acao: result, rodada: rodadaAtual }]);
+        if (!logged.error) setChromeCheck(previous => previous.skill === skill.nome ? { skill: skill.nome, result } : previous);
+      }}>Registrar resultado</button>
+      {chromeCheck.result && <p role="status">{chromeCheck.result}</p>}
+    </div>;
   }
 
   function equipmentSlotFull(item) {
@@ -2074,6 +2170,7 @@ export default function AppContent() {
   function resetInventoryDraft() {
     setEditingItemId(null);
     setFavoriteOnAdd(false);
+    setParanormalToolOnAdd(false);
     setItemAcquisition("ordem");
     setItemBaseSelecionado(null);
     setItemRitual("");
@@ -2091,6 +2188,7 @@ export default function AppContent() {
     setItemBaseSelecionado({ ...catalogItem, ...item.upgradeBase });
     setEditingItemId(item.id);
     setFavoriteOnAdd(false);
+    setParanormalToolOnAdd(false);
     setItemAcquisition(item.acquisition === "campo" ? "campo" : "ordem");
     setModsSelecionadas(item.modificacoes || []);
     setMaldicoesSelecionadas(item.maldicoes || []);
@@ -2128,6 +2226,7 @@ export default function AppContent() {
       };
       setInventario(previous => [item, ...previous]);
       if (willFavoritePreview) setFavoriteWeaponId(String(item.id));
+      if (willToolPreview) setParanormalToolItemId(String(item.id));
     }
     resetInventoryDraft();
   }
@@ -2196,6 +2295,25 @@ export default function AppContent() {
         <small>Redução de {categoryLabels[favoriteDiscount]} na categoria. {favoriteOptions.length ? "" : "Escolha uma arma na biblioteca do Inventário."}</small>
       </div>
     );
+  }
+
+  function renderParanormalToolControl() {
+    if (!hasParanormalTools) return null;
+    return <div className="sheet-rule-fields sheet-item-skill-choices">
+      <label>Item de Ferramentas Paranormais
+        <select value={discountedTool ? paranormalToolItemId : ""} onChange={event => {
+          setParanormalToolItemId(event.target.value);
+          setParanormalToolOnAdd(false);
+        }}>
+          <option value="">Selecione um item paranormal ou amaldiçoado</option>
+          {paranormalTools.map((item, index) => <option key={item.id} value={String(item.id)}>
+            {item.nome} · {itemCategoryAndSpace(item)}{paranormalTools.some(other => other !== item && other.nome === item.nome) ? ` · item ${index + 1}` : ""}
+          </option>)}
+        </select>
+      </label>
+      <small>Categoria −I para o item escolhido. Ativação dos itens paranormais por 0 PE.</small>
+      {!paranormalTools.length && <small>Escolha um item na biblioteca do Inventário.</small>}
+    </div>;
   }
 
   function renderEquipmentControl(item) {
@@ -2458,6 +2576,7 @@ export default function AppContent() {
         {requirement && <p role="status">{requirement}</p>}
         {paranormalError && <p role="status">{paranormalError}</p>}
         {selected?.name === "Treinamento em Perícia" && renderTrainingChoices(slot)}
+        {effective?.name === "Ferramentas Paranormais" && renderParanormalToolControl()}
         {paranormal?.nome === "Aprender Ritual" && (
           <label className="sheet-rule-fields">Ritual de Aprender Ritual
             <select disabled={details.locked} value={availableRituals.includes(details.learnedRitual) ? details.learnedRitual : ""}
@@ -2582,17 +2701,18 @@ export default function AppContent() {
       .map(power => ({
         ...power,
         kind: "class",
+        filter: "class",
         id: power.nome,
         subtitle: "Poder de classe",
         disabledReason: classRequirement(power, slot, otherClassEntries),
       }));
     if (slot !== "versatility") return options;
-    for (const [trail, abilities] of Object.entries(classTrails)) {
-      if (trail === trilha) continue;
+    const otherTrails = Object.entries(classTrails).flatMap(([trail, abilities]) => {
+      if (trail === trilha) return [];
       const first = abilities.find(ability => ability.nex === 10);
-      if (first) options.push({ ...first, kind: "trail", id: `trail:${trail}`, trail, subtitle: `Primeira habilidade de ${trail}` });
-    }
-    return options;
+      return first ? [{ ...first, kind: "trail", filter: "trail", id: `trail:${trail}`, trail, subtitle: `Primeira habilidade de ${trail}` }] : [];
+    });
+    return [...otherTrails, ...options];
   }
 
   useEffect(() => {
@@ -3510,7 +3630,11 @@ export default function AppContent() {
   }
 
   function renderSanity() {
+    const value = Math.max(0, Math.min(sanAtual, maxSANCalculado));
+    const chromeCondition = asaSheet && chromeLoad(gear.installed) > 0
+      ? value === 0 ? "Enlouquecendo" : value * 2 < maxSANCalculado ? "Perturbado" : "" : "";
     return (
+      <>
       <StatusControl
         label="Sanidade (SAN)"
         current={asaSheet || sanPermanentLoss > 0 ? Math.min(sanAtual, maxSANCalculado) : sanAtual}
@@ -3519,6 +3643,8 @@ export default function AppContent() {
           ? fn => setSanAtual(prev => Math.min(maxSANCalculado, fn(Math.min(prev, maxSANCalculado)))) : setSanAtual}
         color={colors.san}
       />
+      {chromeCondition && <small>{chromeCondition}</small>}
+      </>
     );
   }
 
@@ -4029,9 +4155,19 @@ export default function AppContent() {
                 label="PV"
                 current={pvAtual}
                 max={maxPVCalculado}
-                setCurrent={setPvAtual}
+                setCurrent={adjustPV}
                 color={colors.pv}
               />
+              {chromeTemporaryPV > 0 && <small>Coração reforçado · {chromeTemporaryPV} PV temporários</small>}
+              {chromePlateActive && <form onSubmit={event => {
+                event.preventDefault();
+                adjustPV(current => Math.max(0, current - Math.max(0, Number(physicalDamage) - 2)));
+                setPhysicalDamage("");
+              }}>
+                <label> Dano físico (RD 2) <input type="number" min="1" step="1" required value={physicalDamage}
+                  onChange={event => setPhysicalDamage(event.target.value)} style={{ width: "5ch" }} /></label>
+                <button type="submit" style={styles.btnStep}>Aplicar dano</button>
+              </form>}
               <StatusControl
                 label="PE"
                 current={peAtual}
@@ -4349,7 +4485,14 @@ export default function AppContent() {
               </section>
 
               {renderRestPanel()}
-              {asaSheet && <ChromePanel key={selectedCharacterId} gear={gear} setGear={setGear} base={baseSAN} effectiveCap={maxSANCalculado} san={Math.min(sanAtual,maxSANCalculado)} setSan={setSanAtual} nex={nex} setNex={advanceWithVeil} />}
+              {asaSheet && <ChromePanel key={selectedCharacterId} gear={gear} base={rawBaseSAN} permanentLoss={sanPermanentLoss}
+                effectiveCap={maxSANCalculado} san={Math.min(sanAtual, maxSANCalculado)}
+                scene={chromeScene} combatScene={chromeCombatScene} ownTurn={!usesCombatTurns || effortTurn === "own"} nex={nex} setNex={advanceWithVeil}
+                onChange={async (next, current, note) => {
+                  setGear(next);
+                  setSanAtual(current);
+                  if (note) await appendCombatLog([{ personagem: getActiveCharacterName(), acao: note, rodada: rodadaAtual }]);
+                }}>{renderChromeCheck()}</ChromePanel>}
             </div>
           </div>
         )}
@@ -5112,6 +5255,7 @@ export default function AppContent() {
                   <tbody role="rowgroup">
                     {skillsCatalog.map((skill) => {
                       const { auto, currentTraining, outros, fromEquipment, armorPenalty, loadPenalty, powerBonuses, bonus } = getSkillModifiers(skill.nome);
+                      const contexts = asaSheet ? chromeSkillBonuses(gear, skill.nome, true).filter(effect => effect.context) : [];
                       const dicePenalty = withoutProtectionProficiency && ["AGI", "FOR"].includes(skill.attr);
                       const attrValue = attrs[skill.attr];
                       const theme = auto
@@ -5155,6 +5299,11 @@ export default function AppContent() {
                                 {skill.nome}
                                 {skill.carga ? "+" : ""}
                                 {skill.trainedOnly ? "*" : ""}
+                                {contexts.map(effect => <label key={effect.name} title={effect.context} style={{ display: "block" }}>
+                                  <input type="checkbox" checked={Boolean(chromeSkillContext[skill.nome])}
+                                    onChange={event => setChromeSkillContext({ ...chromeSkillContext, [skill.nome]: event.target.checked })} />
+                                  <small>{effect.context}</small>
+                                </label>)}
                               </span>
                             </div>
                           </td>
@@ -6123,6 +6272,7 @@ export default function AppContent() {
                 </button>}
 
                 {renderFavoriteWeaponControl()}
+                {renderParanormalToolControl()}
                 {inventoryOverLimit && <p role="status">A mochila está acima dos limites de requisição da patente.</p>}
                 {effectivePreview && (
                   <section className="sheet-inventory-preview" aria-label="Item selecionado">
@@ -6134,6 +6284,10 @@ export default function AppContent() {
                     {canFavoritePreview && <label className="sheet-favorite-choice">
                       <input type="checkbox" checked={willFavoritePreview} onChange={event => setFavoriteOnAdd(event.target.checked)} />
                       Definir como favorita ao adicionar
+                    </label>}
+                    {canToolPreview && <label className="sheet-favorite-choice">
+                      <input type="checkbox" checked={willToolPreview} onChange={event => setParanormalToolOnAdd(event.target.checked)} />
+                      Aplicar Ferramentas Paranormais ao adicionar
                     </label>}
                   </section>
                 )}
@@ -6442,6 +6596,9 @@ export default function AppContent() {
                         {favoriteDiscount > 0 && String(item.id) === favoriteWeaponId && favoriteWeaponNames.has(item.nome) && (
                           <small className="sheet-favorite-tag">A Favorita</small>
                         )}
+                        {discountedTool && String(item.id) === paranormalToolItemId && (
+                          <small className="sheet-favorite-tag">Ferramentas Paranormais</small>
+                        )}
                         {item.elemento && <small style={{ display: "block", color: "#aaa" }}>{item.elemento}</small>}
                         {item.acquisition === "campo" && <small style={{ display: "block", color: "#aaa" }}>Achado ou autorizado pelo mestre</small>}
                       </strong>
@@ -6471,6 +6628,7 @@ export default function AppContent() {
                           onClick={() => {
                             setInventario(previous => removeInvalidAmmoLinks(previous.filter(existing => existing.id !== item.id)));
                             if (String(item.id) === favoriteWeaponId) setFavoriteWeaponId("");
+                            if (String(item.id) === paranormalToolItemId) setParanormalToolItemId("");
                             if (item.id === editingItemId) resetInventoryDraft();
                           }}
                           style={{
@@ -6924,7 +7082,10 @@ export default function AppContent() {
             renderCombatDirection={renderCombatDirection} workspace exitLabel="Voltar à campanha" onExitWorkspace={leave} />
         </React.Suspense>
       </main> : <main>
-        {masterTab === "characters" && <MasterCharacters key={selectedMission} missionId={selectedMission} contentPack={contentPack} />}
+        {masterTab === "characters" && <MasterCharacters key={selectedMission} missionId={selectedMission}
+          contentPack={contentPack} chromeScene={chromeScene}
+          combatScene={usesCombatTurns && turnOrder.length > 0 ? chromeScene : ""}
+          ownTurn={usesCombatTurns ? (currentActor && !turnDoneBy.includes(currentActor) ? currentActor : "") : undefined} />}
         {masterTab === "materials" && <div className="master-content"><MissionLibrary key={selectedMission} missionId={selectedMission}
           missionName={selectedCampaign.name} manager contentPack={contentPack} /></div>}
         {masterTab === "bestiary" && <div className="master-content">{renderMissionBestiary()}</div>}
@@ -7061,6 +7222,9 @@ export default function AppContent() {
         <ChoiceLibrary
           title={powerPicker.expansion ? "Poderes de outras classes" : powerPicker.paranormal ? "Biblioteca de poderes paranormais" : powerPicker.slot === "versatility" ? "Biblioteca de Versatilidade" : "Biblioteca de poderes da classe"}
           options={powerOptions(powerPicker)}
+          filters={powerPicker.slot === "versatility" && !powerPicker.paranormal && !powerPicker.expansion ? [
+            { id: "", label: "Todas" }, { id: "trail", label: "Outras trilhas" }, { id: "class", label: "Poderes de classe" },
+          ] : []}
           onSelect={choosePower}
           onClose={() => setPowerPicker(null)}
           onBack={powerPicker.paranormal ? () => setPowerPicker({ ...powerPicker, paranormal: false }) : undefined}

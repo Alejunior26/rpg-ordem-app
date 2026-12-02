@@ -65,6 +65,23 @@ it('revokes new file reads and rejects forged upload paths',async()=>{
   await expect(as(a,"insert into storage.objects(bucket_id,name) values('asa-materials',$1)",[path])).rejects.toThrow(/row-level security/);
 });
 
+it('scopes chrome edits to the campaign manager and records SAN with its log', async () => {
+  const [sheet] = await as(a, "insert into characters(name,mission_id,sheet_json) values ('Chrome test',$1,'{\"pvAtual\":27}') returning id, revision", [m1]);
+  const [generic] = await as(b, "insert into characters(name,mission_id) values ('Generic test',$1) returning id, revision", [m2]);
+  const gear = { installed: [{ module: "antebraco", original: true }] };
+  const edit = (user, campaign, id, revision) => as(user, 'select * from asa_manage_character_chrome($1,$2,$3,$4,$5,$6)',
+    [id, campaign, revision, JSON.stringify(gear), 15, "Cromo registrado"]);
+  await expect(edit(a, m1, sheet.id, sheet.revision)).rejects.toThrow(/denied/);
+  await expect(edit(gm, m1, generic.id, generic.revision)).rejects.toThrow(/denied/);
+  await expect(edit(gm, m2, generic.id, generic.revision)).rejects.toThrow(/denied/);
+  const [saved] = await edit(gm, m1, sheet.id, sheet.revision);
+  expect(saved.sheet_json).toEqual({ pvAtual: 27, sanAtual: 15, gear });
+  await expect(edit(gm, m1, sheet.id, sheet.revision)).rejects.toThrow(/conflict/);
+  expect(await as(a, 'select acao from asa_combat_log where mission_id=$1 and personagem=$2', [m1, "Chrome test"]))
+    .toEqual([{ acao: "Cromo registrado" }]);
+  await db.query("delete from characters where id = any($1::uuid[])", [[sheet.id, generic.id]]);
+});
+
 it('isolates a Test campaign master who plays in Story, including files and unpublished scenes', async () => {
   const secretScene = id(70), testScene = id(71);
   await as(gm, "select asa_set_mission_role($1,$2,'dm')", [m2, a]);

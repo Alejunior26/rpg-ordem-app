@@ -1,10 +1,16 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { supabase } from "../lib/supabase";
 
 const empty = { rows: [], loading: true, error: "", connected: false };
 
 export function useCampaignCharacters(missionId) {
   const [state, setState] = useState(empty);
+  const updateCharacter = useCallback(row => {
+    setState(previous => previous.missionId === missionId ? {
+      ...previous,
+      rows: previous.rows.map(item => item.id === row.id && Number(item.revision) <= Number(row.revision) ? { ...item, ...row } : item),
+    } : previous);
+  }, [missionId]);
   useEffect(() => {
     if (!missionId) return;
     let active = true;
@@ -16,10 +22,15 @@ export function useCampaignCharacters(missionId) {
       const ticket = ++request;
       try {
         const { data, error } = await supabase.from("characters")
-          .select("id, name, mission_id, revision, sheet_json").eq("mission_id", missionId).order("name");
+        .select("id, owner_id, name, mission_id, revision, sheet_json").eq("mission_id", missionId).order("name");
         if (ticket !== request) return;
         if (error) throw error;
-        patch({ rows: data || [], loading: false, error: "" });
+        setState(previous => {
+          if (!active) return previous;
+          const current = new Map(previous.missionId === missionId ? previous.rows.map(row => [row.id, row]) : []);
+          return { ...(previous.missionId === missionId ? previous : empty), missionId, loading: false, error: "",
+            rows: (data || []).map(row => Number(current.get(row.id)?.revision) > Number(row.revision) ? current.get(row.id) : row) };
+        });
       } catch {
         if (ticket === request) patch({ loading: false, connected: false, error: "Não foi possível atualizar as fichas da campanha." });
       }
@@ -43,5 +54,5 @@ export function useCampaignCharacters(missionId) {
       void supabase.removeChannel(channel);
     };
   }, [missionId]);
-  return state.missionId === missionId ? state : empty;
+  return { ...(state.missionId === missionId ? state : empty), updateCharacter };
 }

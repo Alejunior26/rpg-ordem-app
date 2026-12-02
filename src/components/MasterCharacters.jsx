@@ -6,7 +6,9 @@ import { ATTR_KEYS, NEX_VALUES, TRAINING_BONUS, TRAINING_LABEL, classBaseAbiliti
 import { resolvePowerTraining, skillEntitlements, skillProgress, validParanormalChoices } from "../domain/powerChoices";
 import { categoryLabels, isExclusiveTrailRitual, trailRitualGrants } from "../domain/sheetLimits";
 import { characterResourceCaps, gearBonuses, passiveSkillBonuses } from "../domain/characterPlay";
-import { chromeLoad, modules } from "./ChromePanel";
+import ChromePanel from "./ChromePanel";
+import { chromeCount, chromeLoad, chromeSanCap, chromeSkillBonuses, normalizeChromeGear } from "../domain/chrome";
+import { saveCampaignChrome } from "../services/campaignChrome";
 
 const ritualByName = new Map(rituaisCatalog.map(ritual => [ritual.nome, ritual]));
 const paranormalByName = new Map(paranormalPowers.map(power => [power.nome, power]));
@@ -16,7 +18,7 @@ function characterPortrait(value) {
   return /^data:image\/(?:webp|png);base64,[A-Za-z0-9+/=]+$/.test(value || "") ? value : "";
 }
 
-function readSheet(sheet, contentPack, detailed = false) {
+export function readSheet(sheet, contentPack, detailed = false, combatScene = "") {
   const { nex = 5, origin = "", trilha = "", skillStates = {}, powerDetails = {}, affinity,
     versatility, gear, inventario: inventory = [], rituaisSelecionados = [], classSkillChoices = [] } = sheet;
   const classe = rulesByClass[sheet.classe] ? sheet.classe : "Combatente";
@@ -51,16 +53,20 @@ function readSheet(sheet, contentPack, detailed = false) {
       Number(activeParanormalAffinity === "Morte" && upgraded("Potencial Aprimorado")),
   });
   const chrome = contentPack === "asa_tower_2077";
-  const installed = gear?.installed || [];
-  const load = chrome ? chromeLoad(installed) : 0;
-  const sanCap = Math.max(0, (chrome ? Math.max(1, caps.san - 4 * load) : caps.san) - (sheet.sanPermanentLoss || 0));
+  const load = chrome ? chromeLoad(gear?.installed) : 0;
+  const sanCap = chrome ? chromeSanCap(caps.san, gear, sheet.sanPermanentLoss || 0) : Math.max(0, caps.san - (sheet.sanPermanentLoss || 0));
+  const currentSan = chrome ? Math.min(sheet.sanAtual ?? sanCap, sanCap) : sheet.sanAtual ?? sanCap;
+  const tempScene = combatScene || gear?.manualCombatScene;
+  const temporaryPV = chrome && tempScene && chromeCount(gear, "coracao")
+    ? Math.max(0, 5 - (gear.tempScene === tempScene ? gear.tempSpent || 0 : 0)) : 0;
   const gearEffects = gearBonuses(inventory);
   const strength = attrs.FOR + (classe === "Especialista" && trilha === "Técnico" && nex >= 10 ? attrs.INT : 0);
   const slotsUsed = inventory.reduce((total, item) => total + Number(item.espacos || 0), 0);
   const capacity = (strength <= 0 ? 2 : 5 * strength) + (inventory.some(item => item.nome === "Mochila Militar") ? 2 : 0);
   const overloaded = slotsUsed > capacity;
   const defense = 10 + attrs.AGI + Number(sheet.defArmadura || 0) + gearEffects.defense +
-    Number(sheet.defOutros || 0) + (powers.includes("Precognição") ? 2 : 0) - (overloaded ? 5 : 0);
+    Number(sheet.defOutros || 0) + (powers.includes("Precognição") ? 2 : 0) +
+    (chrome && chromeCount(gear, "proximidade") ? 2 : 0) - (overloaded ? 5 : 0);
   const { automatic } = skillEntitlements(origin, classe, classSkillChoices, attrs.INT);
   const training = resolvePowerTraining(selections.filter(entry => entry.name === "Treinamento em Perícia"),
     powerDetails, { ...Object.fromEntries(skillsCatalog.map(skill => [skill.nome, {}])), ...skillStates }, automatic);
@@ -70,7 +76,8 @@ function readSheet(sheet, contentPack, detailed = false) {
     const penalized = skill.carga && !(skill.nome === "Furtividade" && gearEffects.ignoreStealthPenalty);
     const passive = passiveSkillBonuses(skill.nome, powers, activeParanormalAffinity === "Sangue" && upgraded("Sangue de Ferro"));
     const bonus = TRAINING_BONUS[grade] + Number(skillStates[skill.nome]?.outros || 0) + (gearEffects.skills[skill.nome] || 0) +
-      passive.reduce((total, effect) => total + effect.value, 0) - (penalized ? 5 * (Number(overloaded) + Number(gearEffects.heavyArmor)) : 0);
+      [...passive, ...(chrome ? chromeSkillBonuses(gear, skill.nome) : [])].reduce((total, effect) => total + effect.value, 0) -
+      (penalized ? 5 * (Number(overloaded) + Number(gearEffects.heavyArmor)) : 0);
     return { ...skill, grade, bonus };
   };
   const defenseSkills = ["Reflexos", "Fortitude", "Luta"].map(name =>
@@ -83,7 +90,8 @@ function readSheet(sheet, contentPack, detailed = false) {
       block: fortitude === null ? null : Math.max(0, fortitude + (tough ? attrs.VIG : 0)),
       counter: fight === null ? null : `${attrs.FOR || 2}d20 ${fight < 0 ? "−" : "+"} ${Math.abs(fight)}`,
     },
-    resources: [["PV", sheet.pvAtual ?? caps.pv, caps.pv], ["PE", sheet.peAtual ?? caps.pe, caps.pe], ["SAN", sheet.sanAtual ?? sanCap, sanCap]] };
+    resources: [["PV", sheet.pvAtual ?? caps.pv, caps.pv], ["PE", sheet.peAtual ?? caps.pe, caps.pe], ["SAN", currentSan, sanCap]],
+    temporaryPV };
   if (!detailed) return bio;
   const skills = skillsCatalog.map(describeSkill);
   const abilities = [
@@ -106,13 +114,14 @@ function readSheet(sheet, contentPack, detailed = false) {
   ];
   const grants = trailRitualGrants({ classe, trilha, nex, versatileTrail });
   const rituals = [...new Set([...learned, ...grants.keys()])];
-  return { ...bio, skills, abilities, rituals, inventory, slotsUsed, capacity, chrome, installed, load };
+  return { ...bio, skills, abilities, rituals, inventory, slotsUsed, capacity, chrome, load, baseSan: caps.san, currentSan, sanCap };
 }
 
 function BioMonitor({ character, data }) {
   const condition = { dying: "Morrendo", stable: "Estabilizado", dead: "Morto" }[character.sheet_json?.health?.condition];
   return <div className="master-bio">
     <p className="master-bio-class">{data.classe}{condition ? ` · ${condition}` : ""}</p>
+    {data.temporaryPV > 0 && <p>Coração reforçado · {data.temporaryPV} PV temporários</p>}
     <section className="master-bio-resources" aria-label="Recursos">
       {data.resources.map(([label, current, max]) => <div className="master-resource" key={label} data-resource={label}>
         <span>{label}</span>
@@ -141,7 +150,7 @@ function BioMonitor({ character, data }) {
   </div>;
 }
 
-function CharacterCard({ character, contentPack, onOpen }) {
+function CharacterCard({ character, contentPack, combatScene, onOpen }) {
   const portrait = characterPortrait(character.sheet_json?.portrait);
   const initials = character.name.trim().split(/\s+/).slice(0, 2).map(name => name[0]).join("").toLocaleUpperCase("pt-BR");
   return <article className="master-card master-character-card">
@@ -152,13 +161,13 @@ function CharacterCard({ character, contentPack, onOpen }) {
     </div>
     <div className="master-card-body">
       <h2>{character.name}</h2>
-      <BioMonitor character={character} data={readSheet(character.sheet_json || {}, contentPack)} />
+      <BioMonitor character={character} data={readSheet(character.sheet_json || {}, contentPack, false, combatScene)} />
       <button className="master-button" type="button" onClick={onOpen} aria-label={`Ver ficha de ${character.name}`}>Ver ficha</button>
     </div>
   </article>;
 }
 
-function CharacterDetails({ row, data }) {
+function CharacterDetails({ row, data, chromeScene, combatScene, ownTurn, saveChrome }) {
   const sheet = row.sheet_json || {};
   const portrait = characterPortrait(sheet.portrait);
   return <article className="master-card master-full-sheet">
@@ -171,8 +180,11 @@ function CharacterDetails({ row, data }) {
       <p>{classInfo[data.classe].prof}</p>
       {sheet.description && <p className="master-description">{sheet.description}</p>}
       <p>Prestígio {sheet.prestigio || 0}{sheet.affinity?.element ? ` · Afinidade ${sheet.affinity.element} (${sheet.affinity.active ? "ativa" : "inativa"})` : ""}</p>
-      {data.chrome && <p>Carga de cromo {data.load} · Véus {sheet.gear?.chips || 0}
-        {data.installed.length ? ` · ${data.installed.map(key => modules[key]?.name).filter(Boolean).join(", ")}` : ""}</p>}
+      {data.chrome && <ChromePanel key={row.id} gear={normalizeChromeGear(sheet.gear)} base={data.baseSan}
+        effectiveCap={data.sanCap} permanentLoss={sheet.sanPermanentLoss || 0} san={data.currentSan}
+        manager scene={chromeScene} combatScene={combatScene || sheet.gear?.manualCombatScene}
+        ownTurn={ownTurn === undefined || ownTurn === row.owner_id}
+        onChange={(gear, san, note) => saveChrome(row, gear, san, note)} />}
     </section>
     <section className="master-sheet-section">
       <h3>Perícias</h3>
@@ -215,10 +227,13 @@ function CharacterDetails({ row, data }) {
   </article>;
 }
 
-export default function MasterCharacters({ missionId, contentPack }) {
-  const { rows, loading, error, connected } = useCampaignCharacters(missionId);
+export default function MasterCharacters({ missionId, contentPack, chromeScene = "", combatScene = "", ownTurn }) {
+  const { rows, loading, error, connected, updateCharacter } = useCampaignCharacters(missionId);
   const [openId, setOpenId] = useState("");
   const selected = rows.find(row => row.id === openId);
+  async function saveChrome(row, gear, san, note) {
+    updateCharacter(await saveCampaignChrome(row, gear, san, note));
+  }
   return <section className="master-content" aria-label="Personagens da campanha">
     <div className="master-heading">
       <h1>Personagens</h1>
@@ -227,11 +242,12 @@ export default function MasterCharacters({ missionId, contentPack }) {
     {error && <p role="alert">{error}</p>}
     {selected ? <>
       <button className="master-button" type="button" onClick={() => setOpenId("")}>← Voltar aos personagens</button>
-      <CharacterDetails row={selected} data={readSheet(selected.sheet_json || {}, contentPack, true)} />
+      <CharacterDetails row={selected} data={readSheet(selected.sheet_json || {}, contentPack, true, combatScene)}
+        chromeScene={chromeScene} combatScene={combatScene} ownTurn={ownTurn} saveChrome={saveChrome} />
     </> : <>
       {!loading && !rows.length && !error && <p>Nenhuma ficha vinculada à campanha.</p>}
       <div className="master-character-grid">{rows.map(character => <CharacterCard key={character.id}
-        character={character} contentPack={contentPack} onOpen={() => setOpenId(character.id)} />)}</div>
+        character={character} contentPack={contentPack} combatScene={combatScene} onOpen={() => setOpenId(character.id)} />)}</div>
     </>}
   </section>;
 }

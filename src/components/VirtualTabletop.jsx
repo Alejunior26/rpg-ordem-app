@@ -10,6 +10,7 @@ import {
 } from "../domain/tabletop";
 import TabletopCombatPanel from "./TabletopCombatPanel";
 import TabletopCombatDialog from "./TabletopCombatDialog";
+import CampaignChromeControls from "./CampaignChromeControls";
 import { participantToken, tabletopCombatView } from "../domain/tabletopCombat";
 import TabletopBoard from "./TabletopBoard";
 import TabletopViewport from "./TabletopViewport";
@@ -71,6 +72,7 @@ export function TabletopView({
     [selectedId, setSelectedId] = useState(null),
     [combatOpen, setCombatOpen] = useState(false);
   const [optionsOpen, setOptionsOpen] = useState(false);
+  const [chromeOpen, setChromeOpen] = useState(false);
   const [preview, setPreview] = useState(false),
     [zoom, setZoom] = useState(100),
     [tokenArtScale, setTokenArtScale] = useState(2.5),
@@ -343,6 +345,8 @@ export function TabletopView({
               {combat && <button className="vt-combat-launch" type="button" aria-label="Abrir combate" aria-haspopup="dialog" aria-expanded={combatOpen} onClick={() => setCombatOpen(true)}>
                 Abrir combate <small>{combatControls.combatTurnsEnabled === false ? "Por voz" : `Rodada ${combat.state?.rodada || round}`}</small>
               </button>}
+              {manager && !preview && contentPack === "asa_tower_2077" && <button type="button" aria-haspopup="dialog"
+                aria-expanded={chromeOpen} onClick={() => setChromeOpen(true)}>Cromo</button>}
               {preview && workspace && <button type="button" onClick={() => togglePreview(false)}>Sair da prévia</button>}
               {!preview && workspaceActions}
               </div>
@@ -1095,6 +1099,11 @@ export function TabletopView({
             <TabletopCombatPanel key={missionId} combat={combat} manager={manager} preview={preview} userId={userId} character={character} scene={scene} tokens={tokens} onFocusToken={focusToken} onExitPreview={() => togglePreview(false)} {...combatControls} />
           </TabletopCombatDialog>
         )}
+        {manager && !preview && contentPack === "asa_tower_2077" && <TabletopCombatDialog open={chromeOpen}
+          onClose={() => setChromeOpen(false)} title="Cromo">
+          {chromeOpen && <CampaignChromeControls key={missionId} missionId={missionId}
+            scene={combatControls.combatTurnsEnabled ? combat?.state?.reset_at || "" : ""} />}
+        </TabletopCombatDialog>}
       </div>
     </section>
   );

@@ -622,6 +622,12 @@
 .vt-combat-window-header button { flex-shrink: 0; }
 .vt-combat-window-header kbd { margin-left: 8px; font: 10px monospace; opacity: .65; }
 .vt-combat-window-body { overflow: auto; min-height: 0; overscroll-behavior: contain; padding: 22px 24px; }
+.vt-chrome-controls { min-width: 0; margin: 0; padding: 16px; border: 1px solid #3b3548; border-radius: 8px; }
+.vt-chrome-controls legend { padding: 0 6px; }
+.vt-chrome-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.vt-chrome-characters { list-style: none; margin: 0 0 16px; padding: 0; display: grid; gap: 6px; }
+.vt-chrome-characters li { padding: 9px; background: #1b1823; border-radius: 5px; display: grid; gap: 4px; }
+.vt-chrome-characters span { color: #cbc0da; }
 .vt-combat-window .vt-combat { padding: 0; border: 0; background: transparent; }
 .vt-combat-grid { display: grid; grid-template-columns: minmax(230px, .7fr) minmax(0, 1.7fr); gap: 24px; align-items: start; }
 .vt-combat-overview, .vt-combat-workspace { min-width: 0; }

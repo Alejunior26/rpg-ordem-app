@@ -332,10 +332,9 @@ it('includes the full Casca Grossa benefit from Versatilidade', async () => {
   expect((await screen.findByRole('group', { name: 'PV' })).querySelector('.sheet-resource-value').textContent).toMatch(/\/\s*86$/);
 });
 
-it('charges Perito and Eclético in voice mode and records the effects for only one test', async () => {
+it('charges Perito and Eclético in voice mode and uses the in-person Perito die', async () => {
   fake.combatTurns = false;
   fake.sheet = { nex: 25, classe: 'Especialista', origin: 'Vítima', peAtual: 9 };
-  vi.spyOn(Math, 'random').mockReturnValue(0.5);
   render(<App/>);
   await screen.findByRole('heading', { name: 'Agent A' });
   fireEvent.click(screen.getByText('Abrir ficha'));
@@ -347,9 +346,17 @@ it('charges Perito and Eclético in voice mode and records the effects for only 
   fireEvent.change(controls.getByLabelText('2ª perícia de Perito'), { target: { value: 'Vontade' } });
   fireEvent.change(controls.getByLabelText('Perícia do teste'), { target: { value: 'Vontade' } });
   fireEvent.change(controls.getByLabelText('Custo e bônus'), { target: { value: '3' } });
-  fireEvent.click(controls.getByRole('button', { name: 'Usar Perito · 3 PE' }));
+  const peritoUse = controls.getByRole('button', { name: 'Usar Perito · 3 PE' });
+  const die = controls.getByLabelText('Resultado do d8 na mesa');
+  expect(peritoUse.disabled).toBe(true);
+  fireEvent.change(die, { target: { value: '9' } });
+  expect(peritoUse.disabled).toBe(true);
+  expect(fake.logs).toHaveLength(0);
+  fireEvent.change(die, { target: { value: '5' } });
+  fireEvent.click(peritoUse);
   await controls.findByText(/Vontade recebe \+5 \(1d8\) neste teste/);
   expect(fake.logs[0].acao).toContain('[-3 PE]');
+  expect(die.value).toBe('');
 
   const eclectic = screen.getByRole('button', { name: 'Usar Eclético · 2 PE' }).closest('form');
   fireEvent.change(within(eclectic).getByLabelText('Perícia do teste'), { target: { value: 'Acrobacia' } });
@@ -358,6 +365,22 @@ it('charges Perito and Eclético in voice mode and records the effects for only 
   expect(fake.logs[0].acao).toContain('[-2 PE]');
   fireEvent.click(screen.getByTitle('Bio-Monitor'));
   expect(screen.getByRole('group', { name: 'PE' }).textContent).toMatch(/4\s*\//);
+});
+
+it('records a manually entered d20 with the installed chrome bonus', async () => {
+  fake.contentPack = 'asa_tower_2077';
+  fake.sheet = { nex: 30, gear: { installed: [1] } };
+  render(<App/>);
+  await screen.findByRole('heading', { name: 'Agent A' });
+  fireEvent.click(screen.getByText('Abrir ficha'));
+  fireEvent.click(await screen.findByText('Cromo e Véus'));
+  fireEvent.change(screen.getByLabelText('Teste de perícia'), { target: { value: 'Atletismo' } });
+  const record = screen.getByRole('button', { name: 'Registrar resultado' });
+  expect(record.disabled).toBe(true);
+  fireEvent.change(screen.getByLabelText(/Resultado do d20 na mesa/), { target: { value: '12' } });
+  fireEvent.click(record);
+  await screen.findByText(/Atletismo · d20 informado 12 .* \(\+2 Antebraço\)/);
+  expect(fake.logs[0].acao).toContain('d20 informado 12');
 });
 
 it('counts Segurar o Gatilho from the attacks already made and requires each new hit', async () => {
@@ -1070,6 +1093,75 @@ it('requisitions a weapon through A Favorita using the reduced category and pres
 });
 
 it.each([
+  ['poder de classe', { selectedPowers: ['Ferramentas Paranormais'] }],
+  ['Versatilidade', { versatility: { kind: 'class', name: 'Ferramentas Paranormais' } }],
+])('escolhe um item para Ferramentas Paranormais por %s', async (_source, choice) => {
+  fake.sheet = { nex: 50, classe: 'Ocultista', ...choice, inventario: [
+    { id: 1, nome: 'Câmera de Aura Paranormal', cat: 2, espacos: 1, acquisition: 'campo' },
+    { id: 2, nome: 'Escuta de Ruídos Paranormais', cat: 2, espacos: 1, acquisition: 'campo' },
+    { id: 3, nome: 'Bateria Reversa', cat: 2, espacos: 1, acquisition: 'campo' },
+  ] };
+  render(<App />);
+  await screen.findByRole('heading', { name: 'Agent A' });
+  fireEvent.click(screen.getByText('Abrir ficha'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Habilidades, Poderes e Rituais' }));
+  const selector = screen.getByLabelText('Item de Ferramentas Paranormais');
+  expect(within(selector).getByRole('option', { name: /Bateria Reversa/ })).toBeTruthy();
+  fireEvent.change(selector, { target: { value: '1' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Inventário' }));
+  expect(within(screen.getByRole('article', { name: 'Câmera de Aura Paranormal' })).getByText('CAT I')).toBeTruthy();
+  expect(within(screen.getByRole('article', { name: 'Escuta de Ruídos Paranormais' })).getByText('CAT II')).toBeTruthy();
+  await waitFor(() => {
+    const saved = fake.rpc.mock.calls.find(([name, args]) => name === 'asa_save_character' && args.p_sheet.paranormalToolItemId === '1')?.[1].p_sheet;
+    expect(saved?.inventario[0].cat).toBe(2);
+  });
+});
+
+it('aplica Ferramentas Paranormais à requisição de um item novo', async () => {
+  fake.sheet = { nex: 15, classe: 'Ocultista', selectedPowers: ['Ferramentas Paranormais'] };
+  render(<App />);
+  await screen.findByRole('heading', { name: 'Agent A' });
+  fireEvent.click(screen.getByText('Abrir ficha'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Inventário' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Abrir biblioteca de itens' }));
+  const library = within(screen.getByRole('dialog', { name: 'Biblioteca de itens' }));
+  fireEvent.change(library.getByRole('searchbox'), { target: { value: 'Câmera de Aura Paranormal' } });
+  fireEvent.click(library.getByRole('button', { name: 'Escolher Câmera de Aura Paranormal' }));
+  const add = screen.getByRole('button', { name: /Adicionar à mochila/i });
+  expect(add.disabled).toBe(true);
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Aplicar Ferramentas Paranormais ao adicionar' }));
+  expect(add.disabled).toBe(false);
+  fireEvent.click(add);
+  const camera = within(screen.getByRole('article', { name: 'Câmera de Aura Paranormal' }));
+  expect(camera.getByText('CAT I')).toBeTruthy();
+  expect(camera.getByText('Ferramentas Paranormais')).toBeTruthy();
+});
+
+it('requisita a Jaqueta de Veríssimo como categoria III usando Ferramentas Paranormais', async () => {
+  fake.sheet = { nex: 50, classe: 'Ocultista', prestigio: 50,
+    versatility: { kind: 'class', name: 'Ferramentas Paranormais' } };
+  render(<App />);
+  await screen.findByRole('heading', { name: 'Agent A' });
+  fireEvent.click(screen.getByText('Abrir ficha'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Inventário' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Abrir biblioteca de itens' }));
+  const library = within(screen.getByRole('dialog', { name: 'Biblioteca de itens' }));
+  fireEvent.change(library.getByRole('searchbox'), { target: { value: 'Jaqueta de Veríssimo' } });
+  fireEvent.click(library.getByRole('button', { name: 'Escolher Jaqueta de Veríssimo' }));
+  const add = screen.getByRole('button', { name: /Adicionar à mochila/i });
+  expect(add.disabled).toBe(true);
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Aplicar Ferramentas Paranormais ao adicionar' }));
+  expect(add.disabled).toBe(false);
+  fireEvent.click(add);
+  const jacket = within(screen.getByRole('article', { name: 'Jaqueta de Veríssimo' }));
+  expect(jacket.getByText('CAT III')).toBeTruthy();
+  await waitFor(() => {
+    const saved = fake.rpc.mock.calls.find(([name, args]) => name === 'asa_save_character' && args.p_sheet.paranormalToolItemId)?.[1].p_sheet;
+    expect(saved?.inventario[0].cat).toBe(4);
+  });
+});
+
+it.each([
   [40, 'Aniquilador', null, 'II', '2d10', '19/x3'],
   [99, 'Aniquilador', null, 'I', '3d10', '17/x3'],
   [99, 'Guerreiro', { kind: 'trail', name: 'Aniquilador' }, 'III', '2d10', '19/x3'],
@@ -1618,9 +1710,16 @@ it('chooses Versatilidade without replacing the current trail and opens the para
   fireEvent.click(await screen.findByRole('button', { name: 'Habilidades, Poderes e Rituais' }));
   fireEvent.click(screen.getByRole('button', { name: 'Escolher Versatilidade' }));
   const versatility = screen.getByRole('dialog', { name: 'Biblioteca de Versatilidade' });
-  expect(within(versatility).getByText('Primeira habilidade de Aniquilador')).toBeTruthy();
-  expect(within(versatility).queryByRole('button', { name: 'Escolher Casca Grossa' })).toBeNull();
-  fireEvent.click(within(versatility).getByRole('button', { name: 'Escolher A Favorita' }));
+  const choices = within(versatility);
+  expect(choices.getAllByRole('heading', { level: 3 })[0].textContent).toBe('A Favorita');
+  fireEvent.click(choices.getByRole('button', { name: 'Poderes de classe' }));
+  expect(choices.queryByRole('button', { name: 'Escolher A Favorita' })).toBeNull();
+  expect(choices.getByRole('button', { name: 'Escolher Armamento Pesado' })).toBeTruthy();
+  fireEvent.click(choices.getByRole('button', { name: 'Outras trilhas' }));
+  expect(choices.getByText('Primeira habilidade de Aniquilador')).toBeTruthy();
+  expect(choices.queryByRole('button', { name: 'Escolher Casca Grossa' })).toBeNull();
+  expect(choices.queryByRole('button', { name: 'Escolher Armamento Pesado' })).toBeNull();
+  fireEvent.click(choices.getByRole('button', { name: 'Escolher A Favorita' }));
   expect(within(screen.getByRole('region', { name: 'Versatilidade' })).getByText('A Favorita · Aniquilador')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Personagem' }));
   expect(screen.getByDisplayValue('Tropa de Choque')).toBeTruthy();

@@ -7,6 +7,7 @@ export default function ClassAbilityUse({
   const [selectedCost, setSelectedCost] = useState(2);
   const [attackPoints, setAttackPoints] = useState(1);
   const [melee, setMelee] = useState(false);
+  const [peritoRoll, setPeritoRoll] = useState("");
   const [message, setMessage] = useState("");
   const perito = name === "Perito";
   const attack = name === "Ataque Especial";
@@ -20,17 +21,22 @@ export default function ClassAbilityUse({
   const availableSkills = perito ? skills.filter(entry => peritoSkills.includes(entry)) : skills;
   const valid = attack || (availableSkills.includes(skill) && (!perito || availableSkills.length === 2));
   const reason = valid ? errorFor(cost) : "";
+  const dieResult = Number(peritoRoll);
+  const needsRoll = perito && (!Number.isInteger(dieResult) || dieResult < 1 || dieResult > die);
 
   async function submit(event) {
     event.preventDefault();
-    if (!valid || reason || busy) return;
+    if (!valid || reason || busy || needsRoll) return;
     setMessage("");
     const effect = attack
       ? `+${attackBonus * step} no ataque, +${damageBonus * step} no dano`
       : perito
-        ? `${skill} recebe +${1 + Math.floor(Math.random() * die)} (1d${die}) neste teste`
+        ? `${skill} recebe +${dieResult} (1d${die}) neste teste`
         : `${skill} recebe Treinado neste teste (bônus total ${skillBonus(skill) + 5})`;
-    if (await useAbility(name, cost, effect)) setMessage(effect);
+    if (await useAbility(name, cost, effect)) {
+      setMessage(effect);
+      setPeritoRoll("");
+    }
   }
 
   return (
@@ -45,6 +51,7 @@ export default function ClassAbilityUse({
                 savePeritoSkills(choices);
                 setSkill("");
                 setMessage("");
+                setPeritoRoll("");
               }}>
               <option value="">Selecione uma perícia treinada</option>
               {skills.filter(entry => entry !== peritoSkills[1 - index]).map(entry => <option key={entry}>{entry}</option>)}
@@ -53,7 +60,10 @@ export default function ClassAbilityUse({
         ))}
         {!attack && (
           <label>Perícia do teste
-            <select value={availableSkills.includes(skill) ? skill : ""} disabled={busy} onChange={event => setSkill(event.target.value)}>
+            <select value={availableSkills.includes(skill) ? skill : ""} disabled={busy} onChange={event => {
+              setSkill(event.target.value);
+              setPeritoRoll("");
+            }}>
               <option value="">Selecione</option>
               {availableSkills.map(entry => <option key={entry}>{entry}</option>)}
             </select>
@@ -65,6 +75,7 @@ export default function ClassAbilityUse({
               const nextCost = Number(event.target.value);
               setSelectedCost(nextCost);
               setAttackPoints(previous => Math.min(previous, nextCost - 1));
+              setPeritoRoll("");
             }}>
               {Array.from({ length: maxCost - 1 }, (_, index) => {
                 const pe = index + 2;
@@ -73,6 +84,10 @@ export default function ClassAbilityUse({
             </select>
           </label>
         )}
+        {perito && valid && <label>Resultado do d{die} na mesa
+          <input type="number" min="1" max={die} step="1" required disabled={busy} value={peritoRoll}
+            onChange={event => setPeritoRoll(event.target.value)} />
+        </label>}
         {attack && (
           <label>Bônus no ataque
             <select value={attackBonus} disabled={busy} onChange={event => setAttackPoints(Number(event.target.value))}>
@@ -84,7 +99,7 @@ export default function ClassAbilityUse({
         {attack && doubleMelee && <label><input type="checkbox" checked={melee} disabled={busy}
           onChange={event => setMelee(event.target.checked)} /> Arma corpo a corpo</label>}
       </div>
-      <button type="submit" style={{ marginTop: 8 }} disabled={busy || !valid || Boolean(reason)}>Usar {name} · {cost} PE</button>
+      <button type="submit" style={{ marginTop: 8 }} disabled={busy || !valid || Boolean(reason) || needsRoll}>Usar {name} · {cost} PE</button>
       {(reason || error || message) && <p role="status">{reason || error || message}</p>}
     </form>
   );
