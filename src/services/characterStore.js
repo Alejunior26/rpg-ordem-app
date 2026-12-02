@@ -118,6 +118,7 @@ export function createCharacterSaveQueue({ save, storage, ownerId, onStatus = ()
       }
     },
     hasPending() { return pending.size > 0; },
+    isSyncing(id) { return Boolean(running || pending.has(id)); },
     revisionFor(id) { return revisions.get(id); },
     exportPending() { return Object.fromEntries(pending); },
     archivePending() {

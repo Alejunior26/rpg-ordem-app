@@ -109,8 +109,10 @@ export function useMissionCombat(missionId) {
   async function appendLogs(rows) {
     if (!missionId || !live() || scope.logging) return { error: new Error('Aguarde a ação ou selecione uma missão.') };
     scope.logging = true; patch({ logBusy: true });
-    const reset = scope.reset;
     try {
+      if (!scope.state) await refresh();
+      if (!live() || !scope.state) return { error: new Error('Aguarde o carregamento da mesa.') };
+      const reset = scope.reset;
       const result = await supabase.from('asa_combat_log').insert(rows.map((row) => ({ ...row, mission_id: missionId }))).select();
       if (!live() || scope.reset !== reset) return { error: new Error('A missão ou o combate mudou.') };
       if (result.error) patch({ error: 'A mensagem não foi salva no histórico. Verifique a conexão.' });

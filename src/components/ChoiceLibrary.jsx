@@ -19,6 +19,7 @@ export default function ChoiceLibrary({
 
   function changeStep(action) {
     setQuery("");
+    setActiveFilter("");
     searchInput.current?.focus();
     action();
   }
