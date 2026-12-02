@@ -1,10 +1,14 @@
 import TabletopCombatDialog from "./components/TabletopCombatDialog";
+import CampaignHome from "./components/CampaignHome";
+import MasterCharacters from "./components/MasterCharacters";
+import "./components/MasterWorkspace.css";
+import { cleanupDeletedCampaignUploads } from "./services/campaignUploads";
 import ChoiceLibrary from "./components/ChoiceLibrary";
 import ClassAbilityUse from "./components/ClassAbilityUse";
 import FollowUpAttack from "./components/FollowUpAttack";
 import {
-  classPowerRequirement, maxTrainingRank, paranormalChoiceRequirement, powerAcquisitionNex,
-  powersFromOtherClasses, rankSteps, skillEntitlements, skillProgress, trainingGrades, validParanormalChoices,
+  classPowerRequirement, maxTrainingRank, paranormalSlotRequirement, powerAcquisitionNex,
+  powersFromOtherClasses, rankSteps, resolvePowerTraining, skillEntitlements, skillProgress, trainingGrades, validParanormalChoices,
 } from "./domain/powerChoices";
 import { categoryLabels, isExclusiveTrailRitual, requisitionError, ritualCanReact, ritualCastingRules, ritualChoosesElement, ritualLearningError, ritualLearningSlots, sealRitualCircle, trailRitualGrants, turnEffortError } from "./domain/sheetLimits";
 import ChromePanel, { chromeLoad } from "./components/ChromePanel";
@@ -71,7 +75,7 @@ import { useMissionCombat } from "./hooks/useMissionCombat";
 import { createCharacterSaveQueue } from "./services/characterStore";
 import SyncStatus from "./components/SyncStatus";
 import { CharacterProfile } from "./components/CharacterProfile";
-import { canManageTable, isUuid, normalizeRole } from "./domain/roles";
+import { isUuid, normalizeRole } from "./domain/roles";
 const VirtualTabletop = React.lazy(() => import('./components/VirtualTabletop'));
 
 const EMPTY_COMBAT_LIST = [];
@@ -187,6 +191,7 @@ const favoriteWeaponNames = new Set(itemsCatalog.filter(item =>
 ).map(item => item.nome));
 
 const trainingGradeNames = { destreinado: "Destreinado", treinado: "Treinado", veterano: "Veterano", expert: "Expert" };
+const CAMPAIGN_LIMIT = 10;
 const campaignFields = "id, name, description, content_pack, created_by";
 const campaignFieldsWithCombat = `${campaignFields}, combat_turns_enabled`;
 const ritualsByName = new Map(rituaisCatalog.map(ritual => [ritual.nome, ritual]));
@@ -564,7 +569,6 @@ export default function AppContent() {
   const { signOut, role, user } = useAuth();
   const normalizedRole = normalizeRole(role);
   const isAdmin = normalizedRole === "admin";
-  const isDM = canManageTable(normalizedRole);
   const storageKey = useMemo(() => `asa-sheet-v2:${user.id}`, [user.id]);
 
 
@@ -630,7 +634,25 @@ export default function AppContent() {
   const [selectedBestiaryId, setSelectedBestiaryId] = useState("");
   const [selectedMission, setSelectedMission] = useState("");
   const [missions, setMissions] = useState([]);
+  const [ownCampaignRoles, setOwnCampaignRoles] = useState({});
+  const [homeSection, setHomeSection] = useState("characters");
+  const [homeAdminOpen, setHomeAdminOpen] = useState(false);
+  const [masterWorkspace, setMasterWorkspace] = useState(false);
+  const [masterTab, setMasterTab] = useState("characters");
+  const [deleteCampaignDraft, setDeleteCampaignDraft] = useState(null);
+  const [deletingCampaign, setDeletingCampaign] = useState(false);
+  const deleteInProgress = useRef(false);
+  const ownedCampaignCount = missions.filter(mission => mission.created_by === user.id).length;
   const selectedCampaign = missions.find(mission => mission.id === selectedMission);
+  function canManageCampaign(mission) {
+    return Boolean(mission && (isAdmin || mission.created_by === user.id || ownCampaignRoles[mission.id] === "dm"));
+  }
+  const isDM = canManageCampaign(selectedCampaign);
+  const canUseAdminPanel = isAdmin || isDM;
+  const inMasterWorkspace = masterWorkspace && isDM;
+  useEffect(() => {
+    if (masterWorkspace && !isDM) setMasterWorkspace(false);
+  }, [masterWorkspace, isDM]);
   const contentPack = selectedCampaign?.content_pack || "generic";
   const combatTurnsEnabled = selectedCampaign?.combat_turns_enabled !== false;
   const [combatSettingsAvailable, setCombatSettingsAvailable] = useState(false);
@@ -696,13 +718,6 @@ export default function AppContent() {
         setCampaignError("O navegador não conseguiu arquivar a cópia. Exporte o backup antes de sair da tela.");
       }
     }} />;
-
-  function switchCharacter(id) {
-    setSelectedCharacterId(id);
-    const missionId = playerCharacters.find(character => character.id === id)?.missionId;
-    setSelectedMission(missions.some(mission => mission.id === missionId) ? missionId : "");
-  }
-
 
   const [rituaisSelecionados, setRituaisSelecionados] = useState([]);
   const [ritualElements, setRitualElements] = useState({});
@@ -777,8 +792,8 @@ export default function AppContent() {
     typeof window !== "undefined" ? window.innerWidth : 1280
   );
 
-  const closeDialogs = useCallback(() => { setInfoModal(null); setIsRitualModalOpen(false); setNexPopup(null); setPowerPicker(null); setItemLibraryOpen(false); setMissionDraft(null); }, []);
-  useDialogFocus(powerPicker ? "power-library" : itemLibraryOpen ? "item-library" : infoModal ? "info" : isRitualModalOpen ? "ritual" : nexPopup ? "nex" : missionDraft ? "mission-create" : null, closeDialogs);
+  const closeDialogs = useCallback(() => { setInfoModal(null); setIsRitualModalOpen(false); setNexPopup(null); setPowerPicker(null); setItemLibraryOpen(false); setMissionDraft(null); if (!deleteInProgress.current) setDeleteCampaignDraft(null); }, []);
+  useDialogFocus(powerPicker ? "power-library" : itemLibraryOpen ? "item-library" : infoModal ? "info" : isRitualModalOpen ? "ritual" : nexPopup ? "nex" : missionDraft ? "mission-create" : deleteCampaignDraft ? "campaign-delete" : null, closeDialogs);
   const [activeTab, setActiveTab] = useState("status");
   const [archetypeSection, setArchetypeSection] = useState("profile");
   const [tabletopPanel, setTabletopPanel] = useState("");
@@ -822,6 +837,7 @@ export default function AppContent() {
   useEffect(() => {
     if (!user) return;
     loadRemoteCampaignData();
+    void cleanupDeletedCampaignUploads().catch(() => {});
   }, [user]);
 
   useEffect(() => {
@@ -846,8 +862,8 @@ export default function AppContent() {
   }, [bestiaryStorageKey, customBestiary, customBestiaryReady]);
 
   useEffect(() => {
-    if (activeTab === "admin") loadAdminPanelData();
-  }, [activeTab, isDM]);
+    if (homeAdminOpen) loadAdminPanelData();
+  }, [homeAdminOpen, canUseAdminPanel, selectedMission]);
 
   useEffect(() => {
     if (adminNotice) adminNoticeRef.current?.focus();
@@ -1043,9 +1059,10 @@ export default function AppContent() {
   async function loadRemoteCampaignData() {
     setRemoteCharactersReady(false);
     try {
-      const [campaignResult, characterResult] = await Promise.all([
+      const [campaignResult, characterResult, roleResult] = await Promise.all([
         supabase.from("missions").select(campaignFieldsWithCombat).order("created_at", { ascending: true }),
         supabase.from("characters").select("id, name, mission_id, sheet_json, owner_id, revision").eq("owner_id", user.id).order("updated_at", { ascending: false }),
+        supabase.from("asa_mission_members").select("mission_id, role").eq("user_id", user.id),
       ]);
       const missingCombatColumn = ["42703", "PGRST204"].includes(campaignResult.error?.code) &&
         campaignResult.error?.message?.includes("combat_turns_enabled");
@@ -1053,13 +1070,14 @@ export default function AppContent() {
         ? await supabase.from("missions").select(campaignFields).order("created_at", { ascending: true })
         : campaignResult;
       if (missionResult.error || characterResult.error) throw missionResult.error || characterResult.error;
+      const missingRoleColumn = ["42703", "PGRST204"].includes(roleResult.error?.code) && roleResult.error?.message?.includes("role");
+      if (roleResult.error && !missingRoleColumn) throw roleResult.error;
+      setOwnCampaignRoles(Object.fromEntries((roleResult.data || []).map(row => [row.mission_id, row.role])));
       setCombatSettingsAvailable(!missingCombatColumn);
       const missionRows = missionResult.data || [];
       const rows = characterResult.data || [];
       setMissions(missionRows);
-      const linkedMissionId = (rows.find(character => character.id === selectedCharacterId) || rows[0])?.mission_id;
-      setSelectedMission((prev) => missionRows.some(mission => mission.id === prev) ? prev
-        : missionRows.some(mission => mission.id === linkedMissionId) ? linkedMissionId : "");
+      setSelectedMission(previous => missionRows.some(mission => mission.id === previous) ? previous : "");
       setPlayerCharacters(rows.map((item) => ({ id: item.id, nome: item.name, missionId: item.mission_id, remote: true })));
       setCharacterSheets(Object.fromEntries(rows.map((item) => [item.id, saveQueue.seed(item.id, item.revision, item.sheet_json || {})])));
       setSelectedCharacterId((prev) => rows.some((c) => c.id === prev) ? prev : rows[0]?.id || "");
@@ -1075,7 +1093,7 @@ export default function AppContent() {
   async function createMission(event) {
     event.preventDefault();
     const name = missionDraft?.name.trim();
-    if (!isDM || !name || creatingMission) return;
+    if (!name || creatingMission || ownedCampaignCount >= CAMPAIGN_LIMIT) return;
     setCampaignError("");
     setCreatingMission(true);
     try {
@@ -1087,10 +1105,53 @@ export default function AppContent() {
       setMissions(previous => [...previous, data]);
       setSelectedMission(data.id);
       setMissionDraft(null);
-    } catch {
-      setCampaignError("Não foi possível criar a missão.");
+    } catch (error) {
+      if (error?.message?.includes("campaign limit reached")) {
+        await loadRemoteCampaignData();
+        setMissionDraft(null);
+        setCampaignError("Você já atingiu o limite de 10 campanhas. Exclua uma para criar outra.");
+      } else {
+        setCampaignError("Não foi possível criar a campanha.");
+      }
     } finally {
       setCreatingMission(false);
+    }
+  }
+
+  async function deleteOwnedCampaign(event) {
+    event.preventDefault();
+    const campaign = missions.find(mission => mission.id === deleteCampaignDraft?.id);
+    if (deleteInProgress.current || campaign?.created_by !== user.id || deleteCampaignDraft?.name !== campaign.name) return;
+    deleteInProgress.current = true;
+    setDeletingCampaign(true);
+    setCampaignError("");
+    try {
+      const pending = await Promise.all(playerCharacters
+        .filter(character => character.missionId === campaign.id)
+        .map(character => saveQueue.flush(character.id)));
+      if (pending.includes(false)) {
+        setCampaignError("Resolva as alterações pendentes das suas fichas antes de excluir a campanha.");
+        return;
+      }
+      const { error } = await supabase.rpc("asa_delete_campaign", { p_mission_id: campaign.id });
+      if (error) throw error;
+
+      setMissions(previous => previous.filter(mission => mission.id !== campaign.id));
+      setPlayerCharacters(previous => previous.map(character =>
+        character.missionId === campaign.id ? { ...character, missionId: null } : character));
+      setSelectedMission("");
+      setDeleteCampaignDraft(null);
+      await loadRemoteCampaignData();
+      try {
+        await cleanupDeletedCampaignUploads();
+      } catch {
+        setCampaignError("Campanha excluída. O site tentará limpar os arquivos restantes no próximo login.");
+      }
+    } catch {
+      setCampaignError("Não foi possível confirmar a exclusão da campanha. Verifique a conexão e tente novamente.");
+    } finally {
+      deleteInProgress.current = false;
+      setDeletingCampaign(false);
     }
   }
 
@@ -1166,9 +1227,23 @@ export default function AppContent() {
     await loadAdminPanelData();
   }
 
+  async function setCampaignRole(profileId, nextRole) {
+    if (!isAdmin || !selectedCampaign) return;
+    if (!nextRole) return setMissionAccess(profileId, false);
+    const { error } = await supabase.rpc("asa_set_mission_role", {
+      p_mission_id: selectedCampaign.id,
+      p_user_id: profileId,
+      p_role: nextRole,
+    });
+    if (error) {
+      setCampaignError("Não foi possível atualizar o papel na campanha.");
+      return;
+    }
+    await loadAdminPanelData();
+  }
+
   function canUnlockCharacterPowers(missionId) {
-    return isAdmin || (normalizedRole === "dm" && missions.some(mission =>
-      mission.id === missionId && mission.created_by === user.id));
+    return isAdmin || canManageCampaign(missions.find(mission => mission.id === missionId));
   }
 
   async function unlockCharacterPower(characterId, missionId, slot, revision) {
@@ -1202,7 +1277,7 @@ export default function AppContent() {
   }
 
   async function loadAdminPanelData() {
-    if (!isDM) return;
+    if (!canUseAdminPanel) return;
     setAdminLoading(true);
     try {
       const [profiles, characters, members] = await Promise.all([
@@ -1210,11 +1285,14 @@ export default function AppContent() {
         supabase.from("characters")
           .select("id, owner_id, name, mission_id, revision, nex:sheet_json->nex, classe:sheet_json->>classe, trilha:sheet_json->>trilha, power_details:sheet_json->powerDetails, powers:sheet_json->selectedPowers, paranormal_powers:sheet_json->selectedParanormalPowers, versatility:sheet_json->versatility")
           .order("updated_at", { ascending: false }),
-        supabase.from("asa_mission_members").select("mission_id, user_id"),
+        supabase.from("asa_mission_members").select("mission_id, user_id, role"),
       ]);
-      if (!profiles.error) setAdminProfiles(profiles.data || []);
-      if (!characters.error) setAdminCharacters(characters.data || []);
-      if (!members.error) setMissionMembers(members.data || []);
+      const currentMembers = (members.data || []).filter(member => member.mission_id === selectedMission);
+      if (!profiles.error) setAdminProfiles((profiles.data || []).filter(profile =>
+        isAdmin || currentMembers.some(member => member.user_id === profile.id)));
+      if (!characters.error) setAdminCharacters((characters.data || []).filter(character =>
+        isAdmin || character.mission_id === selectedMission));
+      if (!members.error) setMissionMembers(currentMembers);
       if (profiles.error || characters.error || members.error) setCampaignError("Falha ao carregar parte do painel administrativo.");
     } catch {
       setCampaignError("Não foi possível atualizar o painel administrativo.");
@@ -1453,7 +1531,7 @@ export default function AppContent() {
   }, [selectedCharacterId, playerCharacters]);
 
   useEffect(() => {
-    const administrativeView = isDM && (activeTab === "admin" || (activeTab === "mesa" && isUuid(selectedMission)));
+    const administrativeView = isDM && activeTab === "mesa" && isUuid(selectedMission);
     if (!selectedCharacterId && !administrativeView) {
       setPreMissionReady(false);
     }
@@ -1619,7 +1697,7 @@ export default function AppContent() {
   const { automatic, fromOrigin: originSkills, fromClass: fixedClassSkills, free: freeChoicesAllowed } =
     skillEntitlements(origin, classe, classSkillChoices, attrs.INT);
   const trainingSources = classEntries.filter(entry => entry.name === "Treinamento em Perícia");
-  const resolvedTrainingGrants = resolveTrainingGrants();
+  const resolvedTrainingGrants = resolvePowerTraining(trainingSources, powerDetails, skillStates, automatic);
   const trainingSelections = resolvedTrainingGrants.flatMap(entry => entry.choices);
   const { grades: effectiveSkillGrades, grants: trainingGrants } = skillProgress(skillStates, automatic, trainingSelections, nex);
   const expandedCandidates = expansions.flatMap(({ slot }) => {
@@ -2235,26 +2313,6 @@ export default function AppContent() {
     setPowerDetails(previous => ({ ...previous, [slot]: details }));
   }
 
-  function resolveTrainingGrants() {
-    const ordered = [...trainingSources].sort((a, b) => powerAcquisitionNex(a.slot) - powerAcquisitionNex(b.slot));
-    const resolved = [];
-    for (const { slot } of ordered) {
-      const milestone = powerAcquisitionNex(slot);
-      const earlierGrants = resolved.flatMap(entry => entry.choices);
-      const { grades } = skillProgress(skillStates, automatic, earlierGrants, milestone);
-      const seen = new Set();
-      const choices = (powerDetails[slot]?.training || []).filter(choice => {
-        if (!choice || !grades.has(choice.skill) || seen.has(choice.skill)) return false;
-        const rank = trainingGrades.indexOf(choice.grade);
-        if (rank > maxTrainingRank(milestone) || rank !== trainingGrades.indexOf(grades.get(choice.skill)) + 1) return false;
-        seen.add(choice.skill);
-        return true;
-      });
-      resolved.push({ slot, choices });
-    }
-    return resolved;
-  }
-
   function trainingGrantsBefore(milestone) {
     return resolvedTrainingGrants.filter(entry => powerAcquisitionNex(entry.slot) < milestone)
       .flatMap(entry => entry.choices);
@@ -2385,7 +2443,7 @@ export default function AppContent() {
     const paranormal = paranormalPowers.find(power => power.nome === paranormalEntries.find(entry => entry.slot === slot)?.name);
     const requirement = classPower && classRequirement(classPower, slot);
     const paranormalError = paranormal && !validParanormalEntries.some(entry => entry.slot === slot)
-      ? paranormalChoiceRequirement(paranormal, slot, validParanormalEntries.filter(entry => powerAcquisitionNex(entry.slot) < milestone), activeAffinity) : "";
+      ? paranormalSlotRequirement(paranormal, slot, validParanormalEntries, activeAffinity) : "";
     const maxLearnedCircle = milestone >= 75 ? 3 : milestone >= 45 ? 2 : 1;
     const otherLearned = paranormalEntries.filter(entry => entry.slot !== slot).map(entry => entry.ritual);
     const availableRituals = learnedRituals.filter(name =>
@@ -2511,7 +2569,7 @@ export default function AppContent() {
         return [{
           ...power,
           id: power.nome,
-          disabledReason: paranormalChoiceRequirement(power, slot, eligiblePrerequisites, selectedAffinity),
+          disabledReason: paranormalSlotRequirement(power, slot, validParanormalEntries, selectedAffinity),
           ...(canUpgrade && { subtitle: `${power.elemento} · Afinidade`, desc: power.desc.split("Afinidade:")[1].trim() }),
         }];
       });
@@ -2543,44 +2601,250 @@ export default function AppContent() {
     }
   }, [classe, trilha, trilhasDisponiveis]);
 
-  if (!preMissionReady) {
-    const selectedChar = playerCharacters.find((c) => c.id === selectedCharacterId);
-    return (
-      <div className="with-sync campaign-background" style={styles.body}>
-        <button
-          onClick={signOut}
-          style={{
-            position: "fixed",
-            top: isMobile ? "10px" : "20px",
-            right: isMobile ? "10px" : "20px",
-            zIndex: 9999,
-            background: "#ff1744",
-            color: "#fff",
-            border: "none",
-            padding: isMobile ? "8px 12px" : "10px 14px",
-            borderRadius: "8px",
-            cursor: "pointer",
-            fontFamily: "inherit",
-            fontWeight: "bold",
-            fontSize: isMobile ? "12px" : "14px",
-            boxShadow: "0 0 10px rgba(255, 23, 68, 0.4)",
-          }}
-        >
-          Sair
-        </button>
-        <div
-          style={{
-            minHeight: "100vh",
-            width: "100%",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            padding: isMobile ? "72px 12px 20px" : "24px",
-            boxSizing: "border-box",
-          }}
-        >
-          <div style={{ ...styles.container, maxWidth: "760px", width: "100%" }}>
-            {syncIndicator}
+  async function openHomeCharacter(character, campaignId) {
+    if (!character?.nome?.trim() || !(await saveQueue.flush())) return;
+    const target = campaignId || missions.find(mission => mission.id === character.missionId)?.id || "";
+    if (target && target !== character.missionId) {
+      const { data, error } = await supabase.rpc("asa_assign_character_mission", {
+        p_character_id: character.id,
+        p_mission_id: target,
+        p_expected_revision: saveQueue.revisionFor(character.id),
+      });
+      if (error || !data) {
+        setCampaignError(error?.message?.includes("while powers are confirmed")
+          ? "Esta ficha tem poderes confirmados. A troca de campanha deve ser feita por um administrador."
+          : "Não foi possível vincular o personagem à campanha.");
+        return;
+      }
+      const snapshot = saveQueue.seed(data.id, data.revision, data.sheet_json || {});
+      setCharacterSheets(prev => ({ ...prev, [data.id]: snapshot }));
+      setPlayerCharacters(prev => prev.map(item => item.id === data.id ? { ...item, missionId: target } : item));
+    }
+    const { error } = await supabase.rpc("update_my_profile_name", { next_name: character.nome.trim() });
+    if (error) { setCampaignError("Não foi possível salvar o nome do perfil."); return; }
+    setCampaignError("");
+    setSelectedCharacterId(character.id);
+    setSelectedMission(target);
+    setNomePersonagem(character.nome.trim());
+    setActiveTab("status");
+    setPreMissionReady(true);
+  }
+
+  async function createHomeCharacter() {
+    const name = window.prompt("Nome do personagem:")?.trim();
+    if (!name || !(await saveQueue.flush())) return;
+    const created = await createRemoteCharacter(name);
+    if (!created) return;
+    setSelectedCharacterId(created.id);
+    setSelectedMission("");
+    setActiveTab("status");
+    setPreMissionReady(true);
+  }
+
+  async function deleteHomeCharacter(character) {
+    if (playerCharacters.length <= 1 || !window.confirm(`Excluir o personagem "${character.nome}"?`)) return;
+    if (!(await saveQueue.flush())) return;
+    const { error } = await supabase.from("characters").delete().eq("id", character.id);
+    if (error) { setCampaignError("Não foi possível excluir o personagem."); return; }
+    setPlayerCharacters(previous => previous.filter(item => item.id !== character.id));
+    setCharacterSheets(previous => {
+      const next = { ...previous };
+      delete next[character.id];
+      return next;
+    });
+    if (selectedCharacterId === character.id) setSelectedCharacterId("");
+  }
+
+  function openHomeAdministration() {
+    if (!canUseAdminPanel) return;
+    if (homeSection === "characters") setSelectedMission("");
+    setHomeAdminOpen(true);
+  }
+
+  function openMasterTable() {
+    if (!isDM) return;
+    setMasterTab("characters");
+    setTabletopPanel("");
+    setMasterWorkspace(true);
+  }
+
+  if (!preMissionReady && !inMasterWorkspace) {
+    const administration = homeAdminOpen && canUseAdminPanel ? (
+          <div style={styles.container}>
+            <div style={styles.statusBox}>
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  gap: "12px",
+                  flexWrap: "wrap",
+                  marginBottom: "18px",
+                }}
+              >
+                <h1 style={styles.sectionTitle}>{selectedCampaign ? `Gerenciar ${selectedCampaign.name}` : "Administração"}</h1>
+                <button
+                  onClick={loadAdminPanelData}
+                  style={{ ...styles.btnStep, borderColor: colors.brand, color: colors.brand }}
+                >
+                  Atualizar
+                </button>
+              </div>
+
+              {adminNotice && <p role="status" tabIndex={-1} ref={adminNoticeRef}>{adminNotice}</p>}
+              {adminLoading && (
+                <div style={{ color: colors.muted, marginBottom: "14px" }}>
+                  Carregando dados administrativos...
+                </div>
+              )}
+
+              <div style={{ ...styles.tabGrid, marginBottom: "18px" }}>
+                {adminProfiles.map((profile) => {
+                  const chars = adminCharacters.filter((c) => c.owner_id === profile.id);
+                  return (
+                    <div key={profile.id} style={styles.summaryCard}>
+                      <div style={{ color: "#fff", fontWeight: "bold", marginBottom: "6px" }}>
+                        {(profile.nome_personagem || profile.email || "Sem nome").toUpperCase()}
+                      </div>
+                      <div style={{ color: colors.muted, fontSize: "12px", marginBottom: "10px" }}>
+                        {profile.email || profile.id}
+                      </div>
+                      {isAdmin && <label style={{ display: "grid", gap: "6px", marginBottom: "12px" }}>
+                        <span style={styles.attrLabel}>Papel no site</span>
+                        <select value={normalizeRole(profile.role) === "admin" ? "admin" : "player"}
+                          onChange={event => updateProfileRole(profile.id, event.target.value)} style={styles.selectField}>
+                          <option value="player">Conta comum</option>
+                          <option value="admin">Administrador</option>
+                        </select>
+                      </label>}
+                      {isAdmin && selectedCampaign && <label style={{ display: "grid", gap: "6px", marginBottom: "12px" }}>
+                        <span style={styles.attrLabel}>Papel em {selectedCampaign.name}</span>
+                        <select
+                          value={selectedCampaign.created_by === profile.id ? "dm" : missionMembers.find(
+                            member => member.user_id === profile.id && member.mission_id === selectedCampaign.id)?.role || ""}
+                          disabled={selectedCampaign.created_by === profile.id}
+                          onChange={event => setCampaignRole(profile.id, event.target.value)}
+                          style={styles.selectField}
+                        >
+                          <option value="">Sem acesso</option>
+                          <option value="player">Jogador</option>
+                          <option value="dm">Mestre</option>
+                        </select>
+                      </label>}
+                      <div style={{ ...styles.attrLabel, marginBottom: "8px" }}>
+                        PERSONAGENS ({chars.length})
+                      </div>
+                      <div style={{ display: "grid", gap: "8px" }}>
+                        {chars.length === 0 && (
+                          <div style={{ color: "#666", fontSize: "12px" }}>
+                            Nenhum personagem salvo no Supabase.
+                          </div>
+                        )}
+                        {chars.map(char => {
+                          const destinations = adminProfiles.filter(owner => owner.id !== char.owner_id);
+                          const destination = destinations.find(owner => owner.id === transferDestinations[char.id]);
+                          const transferring = transferringCharacterId === char.id;
+                          const busy = adminLoading || Boolean(linkingCharacterId || transferringCharacterId || unlockingCharacterPower);
+                          return (
+                            <div
+                              key={char.id}
+                              style={{
+                                border: "1px solid rgba(255,255,255,0.08)",
+                                borderRadius: "8px",
+                                padding: "10px",
+                                background: "rgba(0,0,0,0.28)",
+                              }}
+                            >
+                              <div style={{ color: colors.brand, fontWeight: "bold" }}>
+                                {char.name}
+                              </div>
+                              <div style={{ color: "#aaa", fontSize: "12px", lineHeight: 1.6 }}>
+                                NEX {char.nex || 5}% | {char.classe || "Classe indefinida"} | {char.trilha || "Trilha indefinida"}
+                              </div>
+                              {isAdmin && (
+                                <label style={{ display: "grid", gap: 6, marginTop: 8 }}>
+                                  <span style={styles.attrLabel}>Missão de {char.name}</span>
+                                  <select
+                                    style={styles.selectField}
+                                    value={char.mission_id || ""}
+                                    disabled={busy}
+                                    onChange={event => { void linkCharacterToMission(char, event.target.value); }}
+                                  >
+                                    <option value="" disabled>Sem missão</option>
+                                    {missions.map(mission => <option key={mission.id} value={mission.id}>{mission.name}</option>)}
+                                  </select>
+                                </label>
+                              )}
+                              {canUnlockCharacterPowers(char.mission_id) && Object.entries(char.power_details || {})
+                                .filter(([, details]) => details?.locked === true)
+                                .map(([slot]) => {
+                                  const name = slot === "versatility"
+                                    ? char.versatility?.paranormal || char.versatility?.name
+                                    : char.paranormal_powers?.[slot] || char.powers?.[slot];
+                                  return (
+                                    <div key={slot} className="sheet-rule-actions">
+                                      <span>{name || "Poder"} · NEX {powerAcquisitionNex(slot)}%</span>
+                                      <button type="button" style={styles.btnStep}
+                                        disabled={busy || Boolean(unlockingCharacterPower)}
+                                        onClick={() => void unlockCharacterPower(char.id, char.mission_id, slot, char.revision)}>
+                                        Desbloquear {name || "escolha"}
+                                      </button>
+                                    </div>
+                                  );
+                                })}
+                              {isAdmin && (
+                                <form className="sheet-transfer-owner" aria-busy={transferring} onSubmit={event => {
+                                  event.preventDefault();
+                                  if (destination) void transferCharacter(char, destination.id);
+                                }}>
+                                  <label>
+                                    <span style={styles.attrLabel}>Nova conta para {char.name}</span>
+                                    <select value={destination?.id || ""} style={styles.selectField}
+                                      disabled={busy || !destinations.length}
+                                      onChange={event => {
+                                        const nextOwnerId = event.target.value;
+                                        setTransferDestinations(previous => ({ ...previous, [char.id]: nextOwnerId }));
+                                        if (transferError?.id === char.id) setTransferError(null);
+                                      }}>
+                                      <option value="">Selecione a conta de destino</option>
+                                      {destinations.map(owner => (
+                                        <option key={owner.id} value={owner.id}>{owner.email || owner.nome_personagem || owner.id}</option>
+                                      ))}
+                                    </select>
+                                  </label>
+                                  <button type="submit" style={styles.btnStep} disabled={busy || !destination}>
+                                    {transferring ? "Transferindo…" : "Transferir ficha"}
+                                  </button>
+                                  {!destinations.length && <small>Nenhuma outra conta cadastrada está disponível para receber a ficha.</small>}
+                                  {transferError?.id === char.id && <p className="sheet-transfer-error" role="alert">{transferError.message}</p>}
+                                </form>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+    ) : null;
+    return <CampaignHome
+      section={homeSection} setSection={section => { setHomeAdminOpen(false); setHomeSection(section); }}
+      campaigns={missions.map(mission => ({ ...mission, manager: canManageCampaign(mission) }))}
+      characters={playerCharacters} sheets={characterSheets}
+      activeCampaign={selectedCampaign ? { ...selectedCampaign, owned: selectedCampaign.created_by === user.id } : null}
+      ownedCount={ownedCampaignCount} campaignLimit={CAMPAIGN_LIMIT}
+      administration={administration} onCloseAdministration={() => setHomeAdminOpen(false)}
+      ready={remoteCharactersReady} error={missionDraft || deleteCampaignDraft ? "" : campaignError} sync={syncIndicator}
+      isAdmin={isAdmin} canManage={isDM} onSelectCampaign={setSelectedMission}
+      onOpenCharacter={openHomeCharacter} onCreateCharacter={createHomeCharacter}
+      onDelete={deleteHomeCharacter} onRefresh={loadRemoteCampaignData} onSignOut={signOut}
+      onCreateCampaign={() => { setCampaignError(""); setMissionDraft({ name: "", turns: true }); }}
+      onManage={openHomeAdministration} onMasterTable={openMasterTable}
+      onDeleteCampaign={campaign => { setCampaignError(""); setDeleteCampaignDraft({ id: campaign.id, name: "" }); }}
+    >
             {missionDraft && (
               <div style={styles.popupOverlay}>
                 <form style={styles.popupBox} role="dialog" aria-modal="true" aria-label="Criar campanha"
@@ -2610,210 +2874,36 @@ export default function AppContent() {
                 </form>
               </div>
             )}
-            <div style={styles.statusBox}>
-            <h2 style={styles.sectionTitle}>PERSONAGENS E MISSÕES</h2>
-            <div style={{ marginBottom: "16px" }}>
-              <div style={{ ...styles.attrLabel, marginBottom: "8px" }}>MISSÃO (OPCIONAL)</div>
-              {isDM && <button type="button" disabled={!remoteCharactersReady} onClick={() => {
-                setCampaignError("");
-                setMissionDraft({ name: "", turns: true });
-              }} style={styles.btnStep}>+ Criar missão</button>}
-              {remoteCharactersReady && !missions.length && <p>Você pode criar e editar sua ficha sem missão.</p>}
-              {remoteCharactersReady && <button type="button" onClick={loadRemoteCampaignData} style={styles.btnStep}>Atualizar lista</button>}
-              {!remoteCharactersReady && <button type="button" onClick={loadRemoteCampaignData} style={styles.btnStep}>Tentar carregar campanhas</button>}
-              <select
-                aria-label="Missão"
-                value={selectedMission}
-                onChange={(e) => setSelectedMission(e.target.value)}
-                style={styles.selectField}
-              >
-                <option value="">Sem missão</option>
-                {missions.map((mission) => (
-                  <option key={mission.id} value={mission.id}>
-                    {mission.name || mission}
-                  </option>
-                ))}
-              </select>
+      {deleteCampaignDraft && selectedCampaign?.id === deleteCampaignDraft.id && (
+        <div style={styles.popupOverlay}>
+          <form style={styles.popupBox} role="dialog" aria-modal="true" aria-label="Excluir campanha"
+            data-asa-dialog="campaign-delete" tabIndex={-1} onSubmit={deleteOwnedCampaign}>
+            <h2>Excluir {selectedCampaign.name}</h2>
+            <p>A mesa, os materiais e o histórico da campanha serão apagados. Os personagens serão mantidos sem campanha.</p>
+            <div className="sheet-rule-fields">
+              <label>Digite o nome da campanha para confirmar
+                <input required value={deleteCampaignDraft.name} disabled={deletingCampaign}
+                  onChange={event => setDeleteCampaignDraft({ ...deleteCampaignDraft, name: event.target.value })} />
+              </label>
             </div>
-            <div style={{ marginBottom: "16px" }}>
-              <div style={{ ...styles.attrLabel, marginBottom: "8px" }}>
-                PERSONAGENS DO AGENTE
-              </div>
-              <div style={{ display: "grid", gap: "8px" }}>
-                {playerCharacters.map((character) => (
-                  <div key={character.id} style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr 1fr" : "1fr auto auto", gap: "8px" }}>
-                    <input
-                      aria-label={`Nome do personagem ${character.nome || "sem nome"}`}
-                      value={character.nome}
-                      onChange={(e) =>
-                        setPlayerCharacters((prev) =>
-                          prev.map((c) =>
-                            c.id === character.id ? { ...c, nome: e.target.value } : c
-                          )
-                        )
-                      }
-                      placeholder="Nome do personagem"
-                      style={{ ...styles.selectField, minWidth: 0, gridColumn: isMobile ? "1 / -1" : undefined }}
-                    />
-                    <button
-                      type="button"
-                      onClick={() => { void switchCharacter(character.id); }}
-                      style={{
-                        ...styles.btnStep,
-                        borderColor:
-                          selectedCharacterId === character.id ? colors.brand : "#333",
-                        color: selectedCharacterId === character.id ? colors.brand : "#888",
-                        minWidth: "92px",
-                      }}
-                    >
-                      Selecionar
-                    </button>
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        if (playerCharacters.length <= 1) {
-                          alert("Você precisa manter ao menos 1 personagem.");
-                          return;
-                        }
-                        const canDelete = window.confirm(
-                          `Excluir o personagem \"${character.nome || "sem nome"}\"?`
-                        );
-                        if (!canDelete) return;
-                        if (!(await saveQueue.flush())) return;
-                        if (isUuid(character.id)) {
-                          const { error } = await supabase
-                            .from("characters")
-                            .delete()
-                            .eq("id", character.id);
-                          if (error) {
-                            alert(`Falha ao excluir personagem: ${error.message}`);
-                            return;
-                          }
-                        }
-                        setPlayerCharacters((prev) =>
-                          prev.filter((c) => c.id !== character.id)
-                        );
-                        setCharacterSheets((prev) => {
-                          const next = { ...prev };
-                          delete next[character.id];
-                          return next;
-                        });
-                        if (selectedCharacterId === character.id) {
-                          const fallback = playerCharacters.find(
-                            (c) => c.id !== character.id
-                          );
-                          setSelectedCharacterId(fallback?.id || "");
-                        }
-                      }}
-                      style={{
-                        ...styles.btnStep,
-                        borderColor: colors.pv,
-                        color: colors.pv,
-                        minWidth: "64px",
-                      }}
-                    >
-                      Excluir
-                    </button>
-                  </div>
-                ))}
-              </div>
-              <div style={{ display: "flex", gap: "8px", marginTop: "10px", flexWrap: "wrap" }}>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    const requestedName = window.prompt("Nome do personagem:")?.trim();
-                    if (!requestedName) {
-                      alert("Você precisa informar um nome.");
-                      return;
-                    }
-                    if (!(await saveQueue.flush())) return;
-                    const created = await createRemoteCharacter(requestedName);
-                    if (!created) return;
-                    setSelectedCharacterId(created.id);
-                    setSelectedMission("");
-                  }}
-                  disabled={!remoteCharactersReady}
-                  style={{ ...styles.btnStep }}
-                >
-                  + Adicionar personagem
-                </button>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    const requestedName = window
-                      .prompt("Nome do novo personagem:")
-                      ?.trim();
-                    if (!requestedName) {
-                      alert("Você precisa informar um nome para criar personagem.");
-                      return;
-                    }
-                    if (!(await saveQueue.flush())) return;
-                    const created = await createRemoteCharacter(requestedName);
-                    if (!created) return;
-                    setSelectedCharacterId(created.id);
-                    setSelectedMission("");
-                    setActiveTab("status");
-                    setPreMissionReady(true);
-                  }}
-                  disabled={!remoteCharactersReady}
-                  style={{ ...styles.btnStep, borderColor: colors.brand, color: colors.brand }}
-                >
-                  Novo personagem (ir criar ficha)
-                </button>
-              </div>
+            {campaignError && <p role="alert">{campaignError}</p>}
+            <div className="sheet-rule-actions">
+              <button type="button" disabled={deletingCampaign} onClick={() => { setDeleteCampaignDraft(null); setCampaignError(""); }}>Cancelar</button>
+              <button type="submit" className="asa-home-danger" disabled={deletingCampaign || deleteCampaignDraft.name !== selectedCampaign.name}>
+                {deletingCampaign ? "Excluindo…" : "Confirmar exclusão"}
+              </button>
             </div>
-            <button
-              type="button"
-              disabled={!remoteCharactersReady || !selectedChar}
-              onClick={async () => {
-                if (!selectedChar?.nome?.trim()) {
-                  alert("Selecione um personagem com nome.");
-                  return;
-                }
-                const chosenName = selectedChar.nome.trim();
-                if (!(await saveQueue.flush(selectedCharacterId))) return;
-                if (hasMission && selectedChar.missionId !== selectedMission) {
-                  const { data: assigned, error: assignError } = await supabase.rpc("asa_assign_character_mission", { p_character_id: selectedCharacterId, p_mission_id: selectedMission, p_expected_revision: saveQueue.revisionFor(selectedCharacterId) });
-                  if (assignError) {
-                    setCampaignError(assignError.message?.includes("while powers are confirmed")
-                      ? "Esta ficha tem poderes confirmados. A troca de campanha deve ser feita por um administrador."
-                      : "Não foi possível vincular o personagem à missão.");
-                    return;
-                  }
-                  saveQueue.seed(assigned.id, assigned.revision, assigned.sheet_json);
-                  setPlayerCharacters((prev) => prev.map((c) => c.id === assigned.id ? { ...c, missionId: selectedMission } : c));
-                }
-                const { error: nameError } = await supabase.rpc("update_my_profile_name", { next_name: chosenName });
-                if (nameError) { setCampaignError("Não foi possível salvar o nome do perfil."); return; }
-                setNomePersonagem(chosenName);
-                setActiveTab("status");
-                setPreMissionReady(true);
-              }}
-              style={{
-                ...styles.btnStep,
-                width: "100%",
-                marginTop: "8px",
-                borderColor: colors.brand,
-                color: colors.brand,
-                fontWeight: "bold",
-              }}
-            >
-              {hasMission ? "Confirmar missão e personagem" : "Abrir ficha"}
-            </button>
-            {isDM && <button type="button" disabled={!isUuid(selectedMission)} onClick={() => { setActiveTab('mesa'); setPreMissionReady(true); }} style={{...styles.btnStep,width:'100%',marginTop:12,borderColor:'#b990ee',color:'#dfc6ff'}}>Abrir mesa virtual como mestre</button>}
-            {isDM && <button type="button" onClick={() => { setActiveTab("admin"); setPreMissionReady(true); }} style={{ ...styles.btnStep, width: "100%", marginTop: 12 }}>Gerenciar personagens e missões</button>}
-          </div>
+          </form>
         </div>
-        </div>
-      </div>
-    );
+      )}
+    </CampaignHome>;
   }
 
-  if (selectedCharacterId && hydratedCharacterId !== selectedCharacterId && !(isDM && (activeTab === "mesa" || activeTab === "admin"))) {
+  if (selectedCharacterId && hydratedCharacterId !== selectedCharacterId && !inMasterWorkspace && !(isDM && activeTab === "mesa")) {
     return <main className="campaign-background" style={styles.body}><p role="status">Carregando ficha…</p></main>;
   }
 
-  if (!setupComplete && !(isDM && (activeTab === "mesa" || activeTab === "admin"))) {
+  if (!setupComplete && !inMasterWorkspace && !(isDM && activeTab === "mesa")) {
     return (
       <div className="with-sync campaign-background" style={styles.body}>
         <button
@@ -6543,13 +6633,312 @@ export default function AppContent() {
     </fieldset>;
   }
 
+  function renderMissionBestiary() {
+    return (
+          <div style={styles.container}>
+            <div style={styles.statusBox}>
+              <h2 style={styles.sectionTitle}>BESTIÁRIO DA MISSÃO</h2>
+              {missionBestiary.error && <p role="alert">{missionBestiary.error}</p>}
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: isMobile ? "1fr" : "minmax(260px, 0.9fr) 1.4fr",
+                  gap: "16px",
+                }}
+              >
+                <div style={{ display: "grid", gap: "10px", alignContent: "start" }}>
+                  <select
+                    value={selectedBestiary?.id || ""}
+                    onChange={(e) => setSelectedBestiaryId(e.target.value)}
+                    style={styles.selectField}
+                  >
+                    {bestiaryEntries.map((monster) => (
+                      <option key={monster.id} value={monster.id}>
+                        VD {monster.vd || "?"} - {monster.name}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    disabled={!selectedBestiary}
+                    onClick={() => addMonsterToCombat(selectedBestiary)}
+                    style={{
+                      ...styles.btnStep,
+                      width: "100%",
+                      borderColor: colors.brand,
+                      color: colors.brand,
+                      padding: "10px",
+                    }}
+                  >
+                    Adicionar selecionado ao combate
+                  </button>
+                  {selectedBestiary?.custom && (
+                    <button
+                      onClick={() => removeCustomMonster(selectedBestiary.id)}
+                      style={{
+                        ...styles.btnStep,
+                        width: "100%",
+                        borderColor: colors.pv,
+                        color: colors.pv,
+                        padding: "10px",
+                      }}
+                    >
+                      Remover monstro customizado
+                    </button>
+                  )}
+
+                  <div
+                    style={{
+                      ...styles.summaryCard,
+                      borderColor: `${colors.brand}33`,
+                    }}
+                  >
+                    <div style={{ color: colors.brand, fontSize: "12px", marginBottom: "8px" }}>
+                      AMEACAS CADASTRADAS
+                    </div>
+                    <div style={{ color: "#d1d5db", fontSize: "12px", lineHeight: 1.6 }}>
+                      {missionBestiary.entries.length} fichas desta missão
+                      <br />
+                      {customBestiary.length} customizadas nesta missão e navegador
+                    </div>
+                  </div>
+                </div>
+
+                {selectedBestiary && (
+                  <div style={styles.summaryCard}>
+                    <BestiaryArtwork key={`${selectedMission}:${selectedBestiary.code}`} missionId={selectedMission} code={selectedBestiary.code}/>
+                    <div
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        gap: "12px",
+                        flexWrap: "wrap",
+                        borderBottom: `1px solid ${colors.border}`,
+                        paddingBottom: "12px",
+                        marginBottom: "12px",
+                      }}
+                    >
+                      <div>
+                        <h3 style={{ color: "#fff", margin: "0 0 6px 0" }}>
+                          {selectedBestiary.name}
+                        </h3>
+                        <div style={{ color: "#9ca3af", fontSize: "12px" }}>
+                          {selectedBestiary.type}
+                        </div>
+                      </div>
+                      <div style={{ color: colors.pe, fontWeight: "bold" }}>
+                        VD {selectedBestiary.vd || "?"}
+                      </div>
+                    </div>
+
+                    <div
+                      style={{
+                        display: "grid",
+                        gridTemplateColumns: isMobile ? "1fr" : "repeat(3, 1fr)",
+                        gap: "10px",
+                        marginBottom: "12px",
+                      }}
+                    >
+                      <div style={{ color: "#d1d5db", fontSize: "12px" }}>
+                        <strong style={{ color: colors.brand }}>Defesa:</strong>{" "}
+                        {selectedBestiary.defense || "-"}
+                      </div>
+                      <div style={{ color: "#d1d5db", fontSize: "12px" }}>
+                        <strong style={{ color: colors.brand }}>PV:</strong>{" "}
+                        {selectedBestiary.hp || "-"}
+                      </div>
+                      <div style={{ color: "#d1d5db", fontSize: "12px" }}>
+                        <strong style={{ color: colors.brand }}>Sentidos:</strong>{" "}
+                        {selectedBestiary.senses || "-"}
+                      </div>
+                    </div>
+
+                    <div style={{ color: "#d1d5db", fontSize: "12px", lineHeight: 1.6 }}>
+                      <strong style={{ color: colors.brand }}>Resistencias:</strong>{" "}
+                      {selectedBestiary.resistances || "-"}
+                      <br />
+                      <strong style={{ color: colors.brand }}>Vulnerabilidades:</strong>{" "}
+                      {selectedBestiary.vulnerabilities || "-"}
+                    </div>
+
+                    {!!selectedBestiary.traits?.length && (
+                      <div style={{ marginTop: "14px" }}>
+                        <div style={{ color: colors.pe, fontSize: "12px", marginBottom: "8px" }}>
+                          TRAÇOS
+                        </div>
+                        <div style={{ display: "grid", gap: "8px" }}>
+                          {selectedBestiary.traits.map((trait, index) => (
+                            <div key={index} style={{ color: "#d1d5db", fontSize: "12px" }}>
+                              {trait}
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {!!selectedBestiary.actions?.length && (
+                      <div style={{ marginTop: "14px" }}>
+                        <div style={{ color: colors.pe, fontSize: "12px", marginBottom: "8px" }}>
+                          HABILIDADES
+                        </div>
+                        <div style={{ display: "grid", gap: "8px" }}>
+                          {selectedBestiary.actions.map((action, index) => (
+                            <div
+                              key={`${action.name}-${index}`}
+                              style={{
+                                border: `1px solid ${colors.border}`,
+                                borderRadius: "8px",
+                                padding: "10px",
+                              }}
+                            >
+                              <div style={{ color: "#fff", fontWeight: "bold", fontSize: "12px" }}>
+                                {action.type} - {action.name}
+                              </div>
+                              <div style={{ color: "#aaa", fontSize: "12px", marginTop: "4px" }}>
+                                {action.text}
+                              </div>
+                              <ActionConditions ids={action.condition_ids} />
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div style={styles.statusBox}>
+              <h2 style={styles.sectionTitle}>ADICIONAR_MONSTRO</h2>
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: isMobile ? "1fr" : "repeat(2, 1fr)",
+                  gap: "10px",
+                }}
+              >
+                <input
+                  value={monsterDraft.name}
+                  onChange={(e) => updateMonsterDraft("name", e.target.value)}
+                  placeholder="Nome"
+                  style={styles.selectField}
+                />
+                <input
+                  value={monsterDraft.vd}
+                  onChange={(e) => updateMonsterDraft("vd", e.target.value)}
+                  placeholder="VD"
+                  style={styles.selectField}
+                />
+                <input
+                  value={monsterDraft.type}
+                  onChange={(e) => updateMonsterDraft("type", e.target.value)}
+                  placeholder="Tipo / papel"
+                  style={styles.selectField}
+                />
+                <input
+                  value={monsterDraft.defense}
+                  onChange={(e) => updateMonsterDraft("defense", e.target.value)}
+                  placeholder="Defesa"
+                  style={styles.selectField}
+                />
+                <input
+                  value={monsterDraft.hp}
+                  onChange={(e) => updateMonsterDraft("hp", e.target.value)}
+                  placeholder="PV"
+                  style={styles.selectField}
+                />
+                <input
+                  value={monsterDraft.senses}
+                  onChange={(e) => updateMonsterDraft("senses", e.target.value)}
+                  placeholder="Sentidos / iniciativa"
+                  style={styles.selectField}
+                />
+                <input
+                  value={monsterDraft.resistances}
+                  onChange={(e) => updateMonsterDraft("resistances", e.target.value)}
+                  placeholder="Resistencias"
+                  style={styles.selectField}
+                />
+                <input
+                  value={monsterDraft.vulnerabilities}
+                  onChange={(e) => updateMonsterDraft("vulnerabilities", e.target.value)}
+                  placeholder="Vulnerabilidades"
+                  style={styles.selectField}
+                />
+                <textarea
+                  value={monsterDraft.traitsText}
+                  onChange={(e) => updateMonsterDraft("traitsText", e.target.value)}
+                  placeholder="Traços, um por linha"
+                  rows={5}
+                  style={{ ...styles.selectField, resize: "vertical" }}
+                />
+                <textarea
+                  value={monsterDraft.actionsText}
+                  onChange={(e) => updateMonsterDraft("actionsText", e.target.value)}
+                  placeholder={"Habilidades, uma por linha\nEx: Garra: Teste 3d20+10 | Dano 2d8"}
+                  rows={5}
+                  style={{ ...styles.selectField, resize: "vertical" }}
+                />
+              </div>
+              <button
+                onClick={saveCustomMonster}
+                style={{
+                  ...styles.btnStep,
+                  marginTop: "12px",
+                  width: "100%",
+                  padding: "12px",
+                  borderColor: colors.brand,
+                  color: colors.brand,
+                }}
+              >
+                Salvar monstro no bestiario
+              </button>
+            </div>
+          </div>
+    );
+  }
+
+  if (inMasterWorkspace) {
+    const leave = () => {
+      setMasterWorkspace(false);
+      setPreMissionReady(false);
+      setHomeSection("campaigns");
+      setActiveTab("status");
+    };
+    const showMap = masterTab === "table";
+    const tabs = [["characters", "Personagens"], ["materials", "Documentos"], ["bestiary", "Bestiário"], ["table", "Mesa virtual"]];
+    return <section className={`master-workspace${showMap ? " is-map" : ""}`} aria-label="Área do mestre">
+      <header className="master-nav">
+        {!showMap && <button type="button" className="master-button" onClick={leave}>Voltar à campanha</button>}
+        <strong>{selectedCampaign.name}</strong>
+        <nav aria-label="Abas do mestre">
+          {tabs.map(([id, label]) => <button type="button" className="master-button" key={id}
+            aria-current={id === masterTab ? "page" : undefined} onClick={() => setMasterTab(id)}>{label}</button>)}
+        </nav>
+      </header>
+      {showMap ? <main className="master-map">
+        <React.Suspense fallback={<p role="status">Abrindo a mesa virtual…</p>}>
+          <VirtualTabletop key={selectedMission} missionId={selectedMission} missionName={selectedCampaign.name}
+            contentPack={contentPack} userId={user.id} manager character={null}
+            combat={missionCombat} combatTurnsEnabled={combatTurnsEnabled}
+            onFinishCurrentTurn={finishCurrentTurn} onAdvanceRound={avancarRodada}
+            renderCombatDirection={renderCombatDirection} workspace exitLabel="Voltar à campanha" onExitWorkspace={leave} />
+        </React.Suspense>
+      </main> : <main>
+        {masterTab === "characters" && <MasterCharacters key={selectedMission} missionId={selectedMission} contentPack={contentPack} />}
+        {masterTab === "materials" && <div className="master-content"><MissionLibrary key={selectedMission} missionId={selectedMission}
+          missionName={selectedCampaign.name} manager contentPack={contentPack} /></div>}
+        {masterTab === "bestiary" && <div className="master-content">{renderMissionBestiary()}</div>}
+      </main>}
+    </section>;
+  }
+
   const workspacePanels = {
     status: "Ficha",
     classe: "Arquétipo e Rituais",
     pericias: "Perícias",
     inventario: "Inventário",
     materiais: "Materiais",
-    ...(isDM ? { bestiario: "Bestiário", admin: "Administração" } : {}),
+    ...(isDM ? { bestiario: "Bestiário" } : {}),
   };
   const isArchetypeTab = activeTab === "classe" || activeTab === "poderes";
   const workspaceTab = tabletopMode ? tabletopPanel : isMobile && isArchetypeTab ? "classe" : activeTab;
@@ -6598,7 +6987,7 @@ export default function AppContent() {
           fontSize: isMobile ? "11px" : "13px",
         }}
       >
-        Missão/Personagem
+        Menu principal
       </button>
       <button
         onClick={restartCharacterSetup}
@@ -7108,19 +7497,6 @@ export default function AppContent() {
           <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="m3 5 6-2 6 2 6-2v16l-6 2-6-2-6 2V5Z"/><path d="M9 3v16M15 5v16"/><circle cx="12" cy="11" r="2"/></svg>
         </button>
         </>}
-        {isDM && (
-          <button
-            onClick={() => setActiveTab("admin")}
-            style={{
-              ...styles.navBtn,
-              fontSize: isMobile ? "22px" : styles.navBtn.fontSize,
-              color: activeTab === "admin" ? colors.brand : "#333",
-            }}
-            title="Admin" aria-current={activeTab === "admin" ? "page" : undefined}
-          >
-            <TabGlyph tab="classe" active={activeTab === "admin"} />
-          </button>
-        )}
       </nav>}
 
       <main className={tabletopMode ? "asa-tabletop-main" : "asa-sheet-main"}
@@ -7145,10 +7521,10 @@ export default function AppContent() {
             <details className="vt-workspace-menu">
               <summary>Painéis</summary>
               <div className="vt-workspace-menu-items">
-                {Object.entries(workspacePanels).filter(([key]) => !["status"].includes(key) && (setupComplete || ["materiais", "bestiario", "admin"].includes(key))).map(([key, label]) => (
+                {Object.entries(workspacePanels).filter(([key]) => !["status"].includes(key) && (setupComplete || ["materiais", "bestiario"].includes(key))).map(([key, label]) => (
                   <button key={key} type="button" aria-haspopup="dialog" onClick={() => setTabletopPanel(key)}>{label}</button>
                 ))}
-                <button type="button" onClick={() => { setTabletopPanel(""); setPreMissionReady(false); }}>Missão e personagem</button>
+                <button type="button" onClick={() => { setTabletopPanel(""); setPreMissionReady(false); }}>Menu principal</button>
                 {setupComplete && <button type="button" onClick={restartCharacterSetup}>Recomeçar ficha</button>}
                 <button type="button" onClick={signOut}>Sair</button>
               </div>
@@ -7196,427 +7572,11 @@ export default function AppContent() {
           </div>
         )}
         {workspaceTab === "pericias" && renderCharacterPanel("pericias")}
-        {workspaceTab === "bestiario" && isDM && (
-          <div style={styles.container}>
-            <div style={styles.statusBox}>
-              <h2 style={styles.sectionTitle}>BESTIÁRIO DA MISSÃO</h2>
-              {missionBestiary.error && <p role="alert">{missionBestiary.error}</p>}
-              <div
-                style={{
-                  display: "grid",
-                  gridTemplateColumns: isMobile ? "1fr" : "minmax(260px, 0.9fr) 1.4fr",
-                  gap: "16px",
-                }}
-              >
-                <div style={{ display: "grid", gap: "10px", alignContent: "start" }}>
-                  <select
-                    value={selectedBestiary?.id || ""}
-                    onChange={(e) => setSelectedBestiaryId(e.target.value)}
-                    style={styles.selectField}
-                  >
-                    {bestiaryEntries.map((monster) => (
-                      <option key={monster.id} value={monster.id}>
-                        VD {monster.vd || "?"} - {monster.name}
-                      </option>
-                    ))}
-                  </select>
-                  <button
-                    disabled={!selectedBestiary}
-                    onClick={() => addMonsterToCombat(selectedBestiary)}
-                    style={{
-                      ...styles.btnStep,
-                      width: "100%",
-                      borderColor: colors.brand,
-                      color: colors.brand,
-                      padding: "10px",
-                    }}
-                  >
-                    Adicionar selecionado ao combate
-                  </button>
-                  {selectedBestiary?.custom && (
-                    <button
-                      onClick={() => removeCustomMonster(selectedBestiary.id)}
-                      style={{
-                        ...styles.btnStep,
-                        width: "100%",
-                        borderColor: colors.pv,
-                        color: colors.pv,
-                        padding: "10px",
-                      }}
-                    >
-                      Remover monstro customizado
-                    </button>
-                  )}
-
-                  <div
-                    style={{
-                      ...styles.summaryCard,
-                      borderColor: `${colors.brand}33`,
-                    }}
-                  >
-                    <div style={{ color: colors.brand, fontSize: "12px", marginBottom: "8px" }}>
-                      AMEACAS CADASTRADAS
-                    </div>
-                    <div style={{ color: "#d1d5db", fontSize: "12px", lineHeight: 1.6 }}>
-                      {missionBestiary.entries.length} fichas desta missão
-                      <br />
-                      {customBestiary.length} customizadas nesta missão e navegador
-                    </div>
-                  </div>
-                </div>
-
-                {selectedBestiary && (
-                  <div style={styles.summaryCard}>
-                    <BestiaryArtwork key={`${selectedMission}:${selectedBestiary.code}`} missionId={selectedMission} code={selectedBestiary.code}/>
-                    <div
-                      style={{
-                        display: "flex",
-                        justifyContent: "space-between",
-                        gap: "12px",
-                        flexWrap: "wrap",
-                        borderBottom: `1px solid ${colors.border}`,
-                        paddingBottom: "12px",
-                        marginBottom: "12px",
-                      }}
-                    >
-                      <div>
-                        <h3 style={{ color: "#fff", margin: "0 0 6px 0" }}>
-                          {selectedBestiary.name}
-                        </h3>
-                        <div style={{ color: "#9ca3af", fontSize: "12px" }}>
-                          {selectedBestiary.type}
-                        </div>
-                      </div>
-                      <div style={{ color: colors.pe, fontWeight: "bold" }}>
-                        VD {selectedBestiary.vd || "?"}
-                      </div>
-                    </div>
-
-                    <div
-                      style={{
-                        display: "grid",
-                        gridTemplateColumns: isMobile ? "1fr" : "repeat(3, 1fr)",
-                        gap: "10px",
-                        marginBottom: "12px",
-                      }}
-                    >
-                      <div style={{ color: "#d1d5db", fontSize: "12px" }}>
-                        <strong style={{ color: colors.brand }}>Defesa:</strong>{" "}
-                        {selectedBestiary.defense || "-"}
-                      </div>
-                      <div style={{ color: "#d1d5db", fontSize: "12px" }}>
-                        <strong style={{ color: colors.brand }}>PV:</strong>{" "}
-                        {selectedBestiary.hp || "-"}
-                      </div>
-                      <div style={{ color: "#d1d5db", fontSize: "12px" }}>
-                        <strong style={{ color: colors.brand }}>Sentidos:</strong>{" "}
-                        {selectedBestiary.senses || "-"}
-                      </div>
-                    </div>
-
-                    <div style={{ color: "#d1d5db", fontSize: "12px", lineHeight: 1.6 }}>
-                      <strong style={{ color: colors.brand }}>Resistencias:</strong>{" "}
-                      {selectedBestiary.resistances || "-"}
-                      <br />
-                      <strong style={{ color: colors.brand }}>Vulnerabilidades:</strong>{" "}
-                      {selectedBestiary.vulnerabilities || "-"}
-                    </div>
-
-                    {!!selectedBestiary.traits?.length && (
-                      <div style={{ marginTop: "14px" }}>
-                        <div style={{ color: colors.pe, fontSize: "12px", marginBottom: "8px" }}>
-                          TRAÇOS
-                        </div>
-                        <div style={{ display: "grid", gap: "8px" }}>
-                          {selectedBestiary.traits.map((trait, index) => (
-                            <div key={index} style={{ color: "#d1d5db", fontSize: "12px" }}>
-                              {trait}
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-
-                    {!!selectedBestiary.actions?.length && (
-                      <div style={{ marginTop: "14px" }}>
-                        <div style={{ color: colors.pe, fontSize: "12px", marginBottom: "8px" }}>
-                          HABILIDADES
-                        </div>
-                        <div style={{ display: "grid", gap: "8px" }}>
-                          {selectedBestiary.actions.map((action, index) => (
-                            <div
-                              key={`${action.name}-${index}`}
-                              style={{
-                                border: `1px solid ${colors.border}`,
-                                borderRadius: "8px",
-                                padding: "10px",
-                              }}
-                            >
-                              <div style={{ color: "#fff", fontWeight: "bold", fontSize: "12px" }}>
-                                {action.type} - {action.name}
-                              </div>
-                              <div style={{ color: "#aaa", fontSize: "12px", marginTop: "4px" }}>
-                                {action.text}
-                              </div>
-                              <ActionConditions ids={action.condition_ids} />
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-            </div>
-
-            <div style={styles.statusBox}>
-              <h2 style={styles.sectionTitle}>ADICIONAR_MONSTRO</h2>
-              <div
-                style={{
-                  display: "grid",
-                  gridTemplateColumns: isMobile ? "1fr" : "repeat(2, 1fr)",
-                  gap: "10px",
-                }}
-              >
-                <input
-                  value={monsterDraft.name}
-                  onChange={(e) => updateMonsterDraft("name", e.target.value)}
-                  placeholder="Nome"
-                  style={styles.selectField}
-                />
-                <input
-                  value={monsterDraft.vd}
-                  onChange={(e) => updateMonsterDraft("vd", e.target.value)}
-                  placeholder="VD"
-                  style={styles.selectField}
-                />
-                <input
-                  value={monsterDraft.type}
-                  onChange={(e) => updateMonsterDraft("type", e.target.value)}
-                  placeholder="Tipo / papel"
-                  style={styles.selectField}
-                />
-                <input
-                  value={monsterDraft.defense}
-                  onChange={(e) => updateMonsterDraft("defense", e.target.value)}
-                  placeholder="Defesa"
-                  style={styles.selectField}
-                />
-                <input
-                  value={monsterDraft.hp}
-                  onChange={(e) => updateMonsterDraft("hp", e.target.value)}
-                  placeholder="PV"
-                  style={styles.selectField}
-                />
-                <input
-                  value={monsterDraft.senses}
-                  onChange={(e) => updateMonsterDraft("senses", e.target.value)}
-                  placeholder="Sentidos / iniciativa"
-                  style={styles.selectField}
-                />
-                <input
-                  value={monsterDraft.resistances}
-                  onChange={(e) => updateMonsterDraft("resistances", e.target.value)}
-                  placeholder="Resistencias"
-                  style={styles.selectField}
-                />
-                <input
-                  value={monsterDraft.vulnerabilities}
-                  onChange={(e) => updateMonsterDraft("vulnerabilities", e.target.value)}
-                  placeholder="Vulnerabilidades"
-                  style={styles.selectField}
-                />
-                <textarea
-                  value={monsterDraft.traitsText}
-                  onChange={(e) => updateMonsterDraft("traitsText", e.target.value)}
-                  placeholder="Traços, um por linha"
-                  rows={5}
-                  style={{ ...styles.selectField, resize: "vertical" }}
-                />
-                <textarea
-                  value={monsterDraft.actionsText}
-                  onChange={(e) => updateMonsterDraft("actionsText", e.target.value)}
-                  placeholder={"Habilidades, uma por linha\nEx: Garra: Teste 3d20+10 | Dano 2d8"}
-                  rows={5}
-                  style={{ ...styles.selectField, resize: "vertical" }}
-                />
-              </div>
-              <button
-                onClick={saveCustomMonster}
-                style={{
-                  ...styles.btnStep,
-                  marginTop: "12px",
-                  width: "100%",
-                  padding: "12px",
-                  borderColor: colors.brand,
-                  color: colors.brand,
-                }}
-              >
-                Salvar monstro no bestiario
-              </button>
-            </div>
-          </div>
-        )}
+        {workspaceTab === "bestiario" && isDM && renderMissionBestiary()}
 
         {/* ABA 6: INVENTÁRIO */}
         {workspaceTab === "combate" && combatTurnsEnabled && renderCharacterPanel("combate")}
         {workspaceTab === "inventario" && renderCharacterPanel("inventario")}
-        {workspaceTab === "admin" && isDM && (
-          <div style={styles.container}>
-            <div style={styles.statusBox}>
-              <div
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  gap: "12px",
-                  flexWrap: "wrap",
-                  marginBottom: "18px",
-                }}
-              >
-                <h2 style={styles.sectionTitle}>PAINEL_ADMIN</h2>
-                <button
-                  onClick={loadAdminPanelData}
-                  style={{ ...styles.btnStep, borderColor: colors.brand, color: colors.brand }}
-                >
-                  Atualizar
-                </button>
-              </div>
-
-              {adminNotice && <p role="status" tabIndex={-1} ref={adminNoticeRef}>{adminNotice}</p>}
-              {adminLoading && (
-                <div style={{ color: colors.muted, marginBottom: "14px" }}>
-                  Carregando dados administrativos...
-                </div>
-              )}
-
-              <div style={{ ...styles.tabGrid, marginBottom: "18px" }}>
-                {adminProfiles.map((profile) => {
-                  const chars = adminCharacters.filter((c) => c.owner_id === profile.id);
-                  return (
-                    <div key={profile.id} style={styles.summaryCard}>
-                      <div style={{ color: "#fff", fontWeight: "bold", marginBottom: "6px" }}>
-                        {(profile.nome_personagem || profile.email || "Sem nome").toUpperCase()}
-                      </div>
-                      <div style={{ color: colors.muted, fontSize: "12px", marginBottom: "10px" }}>
-                        {profile.email || profile.id}
-                      </div>
-                      <label style={{ display: "grid", gap: "6px", marginBottom: "12px" }}>
-                        <span style={styles.attrLabel}>ROLE</span>
-                        <select
-                          value={normalizeRole(profile.role)}
-                          onChange={(e) => updateProfileRole(profile.id, e.target.value)}
-                          style={styles.selectField}
-                          disabled={!isAdmin}
-                        >
-                          <option value="player">player</option>
-                          <option value="dm">dm</option>
-                          <option value="admin">admin</option>
-                        </select>
-                      </label>
-                      {selectedMission && <label style={{ display: "flex", gap: 8, marginBottom: 12 }}>
-                        <input type="checkbox" checked={missionMembers.some((m) => m.user_id === profile.id && m.mission_id === selectedMission)} onChange={(e) => setMissionAccess(profile.id, e.target.checked)} />
-                        Acesso à missão: {missions.find((m) => m.id === selectedMission)?.name}
-                      </label>}
-                      <div style={{ ...styles.attrLabel, marginBottom: "8px" }}>
-                        PERSONAGENS ({chars.length})
-                      </div>
-                      <div style={{ display: "grid", gap: "8px" }}>
-                        {chars.length === 0 && (
-                          <div style={{ color: "#666", fontSize: "12px" }}>
-                            Nenhum personagem salvo no Supabase.
-                          </div>
-                        )}
-                        {chars.map(char => {
-                          const destinations = adminProfiles.filter(owner => owner.id !== char.owner_id);
-                          const destination = destinations.find(owner => owner.id === transferDestinations[char.id]);
-                          const transferring = transferringCharacterId === char.id;
-                          const busy = adminLoading || Boolean(linkingCharacterId || transferringCharacterId || unlockingCharacterPower);
-                          return (
-                            <div
-                              key={char.id}
-                              style={{
-                                border: "1px solid rgba(255,255,255,0.08)",
-                                borderRadius: "8px",
-                                padding: "10px",
-                                background: "rgba(0,0,0,0.28)",
-                              }}
-                            >
-                              <div style={{ color: colors.brand, fontWeight: "bold" }}>
-                                {char.name}
-                              </div>
-                              <div style={{ color: "#aaa", fontSize: "12px", lineHeight: 1.6 }}>
-                                NEX {char.nex || 5}% | {char.classe || "Classe indefinida"} | {char.trilha || "Trilha indefinida"}
-                              </div>
-                              {isAdmin && (
-                                <label style={{ display: "grid", gap: 6, marginTop: 8 }}>
-                                  <span style={styles.attrLabel}>Missão de {char.name}</span>
-                                  <select
-                                    style={styles.selectField}
-                                    value={char.mission_id || ""}
-                                    disabled={busy}
-                                    onChange={event => { void linkCharacterToMission(char, event.target.value); }}
-                                  >
-                                    <option value="" disabled>Sem missão</option>
-                                    {missions.map(mission => <option key={mission.id} value={mission.id}>{mission.name}</option>)}
-                                  </select>
-                                </label>
-                              )}
-                              {canUnlockCharacterPowers(char.mission_id) && Object.entries(char.power_details || {})
-                                .filter(([, details]) => details?.locked === true)
-                                .map(([slot]) => {
-                                  const name = slot === "versatility"
-                                    ? char.versatility?.paranormal || char.versatility?.name
-                                    : char.paranormal_powers?.[slot] || char.powers?.[slot];
-                                  return (
-                                    <div key={slot} className="sheet-rule-actions">
-                                      <span>{name || "Poder"} · NEX {powerAcquisitionNex(slot)}%</span>
-                                      <button type="button" style={styles.btnStep}
-                                        disabled={busy || Boolean(unlockingCharacterPower)}
-                                        onClick={() => void unlockCharacterPower(char.id, char.mission_id, slot, char.revision)}>
-                                        Desbloquear {name || "escolha"}
-                                      </button>
-                                    </div>
-                                  );
-                                })}
-                              {isAdmin && (
-                                <form className="sheet-transfer-owner" aria-busy={transferring} onSubmit={event => {
-                                  event.preventDefault();
-                                  if (destination) void transferCharacter(char, destination.id);
-                                }}>
-                                  <label>
-                                    <span style={styles.attrLabel}>Nova conta para {char.name}</span>
-                                    <select value={destination?.id || ""} style={styles.selectField}
-                                      disabled={busy || !destinations.length}
-                                      onChange={event => {
-                                        const nextOwnerId = event.target.value;
-                                        setTransferDestinations(previous => ({ ...previous, [char.id]: nextOwnerId }));
-                                        if (transferError?.id === char.id) setTransferError(null);
-                                      }}>
-                                      <option value="">Selecione a conta de destino</option>
-                                      {destinations.map(owner => (
-                                        <option key={owner.id} value={owner.id}>{owner.email || owner.nome_personagem || owner.id}</option>
-                                      ))}
-                                    </select>
-                                  </label>
-                                  <button type="submit" style={styles.btnStep} disabled={busy || !destination}>
-                                    {transferring ? "Transferindo…" : "Transferir ficha"}
-                                  </button>
-                                  {!destinations.length && <small>Nenhuma outra conta cadastrada está disponível para receber a ficha.</small>}
-                                  {transferError?.id === char.id && <p className="sheet-transfer-error" role="alert">{transferError.message}</p>}
-                                </form>
-                              )}
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          </div>
-        )}
           </WorkspacePanel>
         )}
       </main>

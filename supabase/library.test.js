@@ -18,7 +18,8 @@ beforeAll(async()=>{
     grant usage on schema auth,public to authenticated,anon;
     create schema storage;create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);
     create table storage.objects(id uuid primary key default gen_random_uuid(),bucket_id text,name text);
-    alter table storage.objects enable row level security;grant usage on schema storage to authenticated,anon;grant select,insert,delete on storage.objects to authenticated;`);
+    alter table storage.objects enable row level security;grant usage on schema storage to authenticated,anon;grant select,insert,delete on storage.objects to authenticated;
+    create publication supabase_realtime;`);
   const names=readdirSync(new URL('./migrations/',import.meta.url)).sort();
   for(const name of names) await db.exec(readFileSync(new URL(`./migrations/${name}`,import.meta.url),'utf8'));
   if(!names.some(n=>n.endsWith('_mission_library.sql'))) await db.exec(readFileSync(new URL('./mission-library.pending.sql',import.meta.url),'utf8'));
@@ -62,4 +63,61 @@ it('revokes new file reads and rejects forged upload paths',async()=>{
   expect(await as(a,"select * from storage.objects where bucket_id='asa-materials'")).toEqual([]);
   await expect(as(gm,'update asa_mission_material_files set parts=$1 where id=$2',[[`${m2}/${file}/${id(40)}/0`],file])).rejects.toThrow(/invalid material path/);
   await expect(as(a,"insert into storage.objects(bucket_id,name) values('asa-materials',$1)",[path])).rejects.toThrow(/row-level security/);
+});
+
+it('isolates a Test campaign master who plays in Story, including files and unpublished scenes', async () => {
+  const secretScene = id(70), testScene = id(71);
+  await as(gm, "select asa_set_mission_role($1,$2,'dm')", [m2, a]);
+  await as(gm, "insert into asa_mission_materials(mission_id,code,title) values($1,'T01','Test private')", [m2]);
+  await as(gm, "insert into asa_tabletop_scenes(id,mission_id,name) values($1,$2,'Story secret'),($3,$4,'Test secret')",
+    [secretScene, m1, testScene, m2]);
+  await as(gm, "insert into characters(name,mission_id) values('Story sheet',$1),('Test sheet',$2)", [m1,m2]);
+
+  expect((await as(a, 'select name from missions order by name')).map(row => row.name)).toEqual(['Story', 'Test']);
+  expect((await db.query("select tablename from pg_publication_tables where pubname='supabase_realtime' and tablename='characters'")).rows).toHaveLength(1);
+  expect((await as(a, 'select name from characters')).map(row => row.name)).toEqual(['Test sheet']);
+  expect((await as(a, 'select code from asa_mission_materials')).map(row => row.code)).toEqual(['T01']);
+  expect(await as(a, 'select * from asa_mission_bestiary')).toEqual([]);
+  expect(await as(a, 'select * from asa_mission_material_notes')).toEqual([]);
+  expect(await as(a, "select name from storage.objects where bucket_id='asa-materials'")).toEqual([]);
+  expect((await as(a, 'select name from asa_tabletop_scenes')).map(row => row.name)).toEqual(['Test secret']);
+  await expect(as(a, 'select asa_tabletop_activate($1)', [secretScene])).rejects.toThrow(/access denied/);
+  await expect(as(a, 'select asa_tabletop_activate($1)', [testScene])).resolves.toHaveLength(1);
+  await expect(as(a, "select asa_combat_action($1,'SET_ORDER','{\"order\":[]}'::jsonb,0)", [m1])).rejects.toThrow(/manager/);
+  await expect(as(a, "select asa_set_mission_role($1,$2,'dm')", [m1, a])).rejects.toThrow(/admin role required/);
+
+  await as(gm, "select asa_set_mission_role($1,$2,'player')", [m2, a]);
+  expect(await as(a, 'select * from asa_mission_materials')).toEqual([]);
+  expect(await as(a, 'select name from characters')).toEqual([]);
+});
+
+it('caps campaigns owned by a player at ten and frees a slot without deleting linked sheets', async () => {
+  await expect(as(a, "insert into missions(name, content_pack) values('Story copy','asa_tower_2077')"))
+    .rejects.toThrow(/row-level security/);
+  const created = await as(a,
+    "insert into missions(name) select 'My campaign ' || n from generate_series(1, 9) n returning id, created_by, content_pack");
+  const campaignId = created[0].id;
+  expect(created).toHaveLength(9);
+  expect(created[0]).toMatchObject({ created_by: a, content_pack: 'generic' });
+  expect(await as(a, "select asa_can_manage_mission($1) as manager", [campaignId])).toEqual([{ manager: true }]);
+  await expect(as(a, "insert into missions(name) values('10'),('11')")).rejects.toThrow(/campaign limit reached/);
+  expect(await as(a, "insert into missions(name) values('10') returning id")).toHaveLength(1);
+  await expect(as(a, "insert into missions(name) values('11')")).rejects.toThrow(/campaign limit reached/);
+
+  await as(gm, "select asa_set_mission_role($1,$2,'dm')", [campaignId, b]);
+  await expect(as(b, 'select asa_delete_campaign($1)', [campaignId])).rejects.toThrow(/campaign owner required/);
+  const [character] = await as(b, "insert into characters (name, mission_id) values ('Keep me', $1) returning id, revision", [campaignId]);
+  const upload = `${campaignId}/map.webp`;
+  await as(a, "insert into storage.objects(bucket_id,name) values('asa-tabletop',$1)", [upload]);
+  await as(a, 'select asa_delete_campaign($1)', [campaignId]);
+
+  expect(await as(b, 'select name, mission_id, revision from characters where id=$1', [character.id]))
+    .toEqual([{ name: 'Keep me', mission_id: null, revision: Number(character.revision) + 1 }]);
+  expect(await as(b, 'select * from asa_deleted_campaign_uploads()')).toEqual([]);
+  expect(await as(a, 'select * from asa_deleted_campaign_uploads()')).toEqual([{ bucket_id: 'asa-tabletop', name: upload }]);
+  expect(await as(a, "delete from storage.objects where bucket_id='asa-tabletop' and name=$1 returning name", [upload])).toEqual([{ name: upload }]);
+  expect(await as(a, 'select * from asa_deleted_campaign_uploads()')).toEqual([]);
+  await expect(as(b, "insert into missions(id,name) values($1,'Reuse ID')", [campaignId]))
+    .rejects.toThrow(/deleted campaign id is reserved/);
+  expect(await as(a, "insert into missions(name) values('Replacement') returning id")).toHaveLength(1);
 });

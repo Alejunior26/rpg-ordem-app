@@ -45,6 +45,25 @@ export function skillProgress(states, automatic, selections, nex) {
   return { grades, grants };
 }
 
+export function resolvePowerTraining(sources, details, states, automatic) {
+  const ordered = [...sources].sort((a, b) => powerAcquisitionNex(a.slot) - powerAcquisitionNex(b.slot));
+  const resolved = [];
+  for (const { slot } of ordered) {
+    const milestone = powerAcquisitionNex(slot);
+    const { grades } = skillProgress(states, automatic, resolved.flatMap(entry => entry.choices), milestone);
+    const seen = new Set();
+    const choices = (details[slot]?.training || []).filter(choice => {
+      if (!choice || !grades.has(choice.skill) || seen.has(choice.skill)) return false;
+      const rank = trainingGrades.indexOf(choice.grade);
+      if (rank > maxTrainingRank(milestone) || rank !== trainingGrades.indexOf(grades.get(choice.skill)) + 1) return false;
+      seen.add(choice.skill);
+      return true;
+    });
+    resolved.push({ slot, choices });
+  }
+  return resolved;
+}
+
 const paranormalByName = new Map(paranormalPowers.map(power => [power.nome, power]));
 
 export function paranormalRequirement(power, otherEntries) {
@@ -65,6 +84,30 @@ export function paranormalChoiceRequirement(power, slot, earlierEntries, affinit
     if (!upgrade) return "A segunda escolha exige afinidade com o elemento no NEX desta vaga.";
   }
   return paranormalRequirement(power, earlierEntries);
+}
+
+export function paranormalSlotRequirement(power, slot, validEntries, affinity) {
+  const acquisition = powerAcquisitionNex(slot);
+  const earlier = validEntries.filter(entry => powerAcquisitionNex(entry.slot) < acquisition);
+  const message = paranormalChoiceRequirement(power, slot, earlier, affinity);
+  if (!message || !paranormalRequirement(power, earlier)) return message;
+
+  const current = validEntries.find(entry => entry.slot === slot);
+  if (current && !paranormalRequirement(power, [...earlier, current])) {
+    return `${message} ${current.name} já ocupa esta vaga de NEX ${acquisition}%. Mantenha essa escolha e use uma vaga posterior.`;
+  }
+
+  // Later acquisitions are sorted in the order they became available.
+  const acquired = [...earlier];
+  for (const entry of validEntries) {
+    const nex = powerAcquisitionNex(entry.slot);
+    if (nex <= acquisition) continue;
+    acquired.push(entry);
+    if (!paranormalRequirement(power, acquired)) {
+      return `${message} ${entry.name} foi adquirido no NEX ${nex}%, depois desta vaga de NEX ${acquisition}%. Use uma vaga posterior ao NEX ${nex}%.`;
+    }
+  }
+  return message;
 }
 
 export function validParanormalChoices(entries, affinity) {

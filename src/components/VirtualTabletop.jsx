@@ -64,6 +64,7 @@ export function TabletopView({
   workspace = false,
   workspaceActions,
   onExitWorkspace,
+  exitLabel = "Voltar ao site",
   ...combatControls
 }) {
   const [selectedScene, setSelectedScene] = useState(""),
@@ -289,7 +290,7 @@ export function TabletopView({
         <div className="vt-empty">
           <h2>Escolha uma missão</h2>
           <p>A mesa virtual acompanha a missão e o personagem selecionados.</p>
-          {onExitWorkspace && <button type="button" onClick={onExitWorkspace}>Voltar ao site</button>}
+          {onExitWorkspace && <button type="button" onClick={onExitWorkspace}>{exitLabel}</button>}
         </div>
       </section>
     );
@@ -337,7 +338,7 @@ export function TabletopView({
                 )}
               </div>
               <div className="vt-workspace-actions">
-              {onExitWorkspace && <button type="button" onClick={onExitWorkspace}>Voltar ao site</button>}
+              {onExitWorkspace && <button type="button" onClick={onExitWorkspace}>{exitLabel}</button>}
               {workspace && <button type="button" onClick={() => setOptionsOpen(true)} aria-haspopup="dialog" aria-expanded={optionsOpen}>Opções do mapa</button>}
               {combat && <button className="vt-combat-launch" type="button" aria-label="Abrir combate" aria-haspopup="dialog" aria-expanded={combatOpen} onClick={() => setCombatOpen(true)}>
                 Abrir combate <small>{combatControls.combatTurnsEnabled === false ? "Por voz" : `Rodada ${combat.state?.rodada || round}`}</small>
