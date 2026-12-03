@@ -5,6 +5,7 @@ export default function CampaignHome({
   section, setSection, campaigns, characters, sheets, activeCampaign, ready, error, sync,
   isAdmin, canManage, ownedCount, campaignLimit, onSelectCampaign, onOpenCharacter, onCreateCharacter, onCreateCampaign,
   onManage, onMasterTable, onDelete, onDeleteCampaign, onRefresh, onSignOut, administration, onCloseAdministration, children,
+  canSwitchCampaignView, playerView, onSwitchCampaignView,
 }) {
   const [query, setQuery] = useState("");
   const campaignView = section === "campaigns";
@@ -64,12 +65,15 @@ export default function CampaignHome({
           {campaignView && !campaign && ready && <p>{ownedCount} de {campaignLimit} campanhas criadas por você</p>}
         </div>
         <div className="asa-home-title-actions">
+          {campaign && canSwitchCampaignView && <button type="button" onClick={onSwitchCampaignView}>
+            {playerView ? "Mostrar opções de mestre" : "Ver como jogador"}
+          </button>}
           {campaign && canManage && <button type="button" className="asa-home-primary" onClick={onMasterTable}>Abrir mesa como mestre</button>}
           {campaignView && !campaign && <button type="button" className="asa-home-primary" disabled={!ready || atLimit} onClick={onCreateCampaign}>Nova campanha</button>}
           {!campaignView && <button type="button" className="asa-home-primary" disabled={!ready} onClick={onCreateCharacter}>Novo personagem</button>}
           {((campaign && canManage) || (!campaignView && isAdmin)) &&
             <button type="button" onClick={onManage}>{campaign ? "Gerenciar campanha" : "Administração"}</button>}
-          {campaign?.owned && <button type="button" className="asa-home-danger" disabled={!ready} onClick={() => onDeleteCampaign(campaign)}>Excluir campanha</button>}
+          {campaign?.owned && canManage && <button type="button" className="asa-home-danger" disabled={!ready} onClick={() => onDeleteCampaign(campaign)}>Excluir campanha</button>}
         </div>
       </div>
       {campaignView && !campaign && ready && atLimit &&

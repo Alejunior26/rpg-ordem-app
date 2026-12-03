@@ -641,6 +641,7 @@ export default function AppContent() {
   const [monsterDraft, setMonsterDraft] = useState(emptyMonsterDraft);
   const [selectedBestiaryId, setSelectedBestiaryId] = useState("");
   const [selectedMission, setSelectedMission] = useState("");
+  const [playerViewCampaigns, setPlayerViewCampaigns] = useState({});
   const [missions, setMissions] = useState([]);
   const [ownCampaignRoles, setOwnCampaignRoles] = useState({});
   const [homeSection, setHomeSection] = useState("characters");
@@ -655,8 +656,10 @@ export default function AppContent() {
   function canManageCampaign(mission) {
     return Boolean(mission && (isAdmin || mission.created_by === user.id || ownCampaignRoles[mission.id] === "dm"));
   }
-  const isDM = canManageCampaign(selectedCampaign);
-  const canUseAdminPanel = isAdmin || isDM;
+  const canManageSelectedCampaign = canManageCampaign(selectedCampaign);
+  const playerView = canManageSelectedCampaign && Boolean(playerViewCampaigns[selectedMission]);
+  const isDM = canManageSelectedCampaign && !playerView;
+  const canUseAdminPanel = !playerView && (isAdmin || isDM);
   const inMasterWorkspace = masterWorkspace && isDM;
   useEffect(() => {
     if (masterWorkspace && !isDM) setMasterWorkspace(false);
@@ -1257,7 +1260,7 @@ export default function AppContent() {
   }
 
   function canUnlockCharacterPowers(missionId) {
-    return isAdmin || canManageCampaign(missions.find(mission => mission.id === missionId));
+    return !playerViewCampaigns[missionId] && (isAdmin || canManageCampaign(missions.find(mission => mission.id === missionId)));
   }
 
   async function unlockCharacterPower(characterId, missionId, slot, revision) {
@@ -2959,6 +2962,11 @@ export default function AppContent() {
       administration={administration} onCloseAdministration={() => setHomeAdminOpen(false)}
       ready={remoteCharactersReady} error={missionDraft || deleteCampaignDraft ? "" : campaignError} sync={syncIndicator}
       isAdmin={isAdmin} canManage={isDM} onSelectCampaign={setSelectedMission}
+      canSwitchCampaignView={canManageSelectedCampaign} playerView={playerView}
+      onSwitchCampaignView={() => {
+        setHomeAdminOpen(false);
+        setPlayerViewCampaigns(previous => ({ ...previous, [selectedMission]: !previous[selectedMission] }));
+      }}
       onOpenCharacter={openHomeCharacter} onCreateCharacter={createHomeCharacter}
       onDelete={deleteHomeCharacter} onRefresh={loadRemoteCampaignData} onSignOut={signOut}
       onCreateCampaign={() => { setCampaignError(""); setMissionDraft({ name: "", turns: true }); }}
@@ -7675,7 +7683,7 @@ export default function AppContent() {
       >
         {syncIndicator}
         {/* ABA 1: STATUS (BIO-MONITOR) */}
-        {activeTab==='mesa' && <React.Suspense fallback={<p role="status">Abrindo a mesa virtual…</p>}><VirtualTabletop key={selectedMission} missionId={isUuid(selectedMission)?selectedMission:null} missionName={missions.find(m=>m.id===selectedMission)?.name} contentPack={contentPack} userId={user.id} manager={isDM} character={characterInMission ? {id:selectedCharacterId,name:nomePersonagem} : null} combat={missionCombat} combatTurnsEnabled={combatTurnsEnabled} turnEffortControls={renderTurnEffortControls()} healthStatus={healthStatus} onJoinCombat={joinCombat} onFinishOwnTurn={finishOwnTurn} onFinishCurrentTurn={finishCurrentTurn} onAdvanceRound={avancarRodada} renderCharacterPanel={renderCharacterPanel} renderCombatDirection={renderCombatDirection} workspace onExitWorkspace={() => {
+        {activeTab==='mesa' && <React.Suspense fallback={<p role="status">Abrindo a mesa virtual…</p>}><VirtualTabletop key={selectedMission} missionId={isUuid(selectedMission)?selectedMission:null} missionName={missions.find(m=>m.id===selectedMission)?.name} contentPack={contentPack} userId={user.id} manager={isDM} playerView={playerView} character={characterInMission ? {id:selectedCharacterId,name:nomePersonagem} : null} combat={missionCombat} combatTurnsEnabled={combatTurnsEnabled} turnEffortControls={renderTurnEffortControls()} healthStatus={healthStatus} onJoinCombat={joinCombat} onFinishOwnTurn={finishOwnTurn} onFinishCurrentTurn={finishCurrentTurn} onAdvanceRound={avancarRodada} renderCharacterPanel={renderCharacterPanel} renderCombatDirection={renderCombatDirection} workspace onExitWorkspace={() => {
           setTabletopPanel("");
           if (!setupComplete || !selectedCharacterId) setPreMissionReady(false);
           setActiveTab(tabletopReturnTab.current);

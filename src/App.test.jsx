@@ -88,6 +88,25 @@ describe('character switching in the real application',()=>{
     fireEvent.click(within(screen.getByRole('navigation',{name:'Abas do mestre'})).getByRole('button',{name:'Mesa virtual'}));
     expect((await screen.findByTestId('virtual-tabletop')).textContent).toContain('00000000-0000-4000-8000-000000000011');
   });
+  it('previews a campaign as a player without changing management in another campaign',async()=>{
+    fake.twoCampaigns=true;
+    render(<App/>);
+    fireEvent.click(await screen.findByRole('button',{name:'Campanhas'}));
+    fireEvent.click(screen.getByRole('button',{name:'Acessar Operação Aurora'}));
+    fireEvent.click(screen.getByRole('button',{name:'Ver como jogador'}));
+    expect(screen.getByText('Jogador')).toBeTruthy();
+    expect(screen.queryByRole('button',{name:'Gerenciar campanha'})).toBeNull();
+    expect(screen.queryByRole('button',{name:'Abrir mesa como mestre'})).toBeNull();
+    expect(screen.getAllByRole('button',{name:'Abrir ficha'})).toHaveLength(2);
+    fireEvent.click(screen.getByRole('button',{name:'Campanhas'}));
+    fireEvent.click(screen.getByRole('button',{name:'Acessar Campanha de teste'}));
+    expect(screen.getByRole('button',{name:'Abrir mesa como mestre'})).toBeTruthy();
+    fireEvent.click(screen.getByRole('button',{name:'Campanhas'}));
+    fireEvent.click(screen.getByRole('button',{name:'Acessar Operação Aurora'}));
+    fireEvent.click(screen.getByRole('button',{name:'Mostrar opções de mestre'}));
+    expect(screen.getByRole('button',{name:'Abrir mesa como mestre'})).toBeTruthy();
+  });
+
   it('creates a player sheet and starts its setup without requiring an accessible mission',async()=>{
     fake.role='player';
     fake.noMissions=true;
