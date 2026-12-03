@@ -2,7 +2,14 @@ import { supabase } from '../lib/supabase';
 
 const bucket = 'asa-materials';
 export const CHUNK_SIZE = 5 * 1024 * 1024;
+export const MAX_MATERIAL_BYTES = 150_000_000;
+export const MATERIAL_TYPES = ['application/pdf','image/png','image/jpeg','image/webp'];
 const unwrap = ({ data, error }) => { if (error) throw error; return data; };
+function validateMaterialFile(file) {
+  if (!file?.size || !MATERIAL_TYPES.includes(file.type) || file.size > MAX_MATERIAL_BYTES) {
+    throw new Error('Selecione um PDF, PNG, JPEG ou WebP de até 150 MB.');
+  }
+}
 export async function readMaterialFile(file) {
   const chunks = [];
   for (const path of file.parts) chunks.push(unwrap(await supabase.storage.from(bucket).download(path)));
@@ -12,16 +19,37 @@ export async function readMaterialFile(file) {
 }
 
 export async function loadLibrary(missionId, manager) {
-  const tables = ['asa_mission_materials', 'asa_mission_material_files', ...(manager ? ['asa_mission_material_notes'] : [])];
-  const rows = await Promise.all(tables.map(table => supabase.from(table).select('*').eq('mission_id', missionId).then(unwrap)));
-  return (rows[0] || []).map(material => ({ ...material,
-    files: (rows[1] || []).filter(f => f.material_id === material.id && f.available),
-    notes: (rows[2] || []).find(n => n.material_id === material.id),
+  const metadata = supabase.from('asa_mission_materials').select('*').eq('mission_id', missionId);
+  const files = supabase.from('asa_mission_material_files').select('*').eq('mission_id', missionId).eq('available', true);
+  const [materials, attachments, notes] = manager
+    ? await Promise.all([metadata.then(unwrap), files.then(unwrap),
+      supabase.from('asa_mission_material_notes').select('*').eq('mission_id', missionId).then(unwrap)])
+    : await (async () => {
+      const released = unwrap(await metadata.eq('gm_only', false).eq('released', true)) || [];
+      return [released, released.length ? unwrap(await files.in('material_id', released.map(item => item.id))) : [], []];
+    })();
+  return (materials || []).map(material => ({ ...material,
+    files: (attachments || []).filter(f => f.material_id === material.id && f.available),
+    notes: (notes || []).find(n => n.material_id === material.id),
   })).sort((a,b) => a.sort_order - b.sort_order || a.code.localeCompare(b.code));
 }
 
+export async function createMaterialDocument(missionId, title, file, onlyMaster, onProgress) {
+  validateMaterialFile(file);
+  const id = crypto.randomUUID();
+  const material = { id, mission_id: missionId, code: `DOC-${id}`, title: title.trim(), kind: 'document', gm_only: onlyMaster, released: false };
+  unwrap(await supabase.from('asa_mission_materials').insert(material));
+  try {
+    await uploadMaterialFile(missionId, material, file.type === 'application/pdf' ? 'pdf' : 'image', file, onProgress);
+    return id;
+  } catch (error) {
+    await supabase.from('asa_mission_materials').delete().eq('id', id).eq('mission_id', missionId);
+    throw error;
+  }
+}
+
 export async function uploadMaterialFile(missionId, material, key, file, onProgress = () => {}) {
-  if (!['application/pdf','image/png','image/jpeg','image/webp'].includes(file.type) || file.size > 150000000 || !file.size) throw new Error('Arquivo inválido ou maior que 150 MB.');
+  validateMaterialFile(file);
   const old = unwrap(await supabase.from('asa_mission_material_files').select('*').eq('mission_id',missionId).eq('material_id',material.id).eq('file_key',key).maybeSingle());
   const id = old?.id || crypto.randomUUID(), version = crypto.randomUUID();
   const count = Math.ceil(file.size / CHUNK_SIZE);

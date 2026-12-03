@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { supabase } from '../lib/supabase';
-import { loadLibrary, readMaterialFile, uploadMaterialFile, validateImport } from '../services/missionLibrary';
+import { createMaterialDocument, loadLibrary, MATERIAL_TYPES, readMaterialFile, uploadMaterialFile, validateImport } from '../services/missionLibrary';
 import './missionLibrary.css';
 
 export function MaterialImage({ file, title }) {
@@ -38,20 +38,44 @@ const labels = { photo:'Fotografias', document:'Documentos', book:'Livros do mes
 export default function MissionLibrary({ missionId, missionName, manager, contentPack = 'generic' }) {
   const [materials,setMaterials] = useState([]), [selected,setSelected] = useState(''), [kind,setKind] = useState('all');
   const [error,setError] = useState(''), [notice,setNotice] = useState(''), [loading,setLoading] = useState(true), [busy,setBusy] = useState(false), [back,setBack] = useState(false);
+  const [documentTitle, setDocumentTitle] = useState('');
+  const [documentFile, setDocumentFile] = useState(null);
+  const [onlyMaster, setOnlyMaster] = useState(false);
   const alive=useRef(true), busyRef=useRef(false), input=useRef(null), urls=useRef([]);
   async function refresh() {
     if (!missionId) { setLoading(false); return; }
-    try { const rows=await loadLibrary(missionId,manager); if(alive.current) {setMaterials(rows);setError('');} }
+    try { const rows=await loadLibrary(missionId,manager); if(alive.current) {
+      setMaterials(manager ? rows : rows.filter(row => row.released && !row.gm_only));setError('');
+    } }
     catch { if(alive.current) setError('Não foi possível carregar os materiais. Tente novamente.'); }
     finally { if(alive.current) setLoading(false); }
   }
   useEffect(() => {
     alive.current=true; void refresh();
-    const timer=setInterval(() => { if(!busyRef.current) void refresh(); },15000);
-    return () => { alive.current=false; clearInterval(timer); urls.current.forEach(url=>URL.revokeObjectURL(url)); };
+    const refreshVisible = () => { if(!document.hidden && !busyRef.current) void refresh(); };
+    const timer=setInterval(refreshVisible,15000);
+    document.addEventListener('visibilitychange', refreshVisible);
+    return () => { alive.current=false; clearInterval(timer); document.removeEventListener('visibilitychange', refreshVisible); urls.current.forEach(url=>URL.revokeObjectURL(url)); };
   }, [missionId,manager]);
   const visible=materials.filter(m=>kind==='all'||m.kind===kind);
   const active=visible.find(m=>m.id===selected)||visible[0];
+  async function addDocument(event) {
+    event.preventDefault();
+    if (!manager || !missionId || !documentTitle.trim() || !documentFile || busyRef.current) return;
+    const form = event.currentTarget;
+    busyRef.current = true; setBusy(true); setError(''); setNotice('Enviando documento…');
+    try {
+      const id = await createMaterialDocument(missionId, documentTitle, documentFile, onlyMaster,
+        (part, count) => { if (alive.current) setNotice(`Enviando documento · parte ${part}/${count}`); });
+      if (!alive.current) return;
+      form.reset(); setDocumentTitle(''); setDocumentFile(null); setOnlyMaster(false);
+      await refresh(); setKind('all'); setBack(false); setSelected(id); setNotice('Documento enviado. Visível apenas para o mestre.');
+    } catch (failure) {
+      if (alive.current) { setNotice(''); setError(failure.message || 'Não foi possível enviar o documento.'); }
+    } finally {
+      if (alive.current) { busyRef.current = false; setBusy(false); }
+    }
+  }
   async function release(material) {
     if(busyRef.current) return;
     busyRef.current=true;setBusy(true);setError('');
@@ -93,12 +117,22 @@ export default function MissionLibrary({ missionId, missionName, manager, conten
   return <section className="ml-shell" aria-label="Materiais da missão">
     <header className="ml-header"><div><span className="ml-eyebrow">ARQUIVO DA MISSÃO</span><h2>Materiais · {missionName||'Selecione uma missão'}</h2><p>{manager?'Organize as descobertas e entregue cada item quando chegar a hora.':'Documentos e fotografias entregues pelo mestre.'}</p></div>
       <button onClick={()=>void refresh()} disabled={busy}>Atualizar</button></header>
+    {manager && missionId && <details className="ml-import"><summary>Enviar documento</summary>
+      <form className="ml-upload" onSubmit={addDocument}>
+        <label>Título <input required maxLength={120} value={documentTitle} onChange={e=>setDocumentTitle(e.target.value)} disabled={busy}/></label>
+        <label>Arquivo <input required type="file" accept={MATERIAL_TYPES.join(',')} disabled={busy}
+          onChange={e=>setDocumentFile(e.target.files[0] || null)}/></label>
+        <small>PDF, PNG, JPEG ou WebP, até 150 MB por arquivo.</small>
+        <label><input type="checkbox" checked={onlyMaster} disabled={busy} onChange={e=>setOnlyMaster(e.target.checked)}/> Exclusivo do mestre</label>
+        <button type="submit" disabled={busy || loading || !documentTitle.trim() || !documentFile}>Salvar documento</button>
+      </form>
+    </details>}
     {manager && contentPack==='asa_tower_2077' && <details className="ml-import"><summary>Importar arquivos da campanha</summary><p>Selecione todos os arquivos da pasta, incluindo manifest.json. Livros completos permanecem exclusivos do mestre.</p><input ref={input} aria-label="Arquivos do pacote da campanha" type="file" multiple disabled={busy||loading} onChange={importFiles}/></details>}
     {notice && <p role="status">{notice}</p>}{error && <p role="alert" className="ml-error">{error}</p>}
-    {loading?<p role="status">Carregando materiais…</p>:!materials.length?<div className="ml-empty"><h3>Nenhum material nesta missão</h3><p>{manager?'Missões novas começam sem documentos ou imagens de outras campanhas. Use a mesa e o NPC de treinamento para testar.':'Os itens aparecerão aqui quando o mestre os entregar.'}</p></div>:<>
+    {loading?<p role="status">Carregando materiais…</p>:!materials.length?<div className="ml-empty"><h3>Nenhum material nesta missão</h3><p>{manager?'Envie os documentos desta campanha.':'Os itens aparecerão aqui quando o mestre os entregar.'}</p></div>:<>
       <label className="ml-filter">Exibir <select value={kind} onChange={e=>{setKind(e.target.value);setBack(false);}}><option value="all">Todos</option>{Object.entries(labels).filter(([key])=>materials.some(m=>m.kind===key)).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label>
-      <div className="ml-layout"><aside className="ml-list" aria-label="Lista de materiais">{visible.map(m=><button key={m.id} aria-pressed={active?.id===m.id} onClick={()=>{setSelected(m.id);setBack(false);}}><small>{m.code}{manager?m.gm_only?' · Só mestre':m.released?' · Entregue':' · Oculto':''}</small><strong>{m.title}</strong></button>)}</aside>
-        {active && <article className="ml-detail" key={active.id}><header><span className="ml-eyebrow">{active.code} / {labels[active.kind]||'Material'}</span><h3>{active.title}</h3></header>
+      <div className="ml-layout"><aside className="ml-list" aria-label="Lista de materiais">{visible.map(m=><button key={m.id} aria-pressed={active?.id===m.id} onClick={()=>{setSelected(m.id);setBack(false);}}><small>{[m.code.startsWith('DOC-')?'':m.code,manager?m.gm_only?'Só mestre':m.released?'Entregue':'Oculto':''].filter(Boolean).join(' · ')}</small><strong>{m.title}</strong></button>)}</aside>
+        {active && <article className="ml-detail" key={active.id}><header><span className="ml-eyebrow">{active.code.startsWith('DOC-')?'':`${active.code} / `}{labels[active.kind]||'Material'}</span><h3>{active.title}</h3></header>
           {manager && active.notes && <div className="ml-notes"><strong>Reservado ao mestre · {active.notes.scene}</strong><p>Onde encontrar: {active.notes.place||'Conforme a cena indicada no livro.'}</p>{active.notes.note && <p>{active.notes.note}</p>}</div>}
           {manager && !active.gm_only && <button disabled={busy} className="ml-release" onClick={()=>void release(active)}>{active.released?'Recolher dos jogadores':'Entregar aos jogadores'}</button>}
           {active.kind==='photo' && <button disabled={busy} onClick={()=>setBack(!back)}>{back?'Ver frente':'Virar fotografia'}</button>}

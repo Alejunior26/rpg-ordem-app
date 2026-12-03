@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "../lib/supabase";
+import { tokenInFog, tokenIsVisible } from "../domain/tabletop";
 import {
   resolveTabletopImages,
   uploadTabletopImage,
@@ -15,14 +16,14 @@ const empty = {
   loading: true,
   error: "",
 };
-export function useTabletop(missionId, userId, manager) {
+export function useTabletop(missionId, userId, manager, playerView = false) {
   const [data, setData] = useState({ ...empty, missionId });
   const [busy, setBusy] = useState(false);
   const scope = useRef(null),
     channelRef = useRef(null),
     request = useRef(0),
     working = useRef(false);
-  const key = `${missionId}:${userId}:${manager}`;
+  const key = `${missionId}:${userId}:${manager}:${playerView}`;
   if (scope.current !== key) {
     scope.current = key;
     request.current++;
@@ -57,7 +58,14 @@ export function useTabletop(missionId, userId, manager) {
       ]);
       const error = results.find((r) => r.error)?.error;
       if (error) throw error;
-      const [room, scenes, tokens, assets] = results.map((r) => r.data);
+      const [room, sceneRows, tokenRows, assets] = results.map((r) => r.data);
+      const scenes = playerView ? (sceneRows || []).filter(scene => scene.published) : sceneRows;
+      const sceneById = new Map((scenes || []).map(scene => [scene.id, scene]));
+      const tokens = playerView ? (tokenRows || []).filter(token => {
+        const scene = sceneById.get(token.scene_id);
+        return scene && token.visible && (tokenIsVisible(token, scene, tokenRows)
+          || (token.owner_id === userId && !tokenInFog(token, scene.fog)));
+      }) : tokenRows;
       const allPaths = [
         ...(scenes || []).map((s) => s.map_path),
         ...(tokens || []).map((t) => t.image_path),
@@ -103,7 +111,7 @@ export function useTabletop(missionId, userId, manager) {
             "Não foi possível sincronizar a mesa. Confira a conexão e tente novamente.",
         }));
     }
-  }, [missionId, manager, key]);
+  }, [missionId, manager, playerView, userId, key]);
   const ensureImages = useCallback(
     async (paths) => {
       const unique = [...new Set(paths.filter(Boolean))];

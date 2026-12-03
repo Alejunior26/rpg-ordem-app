@@ -34,7 +34,7 @@ const initialToken = {
   owner_id: "",
 };
 export default function VirtualTabletop(props) {
-  const table = useTabletop(props.missionId, props.userId, props.manager);
+  const table = useTabletop(props.missionId, props.userId, props.manager, props.playerView);
   const [roster, setRoster] = useState([]);
   useEffect(() => {
     if (!props.manager || !props.missionId) return;

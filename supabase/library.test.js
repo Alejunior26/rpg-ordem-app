@@ -138,3 +138,22 @@ it('caps campaigns owned by a player at ten and frees a slot without deleting li
     .rejects.toThrow(/deleted campaign id is reserved/);
   expect(await as(a, "insert into missions(name) values('Replacement') returning id")).toHaveLength(1);
 });
+
+it('lets the owner upload a private PDF in a generic campaign and release it to its members',async()=>{
+  const campaign=id(800), document=id(801), attachment=id(802);
+  const part=campaign+'/'+attachment+'/'+id(803)+'/0';
+  await as(b,"insert into missions(id,name,created_by) values($1,'Documentos avulsos',$2)",[campaign,b]);
+  await db.query('insert into asa_mission_members(mission_id,user_id) values($1,$2)',[campaign,a]);
+  await as(b,"insert into asa_mission_materials(id,mission_id,code,title,gm_only) values($1,$2,$3,'Pista em PDF',false)",[document,campaign,'DOC-'+document]);
+  await as(b,"insert into asa_mission_material_files(id,mission_id,material_id,file_key,file_name,mime_type,parts) values($1,$2,$3,'pdf','pista.pdf','application/pdf',array[$4]::text[])",[attachment,campaign,document,part]);
+  await as(b,"insert into storage.objects(bucket_id,name) values('asa-materials',$1)",[part]);
+  await as(b,'update asa_mission_material_files set available=true where id=$1',[attachment]);
+  const readDocument=user=>as(user,'select id from asa_mission_materials where id=$1',[document]);
+  const readFile=user=>as(user,"select name from storage.objects where bucket_id='asa-materials' and name=$1",[part]);
+  expect(await readDocument(a)).toEqual([]);
+  expect(await readFile(a)).toEqual([]);
+  await as(b,'update asa_mission_materials set released=true where id=$1',[document]);
+  expect(await readDocument(a)).toEqual([{id:document}]);
+  expect(await readFile(a)).toEqual([{name:part}]);
+  expect(await as(a,'select id from asa_mission_materials where mission_id=$1',[m2])).toEqual([]);
+});
