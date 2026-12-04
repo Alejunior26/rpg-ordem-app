@@ -209,14 +209,14 @@ it('delivers a private document and its file only to the chosen member', async (
   await as(gm, "insert into asa_mission_materials(id,mission_id,code,title,gm_only) values($1,$2,'D300','Individual clue',false)", [document, m1]);
   await as(gm, "insert into asa_mission_material_files(id,material_id,mission_id,file_key,file_name,mime_type,parts,available) values($1,$2,$3,'pdf','clue.pdf','application/pdf',array[$4]::text[],true)", [attachment, document, m1, ownPart]);
   await as(gm, "insert into storage.objects(bucket_id,name) values('asa-materials',$1)", [ownPart]);
-  await expect(grant(gm, m1, document, b)).rejects.toThrow(/foreign key/);
+  await expect(grant(gm, m1, document, b)).rejects.toThrow(/row-level security/);
   await db.query('insert into asa_mission_members(mission_id,user_id) values($1,$2)', [m1, b]);
   await expect(grant(a, m1, document, a)).rejects.toThrow(/row-level security/);
   await expect(grant(gm, m1, book, a)).rejects.toThrow(/row-level security/);
   expect(await options(a)).toEqual([]);
   await grant(gm, m1, document, a);
   await grant(gm, m1, document, a);
-  expect(await options(gm)).toEqual([{user_id:a,delivered:true},{user_id:b,delivered:false}]);
+  expect(await options(gm)).toEqual([{user_id:gm,delivered:false},{user_id:a,delivered:true},{user_id:b,delivered:false}]);
   expect(await playerDocuments(gm)).toEqual([]);
   expect(await playerDocuments(a)).toEqual([{id:document}]);
   expect(await as(a,'select id from asa_mission_materials where id=$1',[document])).toEqual([{id:document}]);
@@ -237,6 +237,26 @@ it('delivers a private document and its file only to the chosen member', async (
   await db.query('delete from asa_mission_members where mission_id=$1 and user_id=$2',[m1,a]);
   expect(await as(a,'select * from asa_material_recipients where material_id=$1',[document])).toEqual([]);
   expect(await storage(a)).toEqual([]);
+});
+
+it('lets a campaign owner deliver material to a linked site admin without adding membership', async () => {
+  const campaign=id(840), document=id(841), linked=id(842), unrelated=id(843);
+  await as(b, 'insert into missions(id,name) values($1,$2)', [campaign,'Linked roster']);
+  await db.query("insert into characters(id,owner_id,mission_id,name) values($1,$2,$3,'Agente da campanha'),($4,$5,$3,'Ficha residual')",
+    [linked,gm,campaign,unrelated,a]);
+  await as(b, "insert into asa_mission_materials(id,mission_id,code,title,gm_only) values($1,$2,'D840','Linked recipient',false)", [document,campaign]);
+  const read = user => as(user, 'select id from asa_player_materials($1)', [campaign]);
+  const roster = () => as(b,'select * from asa_material_recipient_options($1,$2)',[campaign,document]);
+  expect(await roster()).toEqual([{user_id:gm,label:'Agente da campanha',delivered:false}]);
+  expect(await read(gm)).toEqual([]);
+  const deliver = user => as(b,'insert into asa_material_recipients values($1,$2,$3)',[campaign, document, user]);
+  await expect(deliver(a)).rejects.toThrow(/row-level security/);
+  await deliver(gm);
+  expect(await roster()).toEqual([{user_id:gm,label:'Agente da campanha',delivered:true}]);
+  expect(await read(gm)).toEqual([{id:document}]);
+  expect(await as(b,'select role from asa_mission_members where mission_id=$1 and user_id=$2',[campaign,gm])).toEqual([]);
+  await db.query('update characters set mission_id=null where id=$1',[linked]);
+  expect(await read(gm)).toEqual([]);
 });
 
 it('allows only the master to move an assigned enemy and to move player tokens while paused', async () => {
