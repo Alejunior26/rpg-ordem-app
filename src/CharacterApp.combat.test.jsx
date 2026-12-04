@@ -7,6 +7,7 @@ const userId = '00000000-0000-4000-8000-000000000001';
 const missionId = '00000000-0000-4000-8000-000000000010';
 const characterId = '00000000-0000-4000-8000-000000000020';
 const scene = { id: 'scene', columns: 24, rows: 18, fog: [], grid_visible: true, allow_player_moves: true };
+const ritualKnife = { id: 71, nome: 'Faca', grupo: 'Armas Corpo a Corpo', cat: 0, espacos: 1 };
 vi.mock('./auth/AuthProvider', () => ({useAuth: () => ({user: fake.user, role: fake.role, loading: false, signOut: vi.fn()})}));
 vi.mock('./hooks/useTabletop', () => ({ useTabletop: () => ({ scenes: [scene], tokens: [], images: {}, assets: [], room: {active_scene_id:'scene'}, loading: false, busy: false }) }));
 vi.mock('./lib/supabase', () => ({supabase: {
@@ -82,7 +83,7 @@ it('loads campaigns and characters when the combat settings column is not availa
 });
 
 it('blocks conjuration before and between rounds and accumulates PE during an active turn', async () => {
-  fake.sheet = { nex: 5, classe: 'Ocultista', peAtual: 6, rituaisSelecionados: ['Arma Atroz'] };
+  fake.sheet = { nex: 5, classe: 'Ocultista', peAtual: 6, rituaisSelecionados: ['Arma Atroz'], inventario: [ritualKnife] };
   fake.state = { ...fake.state, participants: [{ userId, characterId, nome:'Agent A' }], turn_effort: {} };
   fake.rpc.mockImplementation(async (name,p) => {
     if (name === 'asa_save_character') return { data: { revision: p.p_expected_revision + 1 } };
@@ -98,6 +99,7 @@ it('blocks conjuration before and between rounds and accumulates PE during an ac
   fireEvent.click(screen.getByText('Abrir ficha'));
   fireEvent.click(await screen.findByRole('button', { name: 'Habilidades, Poderes e Rituais' }));
   const cast = screen.getByRole('button', { name: 'Conjurar Arma Atroz' });
+  fireEvent.change(screen.getByLabelText('Arma corpo a corpo'), { target: { value: 'item:71' } });
   expect(cast.disabled).toBe(true);
   expect(screen.getByText(/o mestre precisa iniciar a rodada/i)).toBeTruthy();
   fireEvent.click(cast);
@@ -1093,6 +1095,73 @@ it('requisitions a weapon through A Favorita using the reduced category and pres
 });
 
 it.each([
+  ['poder de classe', { selectedPowers: ['Mochila de Utilidades'] }],
+  ['Versatilidade', { versatility: { kind: 'class', name: 'Mochila de Utilidades' } }],
+])('aplica Mochila de Utilidades por %s na requisição e na carga', async (_, choice) => {
+  fake.sheet = { nex: 50, classe: 'Especialista', inventario: [ritualKnife], ...choice };
+  render(<App />);
+  await screen.findByRole('heading', { name: 'Agent A' });
+  fireEvent.click(screen.getByText('Abrir ficha'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Inventário' }));
+  const select = screen.getByLabelText('Item de Mochila de Utilidades');
+  expect(within(select).queryByRole('option', { name: /Faca/ })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Abrir biblioteca de itens' }));
+  const library = within(screen.getByRole('dialog', { name: 'Biblioteca de itens' }));
+  fireEvent.change(library.getByRole('searchbox'), { target: { value: 'Proteção Pesada' } });
+  fireEvent.click(library.getByRole('button', { name: 'Escolher Proteção Pesada' }));
+  const add = screen.getByRole('button', { name: /Adicionar à mochila/i });
+  expect(add.disabled).toBe(true);
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Aplicar Mochila de Utilidades ao adicionar' }));
+  expect(add.disabled).toBe(false);
+  fireEvent.click(add);
+  const armor = within(screen.getByRole('article', { name: 'Proteção Pesada' }));
+  expect(armor.getByText('CAT I')).toBeTruthy();
+  expect(armor.getByText('4 ESPAÇOS')).toBeTruthy();
+  await waitFor(() => {
+    const snapshot = fake.rpc.mock.calls.find(([name, args]) =>
+      name === 'asa_save_character' && args.p_sheet.itemDiscountChoices?.['Mochila de Utilidades'])?.[1].p_sheet;
+    expect(snapshot?.inventario[0]).toMatchObject({ cat: 2, espacos: 5 });
+    expect(snapshot.itemDiscountChoices['Mochila de Utilidades']).toBe(String(snapshot.inventario[0].id));
+  });
+  fireEvent.change(select, { target: { value: '' } });
+  expect(armor.getByText('CAT II')).toBeTruthy();
+  expect(armor.getByText('5 ESPAÇOS')).toBeTruthy();
+});
+
+it('retira apenas o item escolhido da contagem de patente em O Crime Compensa', async () => {
+  fake.sheet = { origin: 'Criminoso', inventario: [
+    { id: 21, nome: 'Proteção Pesada', grupo: 'Proteção', cat: 2, espacos: 5 },
+  ] };
+  render(<App />);
+  await screen.findByRole('heading', { name: 'Agent A' });
+  fireEvent.click(screen.getByText('Abrir ficha'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Inventário' }));
+  expect(screen.getByText(/acima dos limites de requisição/)).toBeTruthy();
+  fireEvent.change(screen.getByLabelText('Item de O Crime Compensa'), { target: { value: '21' } });
+  expect(screen.queryByText(/acima dos limites de requisição/)).toBeNull();
+  const armor = within(screen.getByRole('article', { name: 'Proteção Pesada' }));
+  expect(armor.getByText('CAT II')).toBeTruthy();
+  expect(armor.getByText('5 ESPAÇOS')).toBeTruthy();
+});
+
+it('requisita o equipamento escolhido em Preparado para Tudo e debita o custo em PE', async () => {
+  fake.combatTurns = false;
+  fake.sheet = { nex: 99, classe: 'Especialista', trilha: 'Técnico', peAtual: 12 };
+  render(<App />);
+  await screen.findByRole('heading', { name: 'Agent A' });
+  fireEvent.click(screen.getByText('Abrir ficha'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Habilidades, Poderes e Rituais' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Escolher item no inventário' }));
+  const library = within(screen.getByRole('dialog', { name: 'Biblioteca de itens' }));
+  fireEvent.change(library.getByRole('searchbox'), { target: { value: 'Escudo' } });
+  fireEvent.click(library.getByRole('button', { name: 'Escolher Escudo' }));
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Usar Preparado para Tudo ao adicionar · 3 PE' }));
+  fireEvent.click(screen.getByRole('button', { name: /Adicionar à mochila/i }));
+  expect(await screen.findByRole('article', { name: 'Escudo' })).toBeTruthy();
+  expect(fake.logs.some(log => log.acao.includes('Encontrou Escudo') && log.acao.includes('[-3 PE]'))).toBe(true);
+});
+
+it.each([
   ['poder de classe', { selectedPowers: ['Ferramentas Paranormais'] }],
   ['Versatilidade', { versatility: { kind: 'class', name: 'Ferramentas Paranormais' } }],
 ])('escolhe um item para Ferramentas Paranormais por %s', async (_source, choice) => {
@@ -1404,6 +1473,7 @@ it('uses and consumes an unknown basic seal only after the successful Occultism 
   fake.combatTurns = false;
   fake.sheet = { nex: 5, peAtual: 0, inventario: [
     { id: 18, nome: 'Selos Paranormais · 1º círculo', cat: 1, espacos: 1, curseRitual: 'Arma Atroz', acquisition: 'campo' },
+    ritualKnife,
   ] };
   const previousRpc = fake.rpc.getMockImplementation();
   fake.rpc.mockImplementation(async (name, params) => name === 'asa_cast_item_ritual'
@@ -1416,6 +1486,7 @@ it('uses and consumes an unknown basic seal only after the successful Occultism 
   const item = within(screen.getByRole('region', { name: 'Uso de Arma Atroz no inventário' }));
   const button = item.getByRole('button', { name: 'Ativar selo · 0 PE' });
   const check = item.getByLabelText('Resultado de Ocultismo (DT 21)');
+  fireEvent.change(item.getByLabelText('Arma corpo a corpo'), { target: { value: 'item:71' } });
   expect(item.getAllByRole('option').some(option => option.value === 'discente')).toBe(false);
   fireEvent.change(check, { target: { value: '20' } });
   expect(button.disabled).toBe(true);
@@ -1489,6 +1560,7 @@ it('applies the known accessory cost only while held, including in the grimoire'
   fake.combatTurns = false;
   fake.sheet = { nex: 30, classe: 'Ocultista', trilha: 'Conduíte', peAtual: 12, rituaisSelecionados: ['Arma Atroz'], inventario: [
     { id: 19, nome: 'Vestimenta', cat: 2, espacos: 1, curseRitual: 'Arma Atroz', maldicoes: ['Conjuração'], acquisition: 'campo' },
+    ritualKnife,
   ] };
   render(<App />);
   await screen.findByRole('heading', { name: 'Agent A' });
@@ -1496,6 +1568,7 @@ it('applies the known accessory cost only while held, including in the grimoire'
   fireEvent.click(await screen.findByTitle('Inventário'));
   const item = within(screen.getByRole('region', { name: 'Uso de Arma Atroz no inventário' }));
   fireEvent.change(item.getByLabelText('Forma do ritual do item'), { target: { value: 'discente' } });
+  fireEvent.change(item.getByLabelText('Arma corpo a corpo'), { target: { value: 'item:71' } });
   expect(item.getByRole('button', { name: 'Conjurar pelo acessório · 2 PE' }).disabled).toBe(true);
   fireEvent.click(item.getByRole('button', { name: 'Empunhar acessório' }));
   expect(item.getByRole('button', { name: 'Conjurar pelo acessório · 2 PE' }).disabled).toBe(false);
@@ -1508,7 +1581,7 @@ it('applies the known accessory cost only while held, including in the grimoire'
 
 it('adds Amaldiçoar Arma at NEX 10 without consuming a slot and lets the player choose its element', async () => {
   fake.combatTurns = false;
-  fake.sheet = { nex: 10, classe: 'Ocultista', trilha: 'Lâmina Paranormal', peAtual: 6 };
+  fake.sheet = { nex: 10, classe: 'Ocultista', trilha: 'Lâmina Paranormal', peAtual: 6, inventario: [ritualKnife] };
   vi.spyOn(window, 'alert').mockImplementation(() => {});
   render(<App />);
   await screen.findByRole('heading', { name: 'Agent A' });
@@ -1520,9 +1593,11 @@ it('adds Amaldiçoar Arma at NEX 10 without consuming a slot and lets the player
   const cast = screen.getByRole('button', { name: 'Conjurar Amaldiçoar Arma' });
   expect(cast.disabled).toBe(true);
   fireEvent.change(screen.getByLabelText('Elemento de Amaldiçoar Arma'), { target: { value: 'Sangue' } });
+  expect(cast.disabled).toBe(true);
+  fireEvent.change(screen.getByLabelText('Arma corpo a corpo ou munição'), { target: { value: 'item:71' } });
   expect(cast.disabled).toBe(false);
   fireEvent.click(cast);
-  await waitFor(() => expect(fake.logs.some(log => log.acao.includes('Amaldiçoar Arma') && log.acao.includes('[-1 PE]'))).toBe(true));
+  await waitFor(() => expect(fake.logs.some(log => log.acao.includes('Amaldiçoar Arma') && log.acao.includes('em Faca') && log.acao.includes('[-1 PE]'))).toBe(true));
 });
 
 it('preserves a previously learned Amaldiçoar Arma and can release its ordinary slot without losing the trail grant', async () => {
@@ -1569,7 +1644,7 @@ it.each([
 ])('checks the advanced forms of Arma Atroz at NEX %i in voice mode without initiative', async (nex, element, active, discente, verdadeira) => {
   fake.combatTurns = false;
   fake.sheet = { nex, classe: 'Ocultista', trilha: 'Conduíte', peAtual: 30,
-    affinity: { element, active }, rituaisSelecionados: ['Arma Atroz'] };
+    affinity: { element, active }, rituaisSelecionados: ['Arma Atroz'], inventario: [ritualKnife] };
   render(<App />);
   await screen.findByRole('heading', { name: 'Agent A' });
   fireEvent.click(screen.getByText('Abrir ficha'));
@@ -1582,6 +1657,7 @@ it.each([
   } else {
     vi.spyOn(window, 'alert').mockImplementation(() => {});
     fireEvent.change(form, { target: { value: 'verdadeiro' } });
+    fireEvent.change(screen.getByLabelText('Arma corpo a corpo'), { target: { value: 'item:71' } });
     fireEvent.click(screen.getByRole('button', { name: /conjurar/i }));
     await waitFor(() => expect(fake.logs.some(entry => entry.acao.includes('(VERDADEIRO)') && entry.acao.includes('[-6 PE]'))).toBe(true));
   }

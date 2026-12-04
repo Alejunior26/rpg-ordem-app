@@ -321,6 +321,16 @@ export function addPlusFlatDamage(dano, value) {
   return `${text}+${value}`;
 }
 
+export function applyWorkWeapon(item) {
+  const crit = parseCrit(item.critico);
+  return {
+    ...item,
+    dano: item.dano?.split("/").map(mode => addPlusFlatDamage(mode, 1)).join("/"),
+    critico: crit.margin ? formatCrit({ ...crit, margin: Math.max(1, crit.margin - 1) }, item.critico) : item.critico,
+    workWeapon: true,
+  };
+}
+
 export function increaseDiceCount(dano, amount = 1) {
   if (!dano) return dano;
   const match = String(dano).match(/^(\d+)d(\d+)(.*)$/i);

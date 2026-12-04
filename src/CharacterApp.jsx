@@ -5,12 +5,14 @@ import "./components/MasterWorkspace.css";
 import { cleanupDeletedCampaignUploads } from "./services/campaignUploads";
 import ChoiceLibrary from "./components/ChoiceLibrary";
 import ClassAbilityUse from "./components/ClassAbilityUse";
+import EquipmentAbilityUse from "./components/EquipmentAbilityUse";
 import FollowUpAttack from "./components/FollowUpAttack";
 import {
   classPowerRequirement, maxTrainingRank, paranormalSlotRequirement, powerAcquisitionNex,
   powersFromOtherClasses, rankSteps, resolvePowerTraining, skillEntitlements, skillProgress, trainingGrades, validParanormalChoices,
 } from "./domain/powerChoices";
 import { categoryLabels, isExclusiveTrailRitual, requisitionError, ritualCanReact, ritualCastingRules, ritualChoosesElement, ritualLearningError, ritualLearningSlots, sealRitualCircle, trailRitualGrants, turnEffortError } from "./domain/sheetLimits";
+import { ritualAttackWeapon, ritualItemTarget } from "./domain/ritualTargets";
 import ChromePanel from "./components/ChromePanel";
 import { chromeCount, chromeLoad, chromeSanCap, chromeSkillBonuses, chromeSkillDice, normalizeChromeGear } from "./domain/chrome";
 import { useAuth } from "./auth/AuthProvider";
@@ -62,6 +64,7 @@ import {
   applyFavoriteWeapon,
   applyItemCurses,
   applyItemModifications,
+  applyWorkWeapon,
   canChooseAmmoCaliber,
   getAllowedCursesForItem,
   getAllowedModsForItem,
@@ -193,6 +196,11 @@ const favoriteWeaponNames = new Set(itemsCatalog.filter(item =>
 const paranormalToolNames = new Set(itemsCatalog.filter(item =>
   ["Itens Paranormais", CURSED_ITEM_GROUP].includes(item.grupo) && Number(item.cat) > 0
 ).map(item => item.nome));
+const workWeapons = itemsCatalog.filter(item => item.grupo.startsWith("Armas ") && item.grupo !== "Armas Pesadas");
+const generalEquipment = item => {
+  const group = item.grupo || itemsByName.get(item.nome)?.grupo;
+  return group && itemLibraryGroup(group) === "general";
+};
 
 const trainingGradeNames = { destreinado: "Destreinado", treinado: "Treinado", veterano: "Veterano", expert: "Expert" };
 const CAMPAIGN_LIMIT = 10;
@@ -622,6 +630,11 @@ export default function AppContent() {
   const [favoriteOnAdd, setFavoriteOnAdd] = useState(false);
   const [paranormalToolItemId, setParanormalToolItemId] = useState("");
   const [paranormalToolOnAdd, setParanormalToolOnAdd] = useState(false);
+  const [itemDiscountChoices, setItemDiscountChoices] = useState({});
+  const [itemDiscountsOnAdd, setItemDiscountsOnAdd] = useState({});
+  const [workWeaponName, setWorkWeaponName] = useState("");
+  const [crimeCompensaItemId, setCrimeCompensaItemId] = useState("");
+  const [preparedOnAdd, setPreparedOnAdd] = useState(false);
   const [classSkillChoices, setClassSkillChoices] = useState(["", ""]);
   const [skillStates, setSkillStates] = useState(createDefaultSkillState);
 
@@ -912,6 +925,9 @@ export default function AppContent() {
       trilha: rulesByClass.Combatente.defaultTrilha,
       favoriteWeaponId: "",
       paranormalToolItemId: "",
+      itemDiscountChoices: {},
+      workWeaponName: "",
+      crimeCompensaItemId: "",
       classSkillChoices: ["", ""],
       skillStates: createDefaultSkillState(),
       selectedPowers: [],
@@ -952,6 +968,9 @@ export default function AppContent() {
       trilha,
       favoriteWeaponId,
       paranormalToolItemId,
+      itemDiscountChoices,
+      workWeaponName,
+      crimeCompensaItemId,
       classSkillChoices,
       skillStates,
       selectedPowers,
@@ -1018,6 +1037,10 @@ export default function AppContent() {
     setFavoriteOnAdd(false);
     setParanormalToolItemId(data.paranormalToolItemId == null ? "" : String(data.paranormalToolItemId));
     setParanormalToolOnAdd(false);
+    setItemDiscountChoices(data.itemDiscountChoices || {});
+    setItemDiscountsOnAdd({});
+    setWorkWeaponName(data.workWeaponName || "");
+    setCrimeCompensaItemId(String(data.crimeCompensaItemId || ""));
     if (Array.isArray(data.classSkillChoices)) setClassSkillChoices(data.classSkillChoices);
     const loadedSkills = { ...createDefaultSkillState(), ...data.skillStates };
     const { automatic } = skillEntitlements(data.origin, data.classe || "Combatente", data.classSkillChoices || [], data.attrs?.INT || 0);
@@ -1450,11 +1473,6 @@ export default function AppContent() {
   const capacidadeBase = forEfetiva <= 0 ? 2 : forEfetiva * 5;
   const temMochilaMilitar = inventario.some(item => item.nome === "Mochila Militar");
   const cargaMaxima = capacidadeBase + (temMochilaMilitar ? 2 : 0);
-  const cargaAtual = inventario.reduce(
-    (acc, curr) => acc + Number(curr.espacos || 0),
-    0
-  );
-  const sobrecarregado = cargaAtual > cargaMaxima;
   const modsDisponiveis = getAllowedModsForItem(itemBaseSelecionado, modsSelecionadas);
   const maldicoesDisponiveis = getAllowedCursesForItem(itemBaseSelecionado);
   const canUseCursedItems = [
@@ -1598,6 +1616,9 @@ export default function AppContent() {
     trilha,
     favoriteWeaponId,
     paranormalToolItemId,
+    itemDiscountChoices,
+    workWeaponName,
+    crimeCompensaItemId,
     classSkillChoices,
     skillStates,
     selectedPowers,
@@ -1680,14 +1701,37 @@ export default function AppContent() {
   const hasParanormalTools = validClassEntries.some(entry => entry.name === "Ferramentas Paranormais");
   const paranormalTools = inventario.filter(item => paranormalToolNames.has(item.nome));
   const discountedTool = hasParanormalTools ? paranormalTools.find(item => String(item.id) === paranormalToolItemId) : undefined;
+  const itemDiscounts = [
+    { name: "Mochila de Utilidades", spaces: 1, active: validClassEntries.some(entry => entry.name === "Mochila de Utilidades") },
+    { name: "Ferramenta Favorita", spaces: 0, active: origin === "Engenheiro" },
+  ].filter(discount => discount.active);
+  const acceptsItemDiscount = item => !favoriteWeaponNames.has(item.nome) && !item.grupo?.startsWith("Armas ");
+  const hasRemendao = classe === "Especialista" && trilha === "Técnico" && nex >= 40;
+  const hasPrepared = hasRemendao && nex >= 99;
 
-  function inventoryBenefits(item, useFavorite = true, useTool = true) {
+  function inventoryBenefits(item, useFavorite = true, useTool = true, discountNames = []) {
     let effective = useFavorite && favoriteDiscount && item === favorite ? applyFavoriteWeapon(item, favoriteDiscount, killingMachine) : item;
     if (useTool && item === discountedTool) effective = { ...effective, cat: Math.max(0, Number(effective.cat || 0) - 1) };
-    return effective;
+    if (hasRemendao && generalEquipment(item)) effective = { ...effective, cat: Math.max(0, Number(effective.cat || 0) - 1) };
+    for (const discount of itemDiscounts) {
+      if (!discountNames.includes(discount.name)) continue;
+      effective = {
+        ...effective,
+        cat: Math.max(0, Number(effective.cat || 0) - 1),
+        espacos: Math.max(0, Number(effective.espacos || 0) - discount.spaces),
+      };
+    }
+    return origin === "Operário" && workWeaponName === item.nome && workWeapons.some(weapon => weapon.nome === item.nome)
+      ? applyWorkWeapon(effective) : effective;
   }
 
-  const effectiveInventory = inventario.map(item => inventoryBenefits(item));
+  const discountsFor = item => acceptsItemDiscount(item)
+    ? itemDiscounts.filter(discount => itemDiscountChoices[discount.name] === String(item.id)).map(discount => discount.name)
+    : [];
+  const effectiveInventory = inventario.map(item => inventoryBenefits(item, true, true, discountsFor(item)));
+  const sumInventorySpaces = items => items.reduce((total, item) => total + Number(item.espacos || 0), 0);
+  const cargaAtual = sumInventorySpaces(effectiveInventory);
+  const sobrecarregado = cargaAtual > cargaMaxima;
   const editingItem = editingItemId === null ? null : inventario.find(item => item.id === editingItemId);
   const canFavoritePreview = Boolean(!editingItem && favoriteDiscount && previewItem && favoriteWeaponNames.has(previewItem.nome));
   const willFavoritePreview = canFavoritePreview && favoriteOnAdd;
@@ -1695,23 +1739,36 @@ export default function AppContent() {
   const willToolPreview = canToolPreview && paranormalToolOnAdd;
   const previewIsFavorite = willFavoritePreview || Boolean(editingItem && editingItem === favorite);
   const previewIsTool = willToolPreview || Boolean(editingItem && editingItem === discountedTool);
-  const effectivePreview = previewItem && previewIsFavorite ? applyFavoriteWeapon(previewItem, favoriteDiscount, killingMachine)
-    : previewItem && previewIsTool ? { ...previewItem, cat: Math.max(0, Number(previewItem.cat || 0) - 1) } : previewItem;
+  const discountPreviewOptions = !editingItem && previewItem && acceptsItemDiscount(previewItem) ? itemDiscounts : [];
+  const discountsOnPreview = discountPreviewOptions.filter(discount => itemDiscountsOnAdd[discount.name]).map(discount => discount.name);
+  let effectivePreview = previewItem;
+  if (previewIsFavorite) effectivePreview = applyFavoriteWeapon(effectivePreview, favoriteDiscount, killingMachine);
+  if (previewIsTool) effectivePreview = { ...effectivePreview, cat: Math.max(0, Number(effectivePreview.cat || 0) - 1) };
+  if (effectivePreview) effectivePreview = inventoryBenefits(effectivePreview, false, false,
+    editingItem ? discountsFor(editingItem) : discountsOnPreview);
+
+  const exemptFromRequisition = item => item.acquisition === "campo" ||
+    (origin === "Criminoso" && String(item.id) === crimeCompensaItemId);
 
   function countRequisitions(items) {
     const counts = { I: 0, II: 0, III: 0, IV: 0 };
     for (const item of items) {
-      if (item.acquisition === "campo") continue;
+      if (exemptFromRequisition(item)) continue;
       const category = categoryLabels[item.cat];
       if (category && category !== "0") counts[category]++;
     }
     return counts;
   }
   const categoriasUsadas = countRequisitions(effectiveInventory);
-  const requisitionCounts = countRequisitions(inventario.filter(item => item.id !== editingItemId)
-    .map(item => inventoryBenefits(item, !willFavoritePreview, !willToolPreview)));
+  const otherPreviewItems = inventario.filter(item => item.id !== editingItemId)
+    .map(item => inventoryBenefits(item, !willFavoritePreview, !willToolPreview,
+      discountsFor(item).filter(name => !discountsOnPreview.includes(name))));
+  const requisitionCounts = countRequisitions(otherPreviewItems);
+  const canPreparePreview = Boolean(hasPrepared && !editingItem && previewItem && acceptsItemDiscount(previewItem));
+  const preparingPreview = canPreparePreview && preparedOnAdd;
+  const preparedCost = preparingPreview ? 3 * Number(effectivePreview.cat || 0) : 0;
   const inventoryOverLimit = Object.keys(categoriasUsadas).some(category => categoriasUsadas[category] > patenteInfo.limite[category])
-    || effectiveInventory.some(item => item.acquisition !== "campo" && Number(item.cat) > 4);
+    || effectiveInventory.some(item => !exemptFromRequisition(item) && Number(item.cat) > 4);
   let itemLimitError = "";
   if (previewItem && maldicoesSelecionadas.includes("Conjuração") && !itemRitual) {
     itemLimitError = "Escolha o ritual de 1º círculo do acessório.";
@@ -1719,17 +1776,25 @@ export default function AppContent() {
     itemLimitError = "Escolha o elemento gravado no item.";
   } else if (previewItem && itemBaseSelecionado.unico && inventario.some(item => item.nome === previewItem.nome && item.id !== editingItemId)) {
     itemLimitError = "Esta ficha já carrega esse item único.";
-  } else if (effectivePreview && itemAcquisition === "ordem") {
+  } else if (effectivePreview && (itemAcquisition === "ordem" || preparingPreview)) {
     const currentCategory = effectiveInventory.find(item => item.id === editingItemId)?.cat;
     if (!editingItem && itemBaseSelecionado.grupo === CURSED_ITEM_GROUP && !canUseCursedItems) {
       itemLimitError = "A requisição de itens amaldiçoados exige a patente de Agente Especial ou superior.";
-    } else if (!editingItem || effectivePreview.cat !== currentCategory) {
+    } else if (!editingItem || (!exemptFromRequisition(editingItem) && effectivePreview.cat !== currentCategory)) {
       itemLimitError = requisitionError(effectivePreview.cat, requisitionCounts, patenteInfo.limite);
     }
   }
+  if (!itemLimitError && (willFavoritePreview || willToolPreview || discountsOnPreview.length)) {
+    const addingRequisition = itemAcquisition === "ordem" || preparingPreview;
+    const displacedLimit = Object.keys(requisitionCounts).find(category => {
+      const prospective = requisitionCounts[category] + Number(addingRequisition && categoryLabels[effectivePreview.cat] === category);
+      return prospective > Math.max(categoriasUsadas[category], patenteInfo.limite[category]);
+    });
+    if (displacedLimit) itemLimitError = `Transferir esse benefício excederia o limite da categoria ${displacedLimit}.`;
+  }
 
   if (!itemLimitError && previewItem) {
-    const novaCarga = cargaAtual - Number(editingItem?.espacos || 0) + Number(previewItem.espacos || 0);
+    const novaCarga = sumInventorySpaces(otherPreviewItems) + Number(effectivePreview.espacos || 0);
     const limite = 2 * (capacidadeBase + (temMochilaMilitar || previewItem.nome === "Mochila Militar" ? 2 : 0));
     if (novaCarga > limite && novaCarga > cargaAtual) {
       itemLimitError = `O item elevaria a carga a ${novaCarga} espaços. O máximo é ${limite}.`;
@@ -2174,6 +2239,8 @@ export default function AppContent() {
     setEditingItemId(null);
     setFavoriteOnAdd(false);
     setParanormalToolOnAdd(false);
+    setItemDiscountsOnAdd({});
+    setPreparedOnAdd(false);
     setItemAcquisition("ordem");
     setItemBaseSelecionado(null);
     setItemRitual("");
@@ -2201,8 +2268,13 @@ export default function AppContent() {
     setDraftHeavyCaliber(Boolean(item.heavyCaliber));
   }
 
-  function saveInventoryDraft() {
-    if (!previewItem || itemLimitError) return;
+  async function saveInventoryDraft() {
+    if (!previewItem || itemLimitError || (preparingPreview && (castingRitual.current || missionCombat.busy))) return;
+    if (preparingPreview) {
+      const identity = actionIdentity.current;
+      if (!await useGuidedAbility("Preparado para Tudo", preparedCost, `Encontrou ${previewItem.nome} na mochila`, false) ||
+          actionIdentity.current !== identity) return;
+    }
     const upgrades = {
       ...previewItem,
       ...(canEditItemUpgrades(previewItem) && { upgradeBase }),
@@ -2225,11 +2297,15 @@ export default function AppContent() {
         id: Date.now(),
         ...upgrades,
         ...(canEquipDraft && { equipped: true }),
-        acquisition: itemAcquisition,
+        acquisition: preparingPreview ? "ordem" : itemAcquisition,
       };
       setInventario(previous => [item, ...previous]);
       if (willFavoritePreview) setFavoriteWeaponId(String(item.id));
       if (willToolPreview) setParanormalToolItemId(String(item.id));
+      if (discountsOnPreview.length) setItemDiscountChoices(previous => ({
+        ...previous,
+        ...Object.fromEntries(discountsOnPreview.map(name => [name, String(item.id)])),
+      }));
     }
     resetInventoryDraft();
   }
@@ -2316,6 +2392,58 @@ export default function AppContent() {
       </label>
       <small>Categoria −I para o item escolhido. Ativação dos itens paranormais por 0 PE.</small>
       {!paranormalTools.length && <small>Escolha um item na biblioteca do Inventário.</small>}
+    </div>;
+  }
+
+  function renderItemDiscountControl(name) {
+    const discount = itemDiscounts.find(option => option.name === name);
+    if (!discount) return null;
+    const options = inventario.filter(acceptsItemDiscount);
+    const current = options.find(item => String(item.id) === itemDiscountChoices[name]);
+    return <div className="sheet-rule-fields sheet-item-skill-choices" key={name}>
+      <label>Item de {name}
+        <select value={current ? String(current.id) : ""} onChange={event => {
+          const value = event.target.value;
+          setItemDiscountChoices(previous => ({ ...previous, [name]: value }));
+          setItemDiscountsOnAdd(previous => ({ ...previous, [name]: false }));
+        }}>
+          <option value="">Selecione um item que não seja arma</option>
+          {options.map((item, index) => <option key={item.id} value={String(item.id)}>
+            {item.nome} · {itemCategoryAndSpace(item)}{options.some(other => other !== item && other.nome === item.nome) ? ` · item ${index + 1}` : ""}
+          </option>)}
+        </select>
+      </label>
+      <small>Categoria −I{discount.spaces > 0 && " e −1 espaço"}. {!options.length && "Escolha um item na biblioteca do Inventário."}</small>
+    </div>;
+  }
+
+  function renderWorkWeaponControl() {
+    if (origin !== "Operário") return null;
+    return <div className="sheet-rule-fields sheet-item-skill-choices">
+      <label>Arma de Ferramenta de Trabalho
+        <select value={workWeaponName} onChange={event => setWorkWeaponName(event.target.value)}>
+          <option value="">Selecione uma arma simples ou tática</option>
+          {workWeapons.map(weapon => <option key={weapon.nome}>{weapon.nome}</option>)}
+        </select>
+      </label>
+      <small>Escolha uma arma adequada à profissão. Ela recebe +1 no ataque, no dano e na margem de ameaça.</small>
+    </div>;
+  }
+
+  function renderCrimeCompensaControl() {
+    if (origin !== "Criminoso") return null;
+    const accountedItems = inventario.filter(item => item.acquisition !== "campo");
+    return <div className="sheet-rule-fields sheet-item-skill-choices">
+      <label>Item de O Crime Compensa
+        <select value={accountedItems.some(item => String(item.id) === crimeCompensaItemId) ? crimeCompensaItemId : ""}
+          onChange={event => setCrimeCompensaItemId(event.target.value)}>
+          <option value="">Selecione um item</option>
+          {accountedItems.map((item, index) => <option key={item.id} value={String(item.id)}>
+            {item.nome} · {itemCategoryAndSpace(item)}{accountedItems.some(other => other !== item && other.nome === item.nome) ? ` · item ${index + 1}` : ""}
+          </option>)}
+        </select>
+      </label>
+      <small>Escolha um item encontrado na missão anterior. Ele ocupa espaço normalmente e fica fora da contagem por patente.</small>
     </div>;
   }
 
@@ -2580,6 +2708,7 @@ export default function AppContent() {
         {paranormalError && <p role="status">{paranormalError}</p>}
         {selected?.name === "Treinamento em Perícia" && renderTrainingChoices(slot)}
         {effective?.name === "Ferramentas Paranormais" && renderParanormalToolControl()}
+        {effective?.name === "Mochila de Utilidades" && renderItemDiscountControl(effective.name)}
         {paranormal?.nome === "Aprender Ritual" && (
           <label className="sheet-rule-fields">Ritual de Aprender Ritual
             <select disabled={details.locked} value={availableRituals.includes(details.learnedRitual) ? details.learnedRitual : ""}
@@ -3794,7 +3923,7 @@ export default function AppContent() {
   async function useGuidedAbility(name, cost, effect, minimum = cost === 2) {
     if (guidedAbilityError(cost, minimum) || castingRitual.current) return false;
     const action = `Usou ${name}. ${effect}.`;
-    if (tracksTurnEffort) return spendCombatEffort(cost, action, { minimum });
+    if (tracksTurnEffort && cost > 0) return spendCombatEffort(cost, action, { minimum });
 
     const identity = actionIdentity.current;
     setEffortError("");
@@ -3895,16 +4024,63 @@ export default function AppContent() {
     return { ...cast, block, check, reaction };
   }
 
-  async function castItemRitual(item, ritual, form, target, roll = null) {
+  function ritualTargetOptions(rule) {
+    const creatures = !rule || rule.creatures ? [
+      { value: "self", label: "Você mesmo", name: "a si mesmo" },
+      ...aliadosCampanha.map(ally => ({ value: String(ally.id), label: ally.nome, name: ally.nome })),
+    ] : [];
+    const items = rule && !rule.sceneOnly ? effectiveInventory.filter(item =>
+      !rule.accepts || rule.accepts({ ...itemsByName.get(item.nome), ...item })) : [];
+    return [...creatures, ...items.map((item, index) => {
+      const name = items.some(other => other.id !== item.id && other.nome === item.nome)
+        ? `${item.nome} (item ${index + 1})` : item.nome;
+      return { value: `item:${item.id}`, name, label: `${name} · ${itemCategoryAndSpace(item)}` };
+    })];
+  }
+
+  function ritualTargetName(rule, target) {
+    if (rule && target?.startsWith("scene:")) return target.slice(6).trim();
+    return ritualTargetOptions(rule).find(option => option.value === target)?.name || (!rule ? "a si mesmo" : "");
+  }
+
+  function renderRitualTarget(rule, target, onChange, defaultLabel = "Alvo do ritual") {
+    const options = ritualTargetOptions(rule);
+    const external = Boolean(rule && target?.startsWith("scene:"));
+    const value = external ? "scene:" : options.some(option => option.value === target) ? target : rule ? "" : "self";
+    return <div className="sheet-rule-fields" style={{ flex: 2, minWidth: 120 }}>
+      <label>{rule?.label || defaultLabel}
+        <select value={value} onChange={event => onChange(event.target.value)}>
+          {rule && <option value="">Selecione o alvo</option>}
+          {options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+          {rule && <option value="scene:">Outro alvo na cena</option>}
+        </select>
+      </label>
+      {external && <label>Nome do alvo na cena
+        <input value={target.slice(6)} maxLength={120} onChange={event => onChange(`scene:${event.target.value}`)} />
+      </label>}
+    </div>;
+  }
+
+  function ritualSelection(ritual, form, target, weapon) {
+    const rule = ritualItemTarget(ritual, form);
+    const attackRule = ritualAttackWeapon(ritual, form);
+    const targetName = ritualTargetName(rule, target);
+    const weaponName = attackRule ? ritualTargetName(attackRule, weapon) : "";
+    const error = !targetName ? `Escolha o alvo: ${rule.label}.` :
+      attackRule && !weaponName ? "Escolha a arma do ataque corpo a corpo." : "";
+    return { rule, attackRule, error, targetText: weaponName ? `${targetName} usando ${weaponName}` : targetName };
+  }
+
+  async function castItemRitual(item, ritual, form, target, roll = null, weapon = "") {
     if (castingRitual.current || missionCombat.busy || item.curseRitual !== ritual.nome) return;
     const context = itemRitualContext(ritual, item);
     const { block, element, cost, reaction } = itemRitualAvailability(item, ritual, form, context, roll);
-    if (block) return;
+    const selection = ritualSelection(ritual, form, target, weapon);
+    if (block || selection.error) return;
     const seal = context.source.kind === "seal";
     const identity = actionIdentity.current;
     const characterId = selectedCharacterId;
-    const actorName = target === "self" ? "a si mesmo" : aliadosCampanha.find(ally => ally.id === target)?.nome;
-    const action = `Conjurou ${ritual.nome} (${form.toUpperCase()}) em ${actorName || "um alvo"} com ${seal ? "um Selo Paranormal" : item.nome}.`;
+    const action = `Conjurou ${ritual.nome} (${form.toUpperCase()}) em ${selection.targetText} com ${seal ? "um Selo Paranormal" : item.nome}.`;
     const removeUsedSeal = inventory => inventory.filter(entry => entry.id !== item.id);
     castingRitual.current = true;
     setRitualCastPending(true);
@@ -3964,6 +4140,7 @@ export default function AppContent() {
     const current = forms.find(option => option.form === draft.form && !option.reason) || forms[0];
     const roll = draft.roll === undefined || draft.roll === "" ? null : Number(draft.roll);
     const { block, check } = itemRitualAvailability(item, ritual, current.form, context, roll);
+    const selection = ritualSelection(ritual, current.form, draft.target, draft.weapon);
     return (
       <section className="sheet-rule-panel" aria-label={`Uso de ${ritual.nome} no inventário`}>
         <h4>{ritual.nome}{context.chosenElement && ` · ${context.chosenElement}`}</h4>
@@ -3986,12 +4163,8 @@ export default function AppContent() {
               </option>)}
             </select>
           </label>
-          <label>Alvo do ritual do item
-            <select value={draft.target || "self"} onChange={event => update({ target: event.target.value })}>
-              <option value="self">Você mesmo</option>
-              {aliadosCampanha.map(ally => <option key={ally.id} value={ally.id}>{ally.nome}</option>)}
-            </select>
-          </label>
+          {renderRitualTarget(selection.rule, draft.target, target => update({ target }), "Alvo do ritual do item")}
+          {selection.attackRule && renderRitualTarget(selection.attackRule, draft.weapon, weapon => update({ weapon }))}
           {check && <label>Resultado de Ocultismo (DT {check})
             <input type="number" step="1" value={draft.roll ?? ""} onChange={event => update({ roll: event.target.value })} />
           </label>}
@@ -4001,27 +4174,27 @@ export default function AppContent() {
           <p>{ritual.desc}</p>
           {ritual[current.form] && <p>{ritual[current.form].desc}</p>}
         </details>
-        {block && <small>{block}</small>}
+        {(block || selection.error) && <small>{block || selection.error}</small>}
         {effortError && <p role="status">{effortError}</p>}
-        <button type="button" style={styles.btnStep} disabled={Boolean(block) || ritualCastPending || missionCombat.busy}
-          onClick={() => void castItemRitual(item, ritual, current.form, draft.target || "self", roll)}>
+        <button type="button" style={styles.btnStep} disabled={Boolean(block || selection.error) || ritualCastPending || missionCombat.busy}
+          onClick={() => void castItemRitual(item, ritual, current.form, draft.target, roll, draft.weapon)}>
           {seal ? "Ativar selo" : "Conjurar pelo acessório"} · {current.cost} PE
         </button>
       </section>
     );
   }
 
-  async function castRitual(ritual, form, context, target) {
-    if (context.item) return castItemRitual(context.item, ritual, form, target);
+  async function castRitual(ritual, form, context, target, weapon) {
+    if (context.item) return castItemRitual(context.item, ritual, form, target, null, weapon);
     const { element, cost, reason } = ritualCastingRules(ritual, form, context);
-    if (reason || castingRitual.current || ritualTurnBlock || !knownRituals.includes(ritual.nome)) return;
+    const selection = ritualSelection(ritual, form, target, weapon);
+    if (reason || selection.error || castingRitual.current || ritualTurnBlock || !knownRituals.includes(ritual.nome)) return;
     if (peAtual < cost) {
       alert(`Você precisa de ${cost} PE para conjurar essa forma de ${ritual.nome}.`);
       return;
     }
     const identity = actionIdentity.current;
-    const targetName = target === "self" ? "a si mesmo" : aliadosCampanha.find(ally => ally.id === target)?.nome;
-    const action = `Conjurou ${ritual.nome} (${form.toUpperCase()}) em ${targetName}.`;
+    const action = `Conjurou ${ritual.nome} (${form.toUpperCase()}) em ${selection.targetText}.`;
     if (tracksTurnEffort) {
       const reaction = effortTurn === "other" && ritualCanReact(ritual, form);
       const spent = await spendCombatEffort(cost, reaction ? `${action} Como reação.` : action,
@@ -4053,6 +4226,7 @@ export default function AppContent() {
   }
 
   function renderCharacterPanel(actionTab, compact = false, section = "all") {
+    const inventoryDraftError = itemLimitError || (preparingPreview ? guidedAbilityError(preparedCost, false) : "");
     const detailedSkillsButton = !isMobile && !tabletopMode && (
       <button
         type="button"
@@ -4852,6 +5026,21 @@ export default function AppContent() {
                     </p>
                     {h.nome === "A Favorita" && renderFavoriteWeaponControl()}
                     {h.nome === "Segurar o Gatilho" && renderFollowUpAttack()}
+                    {(h.nome === "Improvisar" || h.nome === "Remendão") && <EquipmentAbilityUse
+                      key={`${selectedCharacterId}:${h.nome}`}
+                      name={h.nome}
+                      items={h.nome === "Improvisar"
+                        ? itemsCatalog.filter(generalEquipment).map(item => inventoryBenefits(item, false, false))
+                        : effectiveInventory}
+                      useAbility={useGuidedAbility}
+                      errorFor={guidedAbilityError}
+                      busy={ritualCastPending || missionCombat.busy}
+                    />}
+                    {h.nome === "Preparado para Tudo" && <button type="button" style={styles.btnStep}
+                      onClick={() => {
+                        setActiveTab("inventario");
+                        setItemLibraryOpen(true);
+                      }}>Escolher item no inventário</button>}
                     {guidedClassAbilities.has(h.nome) && habilidadesAtuais.findLast(ability => ability.nome === h.nome) === h &&
                       <ClassAbilityUse
                         key={`${selectedCharacterId}:${h.nome}`}
@@ -5555,7 +5744,9 @@ export default function AppContent() {
                   const grant = grantedRituals.get(nomeRitual);
                   const grantedOnly = grant && !learnedRituals.includes(nomeRitual);
                   const lockedRitual = Object.values(powerDetails).some(details => details?.locked && details.learnedRitual === nomeRitual);
-                  const alvoSelecionado = alvosRituais[ritual.nome] || "self";
+                  const alvoSelecionado = alvosRituais[ritual.nome];
+                  const weaponTargetKey = `${ritual.nome}:arma`;
+                  const armaSelecionada = alvosRituais[weaponTargetKey];
                   const requestedForm = versoesRituais[ritual.nome] || "basico";
                   const chosenElement = AFFINITY_ELEMENTS.includes(ritualElements[ritual.nome]) ? ritualElements[ritual.nome] : "";
                   const heldAccessory = effectiveInventory.find(item => item.ritualHeld && item.maldicoes?.includes("Conjuração") &&
@@ -5573,13 +5764,15 @@ export default function AppContent() {
                     ? requestedForm : "basico";
                   const { element: ritualElement, cost: custoFinal, reason } =
                     ritualCastingRules(ritual, versaoSelecionada, castContext);
-                  const castError = heldAccessory
+                  const selection = ritualSelection(ritual, versaoSelecionada, alvoSelecionado, armaSelecionada);
+                  const castBlock = heldAccessory
                     ? itemRitualAvailability(heldAccessory, ritual, versaoSelecionada, castContext, null).block
                     : ritualTurnBlock || reason ||
                     (tracksTurnEffort ? combatEffortError(custoFinal, {
                       ritual: true, minimum: versaoSelecionada === "basico",
                       reaction: ritualCanReact(ritual, versaoSelecionada),
                     }) : "");
+                  const castError = castBlock || selection.error;
                   let textoDescricao = ritual.desc;
                   const corRitual = ({ Conhecimento: "#ffd166", Sangue: "#ff1744", Energia: "#00e5ff",
                     Medo: "#ffffff", Morte: "#9e9e9e" })[ritualElement] || colors.pe;
@@ -5737,29 +5930,10 @@ export default function AppContent() {
                           paddingTop: "12px",
                         }}
                       >
-                        <select
-                          value={alvoSelecionado}
-                          onChange={(e) =>
-                            setAlvosRituais({
-                              ...alvosRituais,
-                              [ritual.nome]: e.target.value,
-                            })
-                          }
-                          style={{
-                            ...styles.selectField,
-                            flex: 2,
-                            padding: "8px",
-                            fontSize: "11px",
-                            minWidth: "120px",
-                          }}
-                        >
-                          <option value="self">Você mesmo</option>
-                          {aliadosCampanha.map((aliado) => (
-                            <option key={aliado.id} value={aliado.id}>
-                              {aliado.nome}
-                            </option>
-                          ))}
-                        </select>
+                        {renderRitualTarget(selection.rule, alvoSelecionado,
+                          target => setAlvosRituais(previous => ({ ...previous, [ritual.nome]: target })))}
+                        {selection.attackRule && renderRitualTarget(selection.attackRule, armaSelecionada,
+                          weapon => setAlvosRituais(previous => ({ ...previous, [weaponTargetKey]: weapon })))}
 
                         {activeAffinity && activeAffinity === ritualElement && <small>Afinidade · dispensa componentes.</small>}
                         {heldAccessory && <small>Conjuração · {heldAccessory.nome} empunhado.</small>}
@@ -5767,7 +5941,7 @@ export default function AppContent() {
                         <button
                           aria-label={`Conjurar ${ritual.nome}`}
                           disabled={Boolean(castError) || ritualCastPending || (tracksTurnEffort && missionCombat.busy)}
-                          onClick={() => void castRitual(ritual, versaoSelecionada, castContext, alvoSelecionado)}
+                          onClick={() => void castRitual(ritual, versaoSelecionada, castContext, alvoSelecionado, armaSelecionada)}
                           style={{
                             ...styles.btnStep,
                             flex: 1,
@@ -6281,6 +6455,9 @@ export default function AppContent() {
 
                 {renderFavoriteWeaponControl()}
                 {renderParanormalToolControl()}
+                {itemDiscounts.map(discount => renderItemDiscountControl(discount.name))}
+                {renderWorkWeaponControl()}
+                {renderCrimeCompensaControl()}
                 {inventoryOverLimit && <p role="status">A mochila está acima dos limites de requisição da patente.</p>}
                 {effectivePreview && (
                   <section className="sheet-inventory-preview" aria-label="Item selecionado">
@@ -6296,6 +6473,17 @@ export default function AppContent() {
                     {canToolPreview && <label className="sheet-favorite-choice">
                       <input type="checkbox" checked={willToolPreview} onChange={event => setParanormalToolOnAdd(event.target.checked)} />
                       Aplicar Ferramentas Paranormais ao adicionar
+                    </label>}
+                    {discountPreviewOptions.map(({ name }) => <label className="sheet-favorite-choice" key={name}>
+                      <input type="checkbox" checked={Boolean(itemDiscountsOnAdd[name])} onChange={event => {
+                        const checked = event.target.checked;
+                        setItemDiscountsOnAdd(previous => ({ ...previous, [name]: checked }));
+                      }} />
+                      Aplicar {name} ao adicionar
+                    </label>)}
+                    {canPreparePreview && <label className="sheet-favorite-choice">
+                      <input type="checkbox" checked={preparingPreview} onChange={event => setPreparedOnAdd(event.target.checked)} />
+                      Usar Preparado para Tudo ao adicionar · {3 * Number(effectivePreview.cat || 0)} PE
                     </label>}
                   </section>
                 )}
@@ -6520,14 +6708,15 @@ export default function AppContent() {
                 )}
 
                 {!editingItem && <label>Origem do item{" "}
-                  <select style={styles.selectField} value={itemAcquisition} onChange={event => setItemAcquisition(event.target.value)}>
+                  <select style={styles.selectField} value={preparingPreview ? "ordem" : itemAcquisition} disabled={preparingPreview}
+                    onChange={event => setItemAcquisition(event.target.value)}>
                     <option value="ordem">Requisição da Ordem</option>
                     <option value="campo">Achado ou autorizado pelo mestre</option>
                   </select>
                 </label>}
-                {itemLimitError && <p role="status">{itemLimitError}</p>}
+                {inventoryDraftError && <p role="status">{inventoryDraftError}</p>}
                 <button
-                  disabled={!previewItem || Boolean(itemLimitError)}
+                  disabled={!previewItem || Boolean(inventoryDraftError) || (preparingPreview && (ritualCastPending || missionCombat.busy))}
                   onClick={saveInventoryDraft}
                   style={{
                     ...styles.btnStep,
@@ -6607,6 +6796,10 @@ export default function AppContent() {
                         {discountedTool && String(item.id) === paranormalToolItemId && (
                           <small className="sheet-favorite-tag">Ferramentas Paranormais</small>
                         )}
+                        {discountsFor(item).map(name => <small className="sheet-favorite-tag" key={name}>{name}</small>)}
+                        {item.workWeapon && <small className="sheet-favorite-tag">Ferramenta de Trabalho · Ataque +1</small>}
+                        {origin === "Criminoso" && String(item.id) === crimeCompensaItemId &&
+                          <small className="sheet-favorite-tag">O Crime Compensa</small>}
                         {item.elemento && <small style={{ display: "block", color: "#aaa" }}>{item.elemento}</small>}
                         {item.acquisition === "campo" && <small style={{ display: "block", color: "#aaa" }}>Achado ou autorizado pelo mestre</small>}
                       </strong>
