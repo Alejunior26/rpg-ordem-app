@@ -129,7 +129,7 @@ describe('character switching in the real application',()=>{
     fireEvent.click(screen.getAllByRole('button',{name:'Abrir ficha'})[0]);
     await screen.findByText('A.S.A. BIO-MONITOR');
     expect(screen.queryByTitle('Mesa virtual')).toBeNull();
-    expect(screen.queryByTitle('Materiais da missão')).toBeNull();
+    expect(screen.queryByTitle('Documentos da missão')).toBeNull();
     fireEvent.click(screen.getByRole('button',{name:'Aumentar 1 de PV'}));
     await waitFor(()=>expect(fake.rpc.mock.calls.some(([name,args])=>name==='asa_save_character'&&args.p_sheet.pvAtual===12)).toBe(true),{timeout:3000});
   });

@@ -25,13 +25,30 @@ export async function loadLibrary(missionId, manager) {
     ? await Promise.all([metadata.then(unwrap), files.then(unwrap),
       supabase.from('asa_mission_material_notes').select('*').eq('mission_id', missionId).then(unwrap)])
     : await (async () => {
-      const released = unwrap(await metadata.eq('gm_only', false).eq('released', true)) || [];
+      const released = unwrap(await supabase.rpc('asa_player_materials', { p_mission_id: missionId })) || [];
       return [released, released.length ? unwrap(await files.in('material_id', released.map(item => item.id))) : [], []];
     })();
   return (materials || []).map(material => ({ ...material,
     files: (attachments || []).filter(f => f.material_id === material.id && f.available),
     notes: (notes || []).find(n => n.material_id === material.id),
   })).sort((a,b) => a.sort_order - b.sort_order || a.code.localeCompare(b.code));
+}
+
+export async function loadMaterialRecipients(missionId, materialId) {
+  return unwrap(await supabase.rpc('asa_material_recipient_options', {
+    p_mission_id: missionId, p_material_id: materialId,
+  })) || [];
+}
+
+export async function setMaterialRecipient(missionId, materialId, userId, delivered) {
+  const recipients = supabase.from('asa_material_recipients');
+  if (delivered) {
+    unwrap(await recipients.upsert({ mission_id: missionId, material_id: materialId, user_id: userId }, {
+      onConflict: 'mission_id,material_id,user_id', ignoreDuplicates: true,
+    }));
+  } else {
+    unwrap(await recipients.delete().eq('mission_id', missionId).eq('material_id', materialId).eq('user_id', userId));
+  }
 }
 
 export async function createMaterialDocument(missionId, title, file, onlyMaster, onProgress) {

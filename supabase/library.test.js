@@ -157,3 +157,84 @@ it('lets the owner upload a private PDF in a generic campaign and release it to 
   expect(await readFile(a)).toEqual([{name:part}]);
   expect(await as(a,'select id from asa_mission_materials where mission_id=$1',[m2])).toEqual([]);
 });
+
+it('keeps linked monster sheets private and accepts GM initiative for registered players and tokens', async () => {
+  const scene = id(200), token = id(201), copy = id(202), player = id(203), outsider = id(204);
+  const combatToken = `monster:${token}`;
+  await as(gm, 'insert into asa_tabletop_scenes(id,mission_id,name) values($1,$2,$3)', [scene,m1,'Combat scene']);
+  await as(gm, "insert into asa_tabletop_tokens(id,mission_id,scene_id,name,kind) values($1,$3,$4,'Sentinel','enemy'),($2,$3,$4,'Second sentinel','enemy')", [token,copy,m1,scene]);
+  await db.query("insert into characters(id,owner_id,mission_id,name) values($1,$2,$3,'Agent'),($4,$5,$6,'Other agent')", [player,a,m1,outsider,b,m2]);
+  const sheet = { id:'sentinel', name:'Sentinel', attributes:{ FOR:4 }, disturbingPresence:'Private' };
+  const link = 'insert into asa_tabletop_monsters(token_id,sheet,hp,movement) values($1,$2,24,9)';
+  await expect(as(a,link,[token,sheet])).rejects.toThrow(/row-level security/);
+  await as(gm,link,[token,sheet]);
+  await as(gm,link,[copy,sheet]);
+  await as(gm,'update asa_tabletop_monsters set hp=12,movement=4.5,revision=revision+1 where token_id=$1 and revision=0',[token]);
+  expect(await as(gm,'select hp,movement from asa_tabletop_monsters where token_id in ($1,$2) order by token_id',[token,copy]))
+    .toEqual([{hp:12,movement:'4.5'},{hp:24,movement:'9'}]);
+  expect(await as(a,'select * from asa_tabletop_monsters')).toEqual([]);
+  expect(await as(b,'select * from asa_tabletop_monsters')).toEqual([]);
+  const action = async (user,event,payload={},version=null) =>
+    (await as(user,'select * from asa_combat_action($1,$2,$3,$4)',[m1,event,payload,version]))[0];
+  let state = await action(gm,'READ');
+  await expect(action(gm,'JOIN',{ userId:b,kind:'player',characterId:outsider },state.version)).rejects.toThrow(/select your character/);
+  state = await action(gm,'JOIN',{ userId:a,kind:'player',characterId:player },state.version);
+  state = await action(gm,'JOIN',{ userId:combatToken,kind:'monster',tokenId:token },state.version);
+  const initiative = { [a]:18, [combatToken]:0 };
+  await expect(action(gm,'SET_ORDER',{ order:[combatToken,a],initiative },state.version)).rejects.toThrow(/descending/);
+  state = await action(gm,'SET_ORDER',{ order:[a,combatToken],initiative },state.version);
+  const read = await action(a,'READ');
+  expect(read.turn_order).toEqual([a,combatToken]);
+  expect(read.participants).toEqual([
+    {userId:a,kind:'player',nome:'Agent',characterId:player,initiative:18},
+    {userId:combatToken,kind:'monster',nome:'Sentinel',tokenId:token,initiative:0},
+  ]);
+  state = await action(a,'TURN_DONE',{ userId:a,round:state.rodada },state.version);
+  await expect(action(gm,'SET_ORDER',{ order:[a,combatToken],initiative },state.version)).rejects.toThrow(/finish all turns/);
+  state = await action(gm,'TURN_DONE',{ userId:combatToken,round:state.rodada },state.version);
+  const next = await action(gm,'SET_ORDER',{ order:[a,combatToken],initiative },state.version);
+  expect(next.rodada).toBe(state.rodada + 1);
+  expect(next.turn_done_by).toEqual([]);
+});
+
+it('delivers a private document and its file only to the chosen member', async () => {
+  const document = id(300), attachment = id(301), ownPart = `${m1}/${attachment}/${id(302)}/0`;
+  const grant = (manager, mission, material, user) => as(manager,
+    'insert into asa_material_recipients values($1,$2,$3) on conflict do nothing', [mission, material, user]);
+  const options = user => as(user, 'select user_id,delivered from asa_material_recipient_options($1,$2) order by user_id', [m1, document]);
+  const playerDocuments = user => as(user, 'select id from asa_player_materials($1) where id=$2', [m1, document]);
+  const files = user => as(user, 'select id from asa_mission_material_files where id=$1', [attachment]);
+  const storage = user => as(user, "select name from storage.objects where bucket_id='asa-materials' and name=$1", [ownPart]);
+  const reclaim = () => as(gm, 'delete from asa_material_recipients where mission_id=$1 and material_id=$2 and user_id=$3', [m1, document, a]);
+  await as(gm, "insert into asa_mission_materials(id,mission_id,code,title,gm_only) values($1,$2,'D300','Individual clue',false)", [document, m1]);
+  await as(gm, "insert into asa_mission_material_files(id,material_id,mission_id,file_key,file_name,mime_type,parts,available) values($1,$2,$3,'pdf','clue.pdf','application/pdf',array[$4]::text[],true)", [attachment, document, m1, ownPart]);
+  await as(gm, "insert into storage.objects(bucket_id,name) values('asa-materials',$1)", [ownPart]);
+  await expect(grant(gm, m1, document, b)).rejects.toThrow(/foreign key/);
+  await db.query('insert into asa_mission_members(mission_id,user_id) values($1,$2)', [m1, b]);
+  await expect(grant(a, m1, document, a)).rejects.toThrow(/row-level security/);
+  await expect(grant(gm, m1, book, a)).rejects.toThrow(/row-level security/);
+  expect(await options(a)).toEqual([]);
+  await grant(gm, m1, document, a);
+  await grant(gm, m1, document, a);
+  expect(await options(gm)).toEqual([{user_id:a,delivered:true},{user_id:b,delivered:false}]);
+  expect(await playerDocuments(gm)).toEqual([]);
+  expect(await playerDocuments(a)).toEqual([{id:document}]);
+  expect(await as(a,'select id from asa_mission_materials where id=$1',[document])).toEqual([{id:document}]);
+  expect(await files(a)).toEqual([{id:attachment}]);
+  expect(await storage(a)).toEqual([{name:ownPart}]);
+  expect(await playerDocuments(b)).toEqual([]);
+  expect(await as(b,'select id from asa_mission_materials where id=$1',[document])).toEqual([]);
+  expect(await files(b)).toEqual([]);
+  expect(await storage(b)).toEqual([]);
+  await as(gm,'update asa_mission_materials set released=true where id=$1',[document]);
+  expect(await playerDocuments(b)).toEqual([{id:document}]);
+  await as(gm,'update asa_mission_materials set released=false where id=$1',[document]);
+  expect(await playerDocuments(a)).toEqual([{id:document}]);
+  await reclaim();
+  expect(await playerDocuments(a)).toEqual([]);
+  expect(await storage(a)).toEqual([]);
+  await grant(gm,m1,document,a);
+  await db.query('delete from asa_mission_members where mission_id=$1 and user_id=$2',[m1,a]);
+  expect(await as(a,'select * from asa_material_recipients where material_id=$1',[document])).toEqual([]);
+  expect(await storage(a)).toEqual([]);
+});

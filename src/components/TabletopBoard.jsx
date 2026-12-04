@@ -24,6 +24,7 @@ function BoardContent({
   activeTokenId,
   tokenArtScale = 2.5,
   onSelect = () => {},
+  onInspect,
   onMove,
   onFog,
   onRoom,
@@ -135,6 +136,8 @@ function BoardContent({
         );
         if (next.x !== g.token.x || next.y !== g.token.y)
           await onMove?.(g.token, next);
+        else if (Math.hypot(end.x - g.start.x, end.y - g.start.y) < 0.25)
+          onInspect?.(g.token);
       }
       if (g.type === "fog") await onFog?.(fogRectangle(g.start, end, scene));
       if (g.type === "room") await onRoom?.(fogRectangle(g.start, end, scene));
@@ -157,6 +160,7 @@ function BoardContent({
     if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
       onSelect(token.id);
+      onInspect?.(token);
       return;
     }
     if (
@@ -328,6 +332,7 @@ function BoardContent({
             onClick={(e) => {
               e.stopPropagation();
               onSelect(token.id);
+              if ((!movable || e.detail === 0) && tool === "move") onInspect?.(token);
             }}
             onPointerDown={(e) => {
               if (tool !== "move") return;
@@ -458,7 +463,7 @@ export default function TabletopBoard(props) {
   const latest = useRef(props);
   latest.current = props;
   const handlers = useMemo(() => Object.fromEntries(
-    ['onSelect', 'onMove', 'onFog', 'onRoom', 'onSpawn'].map((name) =>
+    ['onSelect', 'onInspect', 'onMove', 'onFog', 'onRoom', 'onSpawn'].map((name) =>
       [name, (...args) => latest.current[name]?.(...args)]),
   ), []);
   return <MemoBoard {...props} {...handlers} />;

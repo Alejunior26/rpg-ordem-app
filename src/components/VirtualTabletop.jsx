@@ -10,6 +10,7 @@ import {
 } from "../domain/tabletop";
 import TabletopCombatPanel from "./TabletopCombatPanel";
 import TabletopCombatDialog from "./TabletopCombatDialog";
+import MonsterTokenSheet from "./MonsterTokenSheet";
 import CampaignChromeControls from "./CampaignChromeControls";
 import { participantToken, tabletopCombatView } from "../domain/tabletopCombat";
 import TabletopBoard from "./TabletopBoard";
@@ -66,6 +67,8 @@ export function TabletopView({
   workspaceActions,
   onExitWorkspace,
   exitLabel = "Voltar ao site",
+  bestiaryEntries = [],
+  onLogMonsterAction,
   ...combatControls
 }) {
   const [selectedScene, setSelectedScene] = useState(""),
@@ -73,6 +76,7 @@ export function TabletopView({
     [combatOpen, setCombatOpen] = useState(false);
   const [optionsOpen, setOptionsOpen] = useState(false);
   const [chromeOpen, setChromeOpen] = useState(false);
+  const [monsterTokenId, setMonsterTokenId] = useState(null);
   const [preview, setPreview] = useState(false),
     [zoom, setZoom] = useState(100),
     [tokenArtScale, setTokenArtScale] = useState(2.5),
@@ -116,12 +120,18 @@ export function TabletopView({
         table.scenes[0]
       : active;
   const tokens = useMemo(() => table.tokens.filter((t) => t.scene_id === scene?.id), [table.tokens, scene?.id]);
+  const monsterToken = manager && !preview && tokens.find(token => token.id === monsterTokenId && !token.deleted && token.kind === "enemy");
+  function inspectToken(token) {
+    if (!manager || preview || token.kind !== "enemy") return;
+    setMonsterTokenId(token.id);
+  }
   const combatView = combat ? tabletopCombatView(combat.state, combat.logs, manager && !preview) : null;
   const activeToken = participantToken(combat?.state?.turn_done_by?.includes(combatView?.currentId) ? null : combatView?.current, scene, tokens, manager && !preview);
   function focusToken(token) {
     if (!tokens.includes(token) || (!(manager && !preview) && !tokenIsVisible(token, scene, tokens))) return;
     setCombatOpen(false);
     setSelectedId(token.id);
+    inspectToken(token);
     const rect = stage.current?.getBoundingClientRect();
     if (!rect?.width || !rect.height || !scene) return;
     const width = Math.min(rect.width, rect.height * scene.columns / scene.rows) * zoom / 100;
@@ -265,6 +275,7 @@ export function TabletopView({
     });
     if (result?.id) {
       setSelectedId(result.id);
+      inspectToken(result);
       setTokenDraft(initialToken);
     }
   }
@@ -376,6 +387,7 @@ export function TabletopView({
                 selectedId={selectedId}
                 tool={tool}
                 onSelect={setSelectedId}
+                onInspect={inspectToken}
                 onMove={(token, pos) => table.updateToken(token, pos)}
                 onFog={(rect) =>
                   table.updateScene(scene, {
@@ -696,7 +708,10 @@ export function TabletopView({
                       key={t.id}
                       className={selectedId === t.id ? "is-selected" : ""}
                       type="button"
-                      onClick={() => setSelectedId(t.id)}
+                      onClick={() => {
+                        setSelectedId(t.id);
+                        inspectToken(t);
+                      }}
                     >
                       <span
                         className="vt-avatar"
@@ -1099,6 +1114,10 @@ export function TabletopView({
             <TabletopCombatPanel key={missionId} combat={combat} manager={manager} preview={preview} userId={userId} character={character} scene={scene} tokens={tokens} onFocusToken={focusToken} onExitPreview={() => togglePreview(false)} {...combatControls} />
           </TabletopCombatDialog>
         )}
+        {monsterToken && <TabletopCombatDialog open onClose={() => setMonsterTokenId(null)} title={`Ficha da ameaça · ${monsterToken.name}`}>
+          <MonsterTokenSheet key={monsterToken.id} token={monsterToken} entries={bestiaryEntries}
+            combat={combatControls.combatTurnsEnabled !== false ? combat : null} onLogAction={onLogMonsterAction} />
+        </TabletopCombatDialog>}
         {manager && !preview && contentPack === "asa_tower_2077" && <TabletopCombatDialog open={chromeOpen}
           onClose={() => setChromeOpen(false)} title="Cromo">
           {chromeOpen && <CampaignChromeControls key={missionId} missionId={missionId}

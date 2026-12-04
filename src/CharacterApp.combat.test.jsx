@@ -276,8 +276,8 @@ it.each(['dm', 'admin'])('lets a %s without a personal character add an NPC and 
   expect(screen.queryByText('Ações e ficha na mesa')).toBeNull();
   fireEvent.change(screen.getByPlaceholderText('Nome do monstro/NPC'),{target:{value:'Sentinela de teste'}});
   fireEvent.click(screen.getByRole('button',{name:'+ NPC'}));
-  const participant=await screen.findByRole('checkbox',{name:'Sentinela de teste'});
-  await waitFor(()=>expect(participant.checked).toBe(true));
+  const initiative=await screen.findByRole('spinbutton',{name:'Iniciativa de Sentinela de teste'});
+  fireEvent.change(initiative, { target: { value: '12' } });
   const joined=fake.rpc.mock.calls.find(([n,p])=>n==='asa_combat_action'&&p.p_event==='JOIN')[1];
   expect(joined.p_payload.userId).toMatch(/^npc:/);
   expect(joined.p_payload.characterId).toBeUndefined();
@@ -288,6 +288,7 @@ it.each(['dm', 'admin'])('lets a %s without a personal character add an NPC and 
   const order=fake.rpc.mock.calls.find(([n,p])=>n==='asa_combat_action'&&p.p_event==='SET_ORDER')[1];
   expect(order.p_mission_id).toBe(missionId);
   expect(order.p_payload.order).toEqual([joined.p_payload.userId]);
+  expect(order.p_payload.initiative).toEqual({[joined.p_payload.userId]:12});
   await waitFor(()=>expect(screen.getByRole('button',{name:'Encerrar turno atual (Mestre)'}).disabled).toBe(false));
   expect(fake.rpc.mock.calls.some(([name])=>name==='asa_save_character')).toBe(false);
   expect(alert).not.toHaveBeenCalled();

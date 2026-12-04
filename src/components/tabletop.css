@@ -591,6 +591,21 @@
 .vt-initiative li[aria-current="step"] { border-color: #8fe4dc; background: #8fe4dc12; }
 .vt-initiative button { text-align: left; min-width: 0; overflow-wrap: anywhere; }
 .vt-initiative button:disabled { opacity: 1; color: #b7b9cd; }
+.vt-initiative-editor { display: grid; gap: 10px; margin: 16px 0; }
+.vt-initiative-editor :is(h3, h4, p, ol) { margin: 0; }
+.vt-initiative-row { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
+.vt-initiative-row label { flex: 1 1 180px; }
+.vt-initiative-row p { width: 100%; }
+.vt-initiative-row label, .vt-monster-resources label { display: grid; gap: 6px; }
+.vt-initiative-row select { width: 100%; }
+.vt-initiative-totals { display: grid; gap: 6px; }
+.vt-initiative-totals label { display: grid; grid-template-columns: minmax(0, 1fr) 88px; align-items: center; gap: 8px; overflow-wrap: anywhere; }
+.vt-initiative-editor li { padding: 3px 0; }
+.vt-initiative-editor li button { margin-inline-start: 8px; }
+.vt-monster-token { display: grid; gap: 14px; }
+.vt-monster-resources { display: flex; flex-wrap: wrap; gap: 10px; }
+.vt-monster-resources form { display: flex; align-items: end; flex-wrap: wrap; gap: 6px; }
+.vt-monster-resources input { width: 9rem; }
 .vt-combat small { color: #a4a6bd; font-size: 11px; }
 .vt-combat-controls { display: grid; gap: 6px; }
 .vt-combat-turn { font-size: 13px; color: #8fe4dc; }
