@@ -69,14 +69,16 @@ export function characterSpawn(scene, tokens = []) {
       ),
   );
 }
+export function canSelectToken(token, userId, manager, preview = false) {
+  return !preview && !token.deleted && (manager ||
+    (Boolean(userId) && token.kind === "player" && token.owner_id === userId));
+}
 export function canMoveToken(token, scene, userId, manager, preview = false) {
   return (
-    !preview &&
-    !token.deleted &&
+    canSelectToken(token, userId, manager, preview) &&
     (manager ||
       (scene.allow_player_moves &&
         token.visible &&
-        token.owner_id === userId &&
         !tokenInFog(token, scene.fog)))
   );
 }

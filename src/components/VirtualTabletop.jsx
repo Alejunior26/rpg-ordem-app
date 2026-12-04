@@ -3,6 +3,8 @@ import { supabase } from "../lib/supabase";
 import { useTabletop } from "../hooks/useTabletop";
 import {
   campaignFolderImages,
+  canMoveToken,
+  canSelectToken,
   characterSpawn,
   safeImageUrl,
   snapPosition,
@@ -120,6 +122,9 @@ export function TabletopView({
         table.scenes[0]
       : active;
   const tokens = useMemo(() => table.tokens.filter((t) => t.scene_id === scene?.id), [table.tokens, scene?.id]);
+  const master = manager && !preview;
+  const selectableTokens = tokens.filter(token =>
+    canSelectToken(token, userId, manager, preview) && (master || tokenIsVisible(token, scene, tokens)));
   const monsterToken = manager && !preview && tokens.find(token => token.id === monsterTokenId && !token.deleted && token.kind === "enemy");
   function inspectToken(token) {
     if (!manager || preview || token.kind !== "enemy") return;
@@ -128,7 +133,7 @@ export function TabletopView({
   const combatView = combat ? tabletopCombatView(combat.state, combat.logs, manager && !preview) : null;
   const activeToken = participantToken(combat?.state?.turn_done_by?.includes(combatView?.currentId) ? null : combatView?.current, scene, tokens, manager && !preview);
   function focusToken(token) {
-    if (!tokens.includes(token) || (!(manager && !preview) && !tokenIsVisible(token, scene, tokens))) return;
+    if (!selectableTokens.includes(token)) return;
     setCombatOpen(false);
     setSelectedId(token.id);
     inspectToken(token);
@@ -138,11 +143,7 @@ export function TabletopView({
     setPan({ x: (0.5 - (token.x + token.size / 2) / scene.columns) * width,
       y: (0.5 - (token.y + token.size / 2) / scene.rows) * width * scene.rows / scene.columns });
   }
-  const selected = tokens.find(
-    (t) =>
-      t.id === selectedId &&
-      ((manager && !preview) || tokenIsVisible(t, scene, tokens)),
-  );
+  const selected = selectableTokens.find(token => token.id === selectedId);
   const maps = table.assets.filter((a) => a.kind === "map"),
     art = table.assets.filter((a) => a.kind === "token");
   const disabled = table.busy || Boolean(importProgress);
@@ -353,6 +354,11 @@ export function TabletopView({
               <div className="vt-workspace-actions">
               {onExitWorkspace && <button type="button" onClick={onExitWorkspace}>{exitLabel}</button>}
               {workspace && <button type="button" onClick={() => setOptionsOpen(true)} aria-haspopup="dialog" aria-expanded={optionsOpen}>Opções do mapa</button>}
+              {master && scene && <label className="vt-check">
+                <input type="checkbox" checked={!scene.allow_player_moves} disabled={disabled}
+                  onChange={event => table.updateScene(scene, { allow_player_moves: !event.target.checked })} />
+                Só o mestre move os tokens
+              </label>}
               {combat && <button className="vt-combat-launch" type="button" aria-label="Abrir combate" aria-haspopup="dialog" aria-expanded={combatOpen} onClick={() => setCombatOpen(true)}>
                 Abrir combate <small>{combatControls.combatTurnsEnabled === false ? "Por voz" : `Rodada ${combat.state?.rodada || round}`}</small>
               </button>}
@@ -388,7 +394,10 @@ export function TabletopView({
                 tool={tool}
                 onSelect={setSelectedId}
                 onInspect={inspectToken}
-                onMove={(token, pos) => table.updateToken(token, pos)}
+                onMove={(token, pos) => {
+                  const current = tokens.find(row => row.id === token.id);
+                  if (current && canMoveToken(current, scene, userId, manager, preview)) return table.updateToken(token, pos);
+                }}
                 onFog={(rect) =>
                   table.updateScene(scene, {
                     fog: [...(scene.fog || []), rect],
@@ -503,7 +512,9 @@ export function TabletopView({
                       ? "Arraste para cobrir uma área."
                       : tool === "ruler"
                         ? "Arraste entre dois pontos para medir."
-                        : "Roda: zoom · Arraste o fundo: mover mapa · Arraste seu token: mover personagem."}
+                        : !master && scene?.allow_player_moves === false
+                          ? "Movimentação dos tokens reservada ao mestre."
+                          : "Roda: zoom · Arraste o fundo para mover o mapa. Arraste um token permitido para movê-lo."}
               </span>
               <span>
                 {table.busy
@@ -616,19 +627,6 @@ export function TabletopView({
                       />
                       Mostrar grade
                     </label>
-                    <label className="vt-check">
-                      <input
-                        type="checkbox"
-                        checked={scene.allow_player_moves}
-                        disabled={disabled}
-                        onChange={(e) =>
-                          table.updateScene(scene, {
-                            allow_player_moves: e.target.checked,
-                          })
-                        }
-                      />
-                      Permitir movimento dos jogadores
-                    </label>
                     <div className="vt-button-row">
                       <button
                         type="button"
@@ -685,25 +683,15 @@ export function TabletopView({
                 )}
               </div>
             )}
-            <div className="vt-card">
+            {!preview && <div className="vt-card">
               <h3>
-                Na cena{" "}
+                {master ? "Na cena" : "Seus tokens"}{" "}
                 <span className="vt-count">
-                  {
-                    tokens.filter(
-                      (t) =>
-                        (manager && !preview) || tokenIsVisible(t, scene, tokens),
-                    ).length
-                  }
+                  {selectableTokens.length}
                 </span>
               </h3>
               <div className="vt-token-list">
-                {tokens
-                  .filter(
-                    (t) =>
-                      (manager && !preview) || tokenIsVisible(t, scene, tokens),
-                  )
-                  .map((t) => (
+                {selectableTokens.map((t) => (
                     <button
                       key={t.id}
                       className={selectedId === t.id ? "is-selected" : ""}
@@ -739,11 +727,11 @@ export function TabletopView({
                       </span>
                     </button>
                   ))}
-                {!tokens.length && (
-                  <p className="vt-muted">Nenhum token nesta cena.</p>
+                {!selectableTokens.length && (
+                  <p className="vt-muted">{master ? "Nenhum token nesta cena." : "Seu personagem ainda não tem um token visível nesta cena."}</p>
                 )}
               </div>
-            </div>
+            </div>}
             {selected && manager && !preview && (
               <div className="vt-card">
                 <h3>{selected.name}</h3>

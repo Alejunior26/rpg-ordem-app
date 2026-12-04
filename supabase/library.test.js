@@ -238,3 +238,16 @@ it('delivers a private document and its file only to the chosen member', async (
   expect(await as(a,'select * from asa_material_recipients where material_id=$1',[document])).toEqual([]);
   expect(await storage(a)).toEqual([]);
 });
+
+it('allows only the master to move an assigned enemy and to move player tokens while paused', async () => {
+  const scene = id(380), enemy = id(381), owned = id(382);
+  await as(gm,'insert into asa_tabletop_scenes(id,mission_id,name,published) values($1,$2,$3,true)',[scene,m2,'Movement']);
+  await as(gm,'select asa_tabletop_activate($1)',[scene]);
+  await as(gm,"insert into asa_tabletop_tokens(id,mission_id,scene_id,name,kind,owner_id,visible) values($1,$3,$4,'Enemy','enemy',$5,true),($2,$3,$4,'Owned','player',$5,true)", [enemy,owned,m2,scene,b]);
+  const move = (user,token,x) => as(user, 'update asa_tabletop_tokens set x=$2 where id=$1 returning x', [token,x]);
+  expect(await move(b,enemy,3)).toEqual([]);
+  expect(await move(b,owned,3)).toEqual([{x:3}]);
+  await as(gm,'update asa_tabletop_scenes set allow_player_moves=false where id=$1',[scene]);
+  await expect(move(b,owned,4)).rejects.toThrow(/paused/);
+  expect(await move(gm,owned,4)).toEqual([{x:4}]);
+});
