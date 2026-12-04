@@ -67,9 +67,41 @@
     "id": "A09",
     "name": "Colmeia do Chiado",
     "kind": "token",
-    "aliases": ["A09 Colmeia do Chiado"],
+    "aliases": ["A09 Colmeia do Chiado", "Cultista da Colmeia"],
     "reserved": false,
     "file": "TOKENS/A09.png"
+  },
+  {
+    "id": "A09_CAPSULA_01",
+    "name": "Cápsula P · refém da Colmeia",
+    "kind": "token",
+    "aliases": [],
+    "reserved": false,
+    "file": "TOKENS/A09_CAPSULA_01.png"
+  },
+  {
+    "id": "A09_CAPSULA_02",
+    "name": "Cápsula Q · refém da Colmeia",
+    "kind": "token",
+    "aliases": [],
+    "reserved": false,
+    "file": "TOKENS/A09_CAPSULA_02.png"
+  },
+  {
+    "id": "A09_CAPSULA_03",
+    "name": "Cápsula R · refém da Colmeia",
+    "kind": "token",
+    "aliases": [],
+    "reserved": false,
+    "file": "TOKENS/A09_CAPSULA_03.png"
+  },
+  {
+    "id": "A09_CAPSULA_04",
+    "name": "Cápsula S · refém da Colmeia",
+    "kind": "token",
+    "aliases": [],
+    "reserved": false,
+    "file": "TOKENS/A09_CAPSULA_04.png"
   },
   {
     "id": "A10",
