@@ -676,7 +676,18 @@ export default function AppContent() {
   const [monsterDraft, setMonsterDraft] = useState(emptyMonsterDraft);
   const [selectedBestiaryId, setSelectedBestiaryId] = useState("");
   const [selectedMission, setSelectedMission] = useState("");
-  const [playerViewCampaigns, setPlayerViewCampaigns] = useState({});
+  const campaignModeKey = `asa-campaign-player-view:${user.id}`;
+  const [playerViewCampaigns, setPlayerViewCampaigns] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem(campaignModeKey)) || {};
+    } catch {
+      return {};
+    }
+  });
+  useEffect(() => {
+    try { localStorage.setItem(campaignModeKey, JSON.stringify(playerViewCampaigns)); }
+    catch { /* The mode still applies in this session if browser storage is unavailable. */ }
+  }, [campaignModeKey, playerViewCampaigns]);
   const [missions, setMissions] = useState([]);
   const [ownCampaignRoles, setOwnCampaignRoles] = useState({});
   const [homeSection, setHomeSection] = useState("characters");
