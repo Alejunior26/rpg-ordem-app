@@ -101,7 +101,7 @@ it('blocks conjuration before and between rounds and accumulates PE during an ac
   const cast = screen.getByRole('button', { name: 'Conjurar Arma Atroz' });
   fireEvent.change(screen.getByLabelText('Arma corpo a corpo'), { target: { value: 'item:71' } });
   expect(cast.disabled).toBe(true);
-  expect(screen.getByText(/o mestre precisa iniciar a rodada/i)).toBeTruthy();
+  expect(await screen.findByText(/o mestre precisa iniciar a rodada/i)).toBeTruthy();
   fireEvent.click(cast);
   expect(fake.logs).toHaveLength(0);
   expect(fake.rpc.mock.calls.some(([name]) => name === 'asa_spend_turn_pe')).toBe(false);
