@@ -3,7 +3,7 @@ import { render,screen,fireEvent,waitFor,cleanup } from '@testing-library/react'
 import { beforeEach,afterEach,it,expect,vi } from 'vitest';
 const mock=vi.hoisted(()=>({load:vi.fn(),update:vi.fn(),download:vi.fn(),create:vi.fn(),recipients:vi.fn(),delivery:vi.fn()}));
 vi.mock('../services/missionLibrary',()=>({loadLibrary:(...args)=>mock.load(...args),createMaterialDocument:(...args)=>mock.create(...args),MATERIAL_TYPES:["application/pdf","image/png","image/jpeg","image/webp"],readMaterialFile:(...args)=>mock.download(...args),uploadMaterialFile:vi.fn(),validateImport:vi.fn(),loadMaterialRecipients:mock.recipients,setMaterialRecipient:mock.delivery}));
-vi.mock('../lib/supabase',()=>({supabase:{from:()=>({update:value=>{mock.update(value);return{eq(){return this;},then(resolve){return Promise.resolve({error:null}).then(resolve);}};}})}}));
+vi.mock('../lib/supabase',()=>({supabase:{from:()=>({update:value=>{mock.update(value);return{eq(){return this;},select(){return this;},maybeSingle:async()=>({data:{id:'upload'}}),then(resolve){return Promise.resolve({error:null}).then(resolve);}};}})}}));
 import MissionLibrary from './MissionLibrary';
 const clue={id:'clue',code:'D01',title:'Foto encontrada',kind:'photo',body:'Eu queria guardar um dia bom.',gm_only:false,released:false,sort_order:1,files:[],notes:{scene:'C10',place:'Gaveta fechada',note:'Explicação reservada'}};
 beforeEach(()=>{vi.resetAllMocks();mock.load.mockResolvedValue([clue]);});
@@ -35,6 +35,17 @@ it('shows an individually delivered item in the player library without GM contro
   expect(screen.queryByText('Enviar documento')).toBeNull();
   expect(screen.queryByRole('button',{name:'Recolher dos jogadores'})).toBeNull();
   expect(screen.queryByRole('button',{name:'Entregar a um jogador'})).toBeNull();
+  expect(screen.queryByRole('button',{name:'Habilitar entrega'})).toBeNull();
+});
+
+it('enables delivery for an uploaded GM-only document while keeping it private', async () => {
+  mock.load.mockResolvedValue([{...clue,id:'upload',code:'DOC-upload',kind:'document',gm_only:true}]);
+  render(<MissionLibrary missionId="a" manager />);
+  fireEvent.click(await screen.findByRole('button',{name:'Habilitar entrega'}));
+  await screen.findByRole('button',{name:'Entregar a um jogador'});
+  expect(screen.getByRole('button',{name:'Entregar aos jogadores'})).toBeTruthy();
+  expect(mock.update).toHaveBeenCalledExactlyOnceWith({gm_only:false});
+  expect(mock.delivery).not.toHaveBeenCalled();
 });
 it('keeps complete GM books without a delivery button',async()=>{
   mock.load.mockResolvedValue([{...clue,kind:'book',gm_only:true}]);

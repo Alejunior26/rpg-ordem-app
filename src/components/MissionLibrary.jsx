@@ -87,6 +87,22 @@ export default function MissionLibrary({ missionId, missionName, manager, conten
     } catch { setError('A entrega não foi salva. Confira a conexão.'); }
     finally {busyRef.current=false;setBusy(false);}
   }
+  async function allowDelivery(material) {
+    if (busyRef.current) return;
+    busyRef.current = true; setBusy(true); setError(''); setNotice('');
+    try {
+      const { data, error: failure } = await supabase.from('asa_mission_materials').update({ gm_only: false })
+        .eq('id', material.id).eq('mission_id', missionId).eq('kind', 'document')
+        .eq('code', material.code).eq('gm_only', true).select('id').maybeSingle();
+      if (failure || !data) throw failure || new Error('Documento indisponível');
+      setMaterials(rows => rows.map(row => row.id === material.id ? { ...row, gm_only: false } : row));
+      setNotice('Entrega habilitada. Escolha quem vai receber o documento.');
+    } catch {
+      setError('Não foi possível habilitar a entrega. Atualize os documentos e tente novamente.');
+    } finally {
+      busyRef.current = false; setBusy(false);
+    }
+  }
   async function download(file) {
     busyRef.current=true;setBusy(true);setNotice('Preparando arquivo…');setError('');
     try {
@@ -125,6 +141,7 @@ export default function MissionLibrary({ missionId, missionName, manager, conten
           onChange={e=>setDocumentFile(e.target.files[0] || null)}/></label>
         <small>PDF, PNG, JPEG ou WebP, até 150 MB por arquivo.</small>
         <label><input type="checkbox" checked={onlyMaster} disabled={busy} onChange={e=>setOnlyMaster(e.target.checked)}/> Exclusivo do mestre</label>
+        <small>O upload fica privado. Marque “Exclusivo do mestre” para deixar os controles de entrega desabilitados.</small>
         <button type="submit" disabled={busy || loading || !documentTitle.trim() || !documentFile}>Salvar documento</button>
       </form>
     </details>}
@@ -135,6 +152,11 @@ export default function MissionLibrary({ missionId, missionName, manager, conten
       <div className="ml-layout"><aside className="ml-list" aria-label="Lista de materiais">{visible.map(m=><button key={m.id} aria-pressed={active?.id===m.id} onClick={()=>{setSelected(m.id);setBack(false);}}><small>{[m.code.startsWith('DOC-')?'':m.code,manager?m.gm_only?'Só mestre':m.released?'Entregue a todos':'Sem entrega geral':''].filter(Boolean).join(' · ')}</small><strong>{m.title}</strong></button>)}</aside>
         {active && <article className="ml-detail" key={active.id}><header><span className="ml-eyebrow">{active.code.startsWith('DOC-')?'':`${active.code} / `}{labels[active.kind]||'Material'}</span><h3>{active.title}</h3></header>
           {manager && active.notes && <div className="ml-notes"><strong>Reservado ao mestre · {active.notes.scene}</strong><p>Onde encontrar: {active.notes.place||'Conforme a cena indicada no livro.'}</p>{active.notes.note && <p>{active.notes.note}</p>}</div>}
+          {manager && active.gm_only && active.kind === 'document' && active.code.startsWith('DOC-') &&
+            <div className="ml-delivery">
+              <p>Este documento é exclusivo do mestre. Habilite a entrega para escolher quem pode recebê-lo.</p>
+              <button type="button" disabled={busy} onClick={() => void allowDelivery(active)}>Habilitar entrega</button>
+            </div>}
           {manager && !active.gm_only && <button disabled={busy} className="ml-release" onClick={()=>void release(active)}>{active.released?'Recolher dos jogadores':'Entregar aos jogadores'}</button>}
           {manager && !active.gm_only && <MaterialDelivery missionId={missionId} material={active} disabled={busy} />}
           {active.kind==='photo' && <button disabled={busy} onClick={()=>setBack(!back)}>{back?'Ver frente':'Virar fotografia'}</button>}
