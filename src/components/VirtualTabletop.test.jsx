@@ -111,6 +111,10 @@ describe("player preview round trip", () => {
       screen.queryByRole("button", { name: /Portador oculto/ }),
     ).toBeNull();
     expect(screen.queryByRole("button", { name: "Cobrir área" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Encerrar exibição" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Revelar última área" })).toBeNull();
+    expect(screen.queryByRole("checkbox", { name: "Só o mestre move os tokens" })).toBeNull();
+    expect(screen.queryByLabelText("Selecionar cenário")).toBeNull();
     expect(container.querySelector(".vt-preparation").hidden).toBe(true);
     fireEvent.change(screen.getByLabelText("Zoom do mapa"), {
       target: { value: "75" },
@@ -194,6 +198,15 @@ it("links a map enemy to its sheet and keeps live values after reopening", async
   fireEvent.click(dialog.getByRole("button", { name: /Fechar ficha da ameaça/i }));
   fireEvent.keyDown(board.getByRole("button", { name: /Portador oculto/ }), { key: "Enter" });
   expect((await screen.findByLabelText("PV atual")).value).toBe("23");
+});
+
+it("hides master map controls when a privileged account enters as a player", () => {
+  render(<TabletopView missionId="mission" userId="gm" manager playerView table={fixture()} />);
+  expect(screen.getByText("Jogador conectado")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Encerrar exibição" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Revelar última área" })).toBeNull();
+  expect(screen.queryByRole("checkbox", { name: "Só o mestre move os tokens" })).toBeNull();
+  expect(screen.queryByLabelText("Selecionar cenário")).toBeNull();
 });
 
 it("uses the master-only movement flag for the displayed scene while keeping the master in control", () => {

@@ -37,10 +37,11 @@ const initialToken = {
   owner_id: "",
 };
 export default function VirtualTabletop(props) {
-  const table = useTabletop(props.missionId, props.userId, props.manager, props.playerView);
+  const manager = props.manager && !props.playerView;
+  const table = useTabletop(props.missionId, props.userId, manager, props.playerView);
   const [roster, setRoster] = useState([]);
   useEffect(() => {
-    if (!props.manager || !props.missionId) return;
+    if (!manager || !props.missionId) return;
     let alive = true;
     supabase
       .rpc("asa_mission_roster", { p_mission_id: props.missionId })
@@ -50,7 +51,7 @@ export default function VirtualTabletop(props) {
     return () => {
       alive = false;
     };
-  }, [props.missionId, props.manager]);
+  }, [props.missionId, manager]);
   return <TabletopView {...props} table={table} roster={roster} />;
 }
 export function TabletopView({
@@ -60,7 +61,8 @@ export function TabletopView({
   missionName,
   contentPack,
   userId,
-  manager,
+  manager: canManage,
+  playerView = false,
   character,
   round = 1,
   currentTurn = "",
@@ -73,6 +75,7 @@ export function TabletopView({
   onLogMonsterAction,
   ...combatControls
 }) {
+  const manager = canManage && !playerView;
   const [selectedScene, setSelectedScene] = useState(""),
     [selectedId, setSelectedId] = useState(null),
     [combatOpen, setCombatOpen] = useState(false);
@@ -525,7 +528,7 @@ export function TabletopView({
           </div>
           <MapOptionsPanel {...(workspace ? { open: optionsOpen, onClose: () => setOptionsOpen(false), title: "Opções do mapa" } : {})}>
           <section className="vt-map-options" aria-label="Opções do mapa">
-            {manager && (
+            {master && (
               <div className="vt-card">
                 <h3>Direção da cena</h3>
                 <label>
@@ -533,7 +536,7 @@ export function TabletopView({
                   <select
                     aria-label="Selecionar cenário"
                     value={scene?.id || ""}
-                    disabled={preview || disabled}
+                    disabled={disabled}
                     onChange={(e) => {
                       setSelectedScene(e.target.value);
                       setSelectedId(null);
@@ -555,20 +558,12 @@ export function TabletopView({
                 <button
                   className="vt-primary"
                   type="button"
-                  disabled={!scene || disabled || preview}
+                  disabled={!scene || disabled}
                   onClick={() => table.activate(scene)}
                 >
                   Exibir para os jogadores
                 </button>
-                <label className="vt-check">
-                  <input
-                    type="checkbox"
-                    checked={preview}
-                    onChange={(event) => { togglePreview(event.target.checked); if (workspace) setOptionsOpen(false); }}
-                  />
-                  Prévia dos jogadores
-                </label>
-                {scene && !preview && (
+                {scene && (
                   <>
                     <label className="vt-check">
                       <input
@@ -661,6 +656,11 @@ export function TabletopView({
                 )}
               </div>
             )}
+            {manager && <label className="vt-check">
+              <input type="checkbox" checked={preview}
+                onChange={event => { togglePreview(event.target.checked); if (workspace) setOptionsOpen(false); }} />
+              Prévia dos jogadores
+            </label>}
             {!manager && (
               <div className="vt-card">
                 <h3>Seu personagem</h3>
