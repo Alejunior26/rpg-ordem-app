@@ -10,7 +10,7 @@ const catalog = JSON.parse(
 describe("complete campaign art package", () => {
   it("ships every referenced PNG within the function response limit and with valid grid entries", () => {
     expect(catalog.filter((x) => x.kind === "map")).toHaveLength(19);
-    expect(catalog.filter((x) => x.kind === "token")).toHaveLength(19);
+    expect(catalog.filter((x) => x.kind === "token")).toHaveLength(23);
     for (const item of catalog) {
       const file = new URL(
         `../campaign-art/v6/${item.id}.png`,
@@ -29,6 +29,15 @@ describe("complete campaign art package", () => {
           expect(area.y + area.h).toBeLessThanOrEqual(item.rows);
         }
       }
+    }
+  });
+
+  it("ships the Cultista and four separate capsule tokens at 768 pixels tall", () => {
+    const ids = ["A09", ...[1, 2, 3, 4].map((number) => `A09_CAPSULA_0${number}`)];
+    for (const id of ids) {
+      expect(catalog.find((item) => item.id === id)?.kind).toBe("token");
+      const png = readFileSync(new URL(`../campaign-art/v6/${id}.png`, import.meta.url));
+      expect(png.readUInt32BE(20)).toBe(768);
     }
   });
 });
