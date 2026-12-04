@@ -1,0 +1,15 @@
+.monster-sheet { display: grid; gap: 12px; text-align: left; }
+.monster-sheet :is(h3, h4, p, dl, dd) { margin: 0; }
+.monster-sheet header p { margin-top: 4px; }
+.monster-sheet p { white-space: pre-line; }
+.monster-attributes { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; text-align: center; }
+.monster-attributes div, .monster-stats div, .monster-action {
+  border: 1px solid #64748955;
+  border-radius: 8px;
+  padding: 8px;
+  overflow-wrap: anywhere;
+}
+.monster-sheet dt { color: #8fe4dc; font-size: 0.8rem; margin-bottom: 4px; }
+.monster-attributes dd { font-weight: 700; }
+.monster-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(120px, 100%), 1fr)); gap: 6px; }
+.monster-sheet section > * + * { margin-top: 6px; }

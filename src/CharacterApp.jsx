@@ -21,6 +21,8 @@ import { supabase } from "./lib/supabase";
 import { useMissionBestiary } from "./hooks/useMissionBestiary";
 import MissionLibrary, { BestiaryArtwork } from "./components/MissionLibrary";
 import ActionConditions from "./components/ActionConditions";
+import CombatInitiative from "./components/CombatInitiative";
+import MonsterSheet, { monsterAttributes } from "./components/MonsterSheet";
 import { resolveCombatMonster } from "./lib/combatBestiary";
 import { CURSED_ITEM_GROUP } from "./data/cursedItems";
 import {
@@ -94,6 +96,7 @@ const STARTING_RESOURCES = startingResources("Combatente", STARTING_ATTRIBUTES);
 const guidedClassAbilities = new Set(["Ataque Especial", "Eclético", "Perito"]);
 
 const emptyMonsterDraft = {
+  id: "",
   name: "",
   vd: "",
   type: "",
@@ -104,6 +107,17 @@ const emptyMonsterDraft = {
   vulnerabilities: "",
   traitsText: "",
   actionsText: "",
+  attributes: {},
+  movement: "",
+  initiative: "",
+  disturbingPresence: "",
+  fortitude: "",
+  reflexes: "",
+  will: "",
+  immunities: "",
+  skills: "",
+  size: "",
+  element: "",
 };
 
 function slugifyMonsterName(value) {
@@ -137,7 +151,7 @@ function parseMonsterActions(value) {
 
 function monsterFromDraft(draft) {
   return {
-    id: `custom-${slugifyMonsterName(draft.name)}-${Date.now()}`,
+    id: draft.id || `custom-${slugifyMonsterName(draft.name)}-${Date.now()}`,
     custom: true,
     name: draft.name.trim(),
     vd: Number(draft.vd) || 0,
@@ -147,10 +161,19 @@ function monsterFromDraft(draft) {
     senses: draft.senses.trim(),
     resistances: draft.resistances.trim(),
     vulnerabilities: draft.vulnerabilities.trim(),
+    attributes: draft.attributes,
+    ...Object.fromEntries(monsterFields.map(([field]) => [field, draft[field].trim()])),
     traits: parseLines(draft.traitsText),
     actions: parseMonsterActions(draft.actionsText),
   };
 }
+
+const monsterFields = [
+  ["movement", "Deslocamento (m)"], ["initiative", "Iniciativa"],
+  ["size", "Tamanho"], ["element", "Elemento"], ["fortitude", "Fortitude"],
+  ["reflexes", "Reflexos"], ["will", "Vontade"], ["immunities", "Imunidades"], ["skills", "Perícias"],
+  ["disturbingPresence", "Presença Perturbadora"],
+];
 
 function itemCategoryAndSpace(item) {
   const category = categoryLabels[item.cat] ?? item.cat;
@@ -647,7 +670,6 @@ export default function AppContent() {
   const [nexPopup, setNexPopup] = useState(null);
 
   const [aliadosCampanha, setAliadosCampanha] = useState([]);
-  const [selectedOrderDraft, setSelectedOrderDraft] = useState([]);
   const [npcNameInput, setNpcNameInput] = useState("");
   const [customBestiary, setCustomBestiary] = useState([]);
   const [customBestiaryReady, setCustomBestiaryReady] = useState("");
@@ -1406,13 +1428,19 @@ export default function AppContent() {
       return;
     }
     const monster = monsterFromDraft(monsterDraft);
-    setCustomBestiary((prev) => [...prev, monster]);
+    setCustomBestiary(prev => monsterDraft.id ? prev.map(item => item.id === monster.id ? monster : item) : [...prev, monster]);
     setSelectedBestiaryId(monster.id);
     setMonsterDraft(emptyMonsterDraft);
   }
 
+  function editCustomMonster(monster) {
+    setMonsterDraft({ ...emptyMonsterDraft, ...monster, traitsText: (monster.traits || []).join("\n"),
+      actionsText: (monster.actions || []).map(action => action.name + ": " + action.text).join("\n") });
+  }
+
   function removeCustomMonster(monsterId) {
     setCustomBestiary((prev) => prev.filter((monster) => monster.id !== monsterId));
+    setMonsterDraft(prev => prev.id === monsterId ? emptyMonsterDraft : prev);
     if (selectedBestiaryId === monsterId) setSelectedBestiaryId("");
   }
 
@@ -1422,7 +1450,6 @@ export default function AppContent() {
       return;
     }
     if (!(await emitCombatFlow("RESET", { round: 1 }))) return;
-    setSelectedOrderDraft([]);
     await appendCombatLog([
       {
         personagem: "SISTEMA A.S.A.",
@@ -1832,14 +1859,6 @@ export default function AppContent() {
       extended: ritualSlots.some(slot => slot.source === "extended" && slot.min === circle),
     };
   });
-
-  useEffect(() => {
-    if (turnOrder.length > 0) {
-      setSelectedOrderDraft(turnOrder);
-      return;
-    }
-    setSelectedOrderDraft(combatParticipants.map((p) => p.userId));
-  }, [turnOrder, combatParticipants]);
 
   // Função exclusiva do Mestre
   const avancarRodada = async () => {
@@ -3616,61 +3635,7 @@ export default function AppContent() {
           + Monstro
         </button>
       </div>
-      {!combatParticipants.length && <p style={{ color: "#9ca3af", fontSize: "12px", lineHeight: 1.5 }}>Adicione um NPC ou monstro acima. Os jogadores entram com as próprias fichas.</p>}
-      <div style={{ display: "grid", gap: "8px", marginBottom: "10px" }}>
-        {combatParticipants.map((p) => (
-          <label
-            key={p.userId}
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: "8px",
-              color: "#d1d5db",
-              fontSize: "12px",
-            }}
-          >
-            <input
-              type="checkbox"
-              checked={selectedOrderDraft.includes(p.userId)}
-              onChange={() =>
-                setSelectedOrderDraft((prev) =>
-                  prev.includes(p.userId)
-                    ? prev.filter((id) => id !== p.userId)
-                    : [...prev, p.userId]
-                )
-              }
-            />
-            {p.nome}
-          </label>
-        ))}
-      </div>
-      <button
-        disabled={missionCombat.busy || missionCombat.logBusy || !missionCombat.state || !selectedOrderDraft.length}
-        onClick={async () => {
-          if (!selectedOrderDraft.length) {
-            alert("Selecione ao menos 1 participante.");
-            return;
-          }
-          if (!(await emitCombatFlow("SET_ORDER", {
-            order: selectedOrderDraft,
-          }))) return;
-          await appendCombatLog([
-            {
-              personagem: "SISTEMA A.S.A.",
-              acao: `Ordem definida pelo mestre (${selectedOrderDraft.length} participantes).`,
-              rodada: rodadaAtual,
-            },
-          ]);
-        }}
-        style={{
-          ...styles.btnStep,
-          width: "100%",
-          borderColor: colors.brand,
-          color: colors.brand,
-        }}
-      >
-        {turnOrder.length ? "Definir ordem selecionada" : "Iniciar rodada com esta ordem"}
-      </button>
+      <CombatInitiative key={selectedMission} missionId={selectedMission} combat={missionCombat} />
       <button
         onClick={resetCombatTable}
         style={{
@@ -3686,7 +3651,7 @@ export default function AppContent() {
     </div>
   )}
 
-  {isDM && combatParticipants.some((p) => p.kind === "monster") && (
+  {isDM && combatParticipants.some((p) => p.kind === "monster" && !p.tokenId) && (
     <div
       style={{
         marginBottom: "20px",
@@ -3701,7 +3666,7 @@ export default function AppContent() {
       </div>
       <div style={{ display: "grid", gap: "10px" }}>
         {combatParticipants
-          .filter((participant) => participant.kind === "monster")
+          .filter((participant) => participant.kind === "monster" && !participant.tokenId)
           .map((participant) => {
             const monster = resolveCombatMonster(participant, bestiaryEntries);
             return (
@@ -7030,6 +6995,8 @@ export default function AppContent() {
                   >
                     Adicionar selecionado ao combate
                   </button>
+                  {selectedBestiary?.custom && <button type="button" style={styles.btnStep} onClick={() => editCustomMonster(selectedBestiary)}>
+                    Editar ficha customizada</button>}
                   {selectedBestiary?.custom && (
                     <button
                       onClick={() => removeCustomMonster(selectedBestiary.id)}
@@ -7065,109 +7032,14 @@ export default function AppContent() {
                 {selectedBestiary && (
                   <div style={styles.summaryCard}>
                     <BestiaryArtwork key={`${selectedMission}:${selectedBestiary.code}`} missionId={selectedMission} code={selectedBestiary.code}/>
-                    <div
-                      style={{
-                        display: "flex",
-                        justifyContent: "space-between",
-                        gap: "12px",
-                        flexWrap: "wrap",
-                        borderBottom: `1px solid ${colors.border}`,
-                        paddingBottom: "12px",
-                        marginBottom: "12px",
-                      }}
-                    >
-                      <div>
-                        <h3 style={{ color: "#fff", margin: "0 0 6px 0" }}>
-                          {selectedBestiary.name}
-                        </h3>
-                        <div style={{ color: "#9ca3af", fontSize: "12px" }}>
-                          {selectedBestiary.type}
-                        </div>
-                      </div>
-                      <div style={{ color: colors.pe, fontWeight: "bold" }}>
-                        VD {selectedBestiary.vd || "?"}
-                      </div>
-                    </div>
-
-                    <div
-                      style={{
-                        display: "grid",
-                        gridTemplateColumns: isMobile ? "1fr" : "repeat(3, 1fr)",
-                        gap: "10px",
-                        marginBottom: "12px",
-                      }}
-                    >
-                      <div style={{ color: "#d1d5db", fontSize: "12px" }}>
-                        <strong style={{ color: colors.brand }}>Defesa:</strong>{" "}
-                        {selectedBestiary.defense || "-"}
-                      </div>
-                      <div style={{ color: "#d1d5db", fontSize: "12px" }}>
-                        <strong style={{ color: colors.brand }}>PV:</strong>{" "}
-                        {selectedBestiary.hp || "-"}
-                      </div>
-                      <div style={{ color: "#d1d5db", fontSize: "12px" }}>
-                        <strong style={{ color: colors.brand }}>Sentidos:</strong>{" "}
-                        {selectedBestiary.senses || "-"}
-                      </div>
-                    </div>
-
-                    <div style={{ color: "#d1d5db", fontSize: "12px", lineHeight: 1.6 }}>
-                      <strong style={{ color: colors.brand }}>Resistencias:</strong>{" "}
-                      {selectedBestiary.resistances || "-"}
-                      <br />
-                      <strong style={{ color: colors.brand }}>Vulnerabilidades:</strong>{" "}
-                      {selectedBestiary.vulnerabilities || "-"}
-                    </div>
-
-                    {!!selectedBestiary.traits?.length && (
-                      <div style={{ marginTop: "14px" }}>
-                        <div style={{ color: colors.pe, fontSize: "12px", marginBottom: "8px" }}>
-                          TRAÇOS
-                        </div>
-                        <div style={{ display: "grid", gap: "8px" }}>
-                          {selectedBestiary.traits.map((trait, index) => (
-                            <div key={index} style={{ color: "#d1d5db", fontSize: "12px" }}>
-                              {trait}
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-
-                    {!!selectedBestiary.actions?.length && (
-                      <div style={{ marginTop: "14px" }}>
-                        <div style={{ color: colors.pe, fontSize: "12px", marginBottom: "8px" }}>
-                          HABILIDADES
-                        </div>
-                        <div style={{ display: "grid", gap: "8px" }}>
-                          {selectedBestiary.actions.map((action, index) => (
-                            <div
-                              key={`${action.name}-${index}`}
-                              style={{
-                                border: `1px solid ${colors.border}`,
-                                borderRadius: "8px",
-                                padding: "10px",
-                              }}
-                            >
-                              <div style={{ color: "#fff", fontWeight: "bold", fontSize: "12px" }}>
-                                {action.type} - {action.name}
-                              </div>
-                              <div style={{ color: "#aaa", fontSize: "12px", marginTop: "4px" }}>
-                                {action.text}
-                              </div>
-                              <ActionConditions ids={action.condition_ids} />
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    )}
+                    <MonsterSheet monster={selectedBestiary} />
                   </div>
                 )}
               </div>
             </div>
 
             <div style={styles.statusBox}>
-              <h2 style={styles.sectionTitle}>ADICIONAR_MONSTRO</h2>
+              <h2 style={styles.sectionTitle}>{monsterDraft.id ? "EDITAR AMEAÇA" : "ADICIONAR AMEAÇA"}</h2>
               <div
                 style={{
                   display: "grid",
@@ -7208,7 +7080,7 @@ export default function AppContent() {
                 <input
                   value={monsterDraft.senses}
                   onChange={(e) => updateMonsterDraft("senses", e.target.value)}
-                  placeholder="Sentidos / iniciativa"
+                  placeholder="Sentidos"
                   style={styles.selectField}
                 />
                 <input
@@ -7223,6 +7095,13 @@ export default function AppContent() {
                   placeholder="Vulnerabilidades"
                   style={styles.selectField}
                 />
+                {monsterAttributes.map(attribute => <label key={attribute}>{attribute}
+                  <input style={styles.selectField} type="number" min="0" step="1" value={monsterDraft.attributes[attribute] ?? ""}
+                    onChange={event => updateMonsterDraft("attributes", { ...monsterDraft.attributes, [attribute]: event.target.value })} />
+                </label>)}
+                {monsterFields.map(([field, label]) => <label key={field}>{label}
+                  <input style={styles.selectField} value={monsterDraft[field]} onChange={event => updateMonsterDraft(field, event.target.value)} />
+                </label>)}
                 <textarea
                   value={monsterDraft.traitsText}
                   onChange={(e) => updateMonsterDraft("traitsText", e.target.value)}
@@ -7279,6 +7158,7 @@ export default function AppContent() {
           <VirtualTabletop key={selectedMission} missionId={selectedMission} missionName={selectedCampaign.name}
             contentPack={contentPack} userId={user.id} manager character={null}
             combat={missionCombat} combatTurnsEnabled={combatTurnsEnabled}
+            bestiaryEntries={bestiaryEntries} onLogMonsterAction={sendMonsterActionToLog}
             onFinishCurrentTurn={finishCurrentTurn} onAdvanceRound={avancarRodada}
             renderCombatDirection={renderCombatDirection} workspace exitLabel="Voltar à campanha" onExitWorkspace={leave} />
         </React.Suspense>
@@ -7299,7 +7179,7 @@ export default function AppContent() {
     classe: "Arquétipo e Rituais",
     pericias: "Perícias",
     inventario: "Inventário",
-    materiais: "Materiais",
+    materiais: "Documentos",
     ...(isDM ? { bestiario: "Bestiário" } : {}),
   };
   const isArchetypeTab = activeTab === "classe" || activeTab === "poderes";
@@ -7857,7 +7737,7 @@ export default function AppContent() {
         >
           <TabGlyph tab="combate" active={activeTab === "combate"} />
         </button>}
-        <button type="button" onClick={()=>setActiveTab("materiais")} title="Materiais da missão" aria-label="Materiais da missão" aria-current={activeTab === "materiais" ? "page" : undefined} style={{...styles.navBtn,color:activeTab==="materiais"?colors.brand:"#777",fontSize:"22px"}}>▤</button>
+        <button type="button" onClick={()=>setActiveTab("materiais")} title="Documentos da missão" aria-label="Documentos da missão" aria-current={activeTab === "materiais" ? "page" : undefined} style={{...styles.navBtn,color:activeTab==="materiais"?colors.brand:"#777",fontSize:"22px"}}>▤</button>
         <button type="button" onClick={() => { tabletopReturnTab.current = activeTab; setActiveTab("mesa"); }} title="Mesa virtual" aria-label="Mesa virtual" aria-current={activeTab==='mesa'?'page':undefined} style={{...styles.navBtn,color:activeTab==='mesa'?'#c6a2f5':'#777'}}>
           <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="m3 5 6-2 6 2 6-2v16l-6 2-6-2-6 2V5Z"/><path d="M9 3v16M15 5v16"/><circle cx="12" cy="11" r="2"/></svg>
         </button>
@@ -7876,7 +7756,7 @@ export default function AppContent() {
       >
         {syncIndicator}
         {/* ABA 1: STATUS (BIO-MONITOR) */}
-        {activeTab==='mesa' && <React.Suspense fallback={<p role="status">Abrindo a mesa virtual…</p>}><VirtualTabletop key={selectedMission} missionId={isUuid(selectedMission)?selectedMission:null} missionName={missions.find(m=>m.id===selectedMission)?.name} contentPack={contentPack} userId={user.id} manager={isDM} playerView={playerView} character={characterInMission ? {id:selectedCharacterId,name:nomePersonagem} : null} combat={missionCombat} combatTurnsEnabled={combatTurnsEnabled} turnEffortControls={renderTurnEffortControls()} healthStatus={healthStatus} onJoinCombat={joinCombat} onFinishOwnTurn={finishOwnTurn} onFinishCurrentTurn={finishCurrentTurn} onAdvanceRound={avancarRodada} renderCharacterPanel={renderCharacterPanel} renderCombatDirection={renderCombatDirection} workspace onExitWorkspace={() => {
+        {activeTab==='mesa' && <React.Suspense fallback={<p role="status">Abrindo a mesa virtual…</p>}><VirtualTabletop key={selectedMission} missionId={isUuid(selectedMission)?selectedMission:null} missionName={missions.find(m=>m.id===selectedMission)?.name} contentPack={contentPack} userId={user.id} manager={isDM} playerView={playerView} bestiaryEntries={bestiaryEntries} onLogMonsterAction={isDM ? sendMonsterActionToLog : undefined} character={characterInMission ? {id:selectedCharacterId,name:nomePersonagem} : null} combat={missionCombat} combatTurnsEnabled={combatTurnsEnabled} turnEffortControls={renderTurnEffortControls()} healthStatus={healthStatus} onJoinCombat={joinCombat} onFinishOwnTurn={finishOwnTurn} onFinishCurrentTurn={finishCurrentTurn} onAdvanceRound={avancarRodada} renderCharacterPanel={renderCharacterPanel} renderCombatDirection={renderCombatDirection} workspace onExitWorkspace={() => {
           setTabletopPanel("");
           if (!setupComplete || !selectedCharacterId) setPreMissionReady(false);
           setActiveTab(tabletopReturnTab.current);

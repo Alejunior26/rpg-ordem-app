@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { supabase } from '../lib/supabase';
 import { createMaterialDocument, loadLibrary, MATERIAL_TYPES, readMaterialFile, uploadMaterialFile, validateImport } from '../services/missionLibrary';
+import MaterialDelivery from './MaterialDelivery';
 import './missionLibrary.css';
 
 export function MaterialImage({ file, title }) {
@@ -45,7 +46,7 @@ export default function MissionLibrary({ missionId, missionName, manager, conten
   async function refresh() {
     if (!missionId) { setLoading(false); return; }
     try { const rows=await loadLibrary(missionId,manager); if(alive.current) {
-      setMaterials(manager ? rows : rows.filter(row => row.released && !row.gm_only));setError('');
+      setMaterials(rows);setError('');
     } }
     catch { if(alive.current) setError('Não foi possível carregar os materiais. Tente novamente.'); }
     finally { if(alive.current) setLoading(false); }
@@ -131,10 +132,11 @@ export default function MissionLibrary({ missionId, missionName, manager, conten
     {notice && <p role="status">{notice}</p>}{error && <p role="alert" className="ml-error">{error}</p>}
     {loading?<p role="status">Carregando materiais…</p>:!materials.length?<div className="ml-empty"><h3>Nenhum material nesta missão</h3><p>{manager?'Envie os documentos desta campanha.':'Os itens aparecerão aqui quando o mestre os entregar.'}</p></div>:<>
       <label className="ml-filter">Exibir <select value={kind} onChange={e=>{setKind(e.target.value);setBack(false);}}><option value="all">Todos</option>{Object.entries(labels).filter(([key])=>materials.some(m=>m.kind===key)).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label>
-      <div className="ml-layout"><aside className="ml-list" aria-label="Lista de materiais">{visible.map(m=><button key={m.id} aria-pressed={active?.id===m.id} onClick={()=>{setSelected(m.id);setBack(false);}}><small>{[m.code.startsWith('DOC-')?'':m.code,manager?m.gm_only?'Só mestre':m.released?'Entregue':'Oculto':''].filter(Boolean).join(' · ')}</small><strong>{m.title}</strong></button>)}</aside>
+      <div className="ml-layout"><aside className="ml-list" aria-label="Lista de materiais">{visible.map(m=><button key={m.id} aria-pressed={active?.id===m.id} onClick={()=>{setSelected(m.id);setBack(false);}}><small>{[m.code.startsWith('DOC-')?'':m.code,manager?m.gm_only?'Só mestre':m.released?'Entregue a todos':'Sem entrega geral':''].filter(Boolean).join(' · ')}</small><strong>{m.title}</strong></button>)}</aside>
         {active && <article className="ml-detail" key={active.id}><header><span className="ml-eyebrow">{active.code.startsWith('DOC-')?'':`${active.code} / `}{labels[active.kind]||'Material'}</span><h3>{active.title}</h3></header>
           {manager && active.notes && <div className="ml-notes"><strong>Reservado ao mestre · {active.notes.scene}</strong><p>Onde encontrar: {active.notes.place||'Conforme a cena indicada no livro.'}</p>{active.notes.note && <p>{active.notes.note}</p>}</div>}
           {manager && !active.gm_only && <button disabled={busy} className="ml-release" onClick={()=>void release(active)}>{active.released?'Recolher dos jogadores':'Entregar aos jogadores'}</button>}
+          {manager && !active.gm_only && <MaterialDelivery missionId={missionId} material={active} disabled={busy} />}
           {active.kind==='photo' && <button disabled={busy} onClick={()=>setBack(!back)}>{back?'Ver frente':'Virar fotografia'}</button>}
           {active.kind==='photo' && back?<div className="ml-verso"><small>{active.code} / VERSO</small><p>{active.body||'A.S.A. · Arquivo institucional · 2077'}</p></div>:<>
             {active.files.filter(f=>f.mime_type.startsWith('image/')).map(f=><MaterialImage key={f.id} file={f} title={active.title}/>)}

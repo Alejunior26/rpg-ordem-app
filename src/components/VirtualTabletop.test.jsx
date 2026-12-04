@@ -5,12 +5,27 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
   within,
 } from "@testing-library/react";
 import { TabletopView } from "./VirtualTabletop";
 
-vi.mock("../lib/supabase", () => ({ supabase: {} }));
-afterEach(cleanup);
+const monsterRows = new Map();
+vi.mock("../lib/supabase", () => ({ supabase: { from: () => {
+  let tokenId, changes;
+  const query = {
+    eq(key, value) { if (key === "token_id") tokenId = value; return this; },
+    select() { return this; },
+    insert(values) { tokenId = values.token_id; changes = { revision: 0, ...values }; return this; },
+    update(values) { changes = values; return this; },
+    async maybeSingle() {
+      if (changes) monsterRows.set(tokenId, { ...monsterRows.get(tokenId), ...changes });
+      return { data: monsterRows.get(tokenId) || null };
+    },
+  };
+  return query;
+} } }));
+afterEach(() => { cleanup(); monsterRows.clear(); });
 
 const live = {
   id: "live",
@@ -63,6 +78,7 @@ describe("player preview round trip", () => {
         name: /Portador oculto/,
       }),
     );
+    fireEvent.click(screen.getByRole("button", { name: /Fechar ficha da ameaça/i }));
     fireEvent.change(screen.getByLabelText("Zoom do mapa"), {
       target: { value: "200" },
     });
@@ -151,4 +167,31 @@ describe("player preview round trip", () => {
     fireEvent.click(screen.getByLabelText("Prévia dos jogadores"));
     expect(screen.getByLabelText("Selecionar cenário").value).toBe(prepared.id);
   });
+});
+
+it("links a map enemy to its sheet and keeps live values after reopening", async () => {
+  const token = { ...secret, scene_id: live.id, visible: true };
+  const monster = {
+    id: "portador", name: "Portador", hp: "24 | 12 machucado", movement: "9 m",
+    attributes: { FOR: 4 }, traits: ["Presença Perturbadora: Vontade DT 15"],
+  };
+  const combat = { state: { participants: [] }, action: vi.fn() };
+  render(<TabletopView missionId="mission" userId="gm" manager table={fixture({ tokens: [token] })}
+    bestiaryEntries={[monster]} combat={combat} />);
+  const board = within(screen.getByRole("application"));
+  fireEvent.click(board.getByRole("button", { name: /Portador oculto/ }));
+  const dialog = within(screen.getByRole("dialog", { name: /Ficha da ameaça/ }));
+  fireEvent.change(await dialog.findByLabelText("Ficha do bestiário"), { target: { value: monster.id } });
+  fireEvent.click(dialog.getByRole("button", { name: "Vincular ao token" }));
+  await dialog.findByText("Vontade DT 15");
+  expect(dialog.getByText("4")).toBeTruthy();
+  fireEvent.click(dialog.getByRole("button", { name: "Reduzir PV atual" }));
+  await waitFor(() => expect(dialog.getByLabelText("PV atual").value).toBe("23"));
+  fireEvent.click(dialog.getByRole("button", { name: "Reduzir Deslocamento atual (m)" }));
+  await waitFor(() => expect(dialog.getByLabelText("Deslocamento atual (m)").value).toBe("7.5"));
+  fireEvent.click(dialog.getByRole("button", { name: "Adicionar token ao combate" }));
+  expect(combat.action).toHaveBeenCalledWith("JOIN", { userId: `monster:${token.id}`, tokenId: token.id, kind: "monster" });
+  fireEvent.click(dialog.getByRole("button", { name: /Fechar ficha da ameaça/i }));
+  fireEvent.keyDown(board.getByRole("button", { name: /Portador oculto/ }), { key: "Enter" });
+  expect((await screen.findByLabelText("PV atual")).value).toBe("23");
 });

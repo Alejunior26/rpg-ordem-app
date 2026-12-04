@@ -2,10 +2,10 @@ import { tokenIsVisible } from './tabletop';
 
 const isPlayer = (p) => p?.kind === 'player' && !/^(npc|monster):/.test(p.userId || '');
 
-// Combat currently identifies players by owner (JOIN validates the character on
-// the server but does not persist characterId). Never guess identity from names.
 export function participantToken(participant, scene, tokens, privileged) {
   if (!participant || !scene) return null;
+  if (participant.kind === 'monster' && participant.tokenId)
+    return privileged ? tokens.find(t => !t.deleted && t.scene_id === scene.id && t.id === participant.tokenId && t.kind === 'enemy') || null : null;
   const characterId = participant.characterId || participant.character_id;
   const owned = tokens.filter((t) => !t.deleted && t.scene_id === scene.id && (
     characterId ? t.character_id === characterId && (!t.owner_id || t.owner_id === participant.userId)

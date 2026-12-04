@@ -32,7 +32,7 @@ export default function TabletopCombatPanel({ combat, manager, preview, userId, 
           const token = participantToken(p, scene, tokens, privileged);
           return <li key={p.userId} aria-current={p.userId === view.currentId ? 'step' : undefined}>
             <button type="button" disabled={!token} onClick={() => token && onFocusToken(token)} aria-label={`Localizar ${p.nome} no mapa`}>{p.nome}</button>
-            <small>{done.includes(p.userId) ? 'Já agiu' : p.userId === view.currentId ? p.userId === userId ? 'Sua vez' : 'Em turno' : 'Aguardando'}</small>
+            <small>{p.initiative != null && <>{p.initiative} · </>}{done.includes(p.userId) ? 'Já agiu' : p.userId === view.currentId ? p.userId === userId ? 'Sua vez' : 'Em turno' : 'Aguardando'}</small>
           </li>;
         })}
       </ol>
@@ -42,7 +42,7 @@ export default function TabletopCombatPanel({ combat, manager, preview, userId, 
         {privileged && <>
           <button type="button" disabled={locked || !view.currentId || done.includes(view.currentId)} onClick={onFinishCurrentTurn}>Encerrar turno atual (Mestre)</button>
           <button type="button" disabled={locked || !canAdvance} onClick={onAdvanceRound}>Avançar rodada</button>
-          {!state.turn_order?.length && <p className="vt-muted">Adicione participantes, monte a ordem em “Direção do combate” e clique em “Iniciar rodada com esta ordem”.</p>}
+          {!state.turn_order?.length && <p className="vt-muted">Adicione os participantes e digite os totais rolados em Iniciativa.</p>}
         </>}
       </div>}
     </>}
