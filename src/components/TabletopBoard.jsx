@@ -1,6 +1,7 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   canMoveToken,
+  canSelectToken,
   darkRooms,
   fogRectangle,
   snapPosition,
@@ -39,7 +40,7 @@ function BoardContent({
     gesture.current = null;
     setDraft(null);
     setRuler(null);
-  }, [scene?.id, tool, preview]);
+  }, [scene?.id, scene?.allow_player_moves, tool, preview, manager, userId]);
   if (!scene)
     return (
       <div className="vt-empty">
@@ -128,6 +129,8 @@ function BoardContent({
     try {
       if (!end) return;
       if (g.type === "token") {
+        const current = tokens.find(token => token.id === g.token.id);
+        if (!current || !canMoveToken(current, scene, userId, manager, preview)) return;
         const next = snapPosition(
           end.x - g.offset.x + 0.5,
           end.y - g.offset.y + 0.5,
@@ -188,7 +191,7 @@ function BoardContent({
       className={`vt-board vt-tool-${tool}`}
       viewBox={`0 0 ${scene.columns * CELL} ${scene.rows * CELL}`}
       role="application"
-      aria-label={`Mapa: ${scene.name}. Selecione um token e use as setas para movê-lo.`}
+      aria-label={`Mapa: ${scene.name}. ${manager && !preview ? "Selecione um token e use as setas para movê-lo." : "Selecione seu token e use as setas quando a movimentação estiver liberada."}`}
       style={{ aspectRatio: `${scene.columns}/${scene.rows}` }}
       onPointerDown={(e) => {
         if (
@@ -308,8 +311,10 @@ function BoardContent({
       )}
       {shown.map((token) => {
         const p = draft?.id === token.id ? draft : token,
+          selectable = canSelectToken(token, userId, manager, preview),
           movable = canMoveToken(token, scene, userId, manager, preview),
           image = images[token.image_path] || token.image_url;
+        const selected = selectable && selectedId === token.id;
         const foot = token.size * CELL / 2;
         const artHeight = token.size * CELL * Math.max(1, Math.min(4, Number(tokenArtScale) || 2.5));
         const artWidth = artHeight * 0.72;
@@ -321,29 +326,31 @@ function BoardContent({
           <g
             key={token.id}
             transform={`translate(${p.x * CELL} ${p.y * CELL})`}
-            tabIndex={0}
-            role="button"
-            aria-label={`${token.name}${token.visible ? "" : " (oculto)"}${movable ? ", movível" : ""}`}
-            className={`vt-token ${image ? "vt-token-art" : ""} ${selectedId === token.id ? "selected" : ""}`}
+            tabIndex={selectable ? 0 : undefined}
+            role={selectable ? "button" : undefined}
+            aria-hidden={selectable ? undefined : true}
+            aria-label={selectable ? `${token.name}${token.visible ? "" : " (oculto)"}${movable ? ", movível" : ""}` : undefined}
+            pointerEvents={selectable ? undefined : "none"}
+            className={`vt-token ${image ? "vt-token-art" : ""} ${selected ? "selected" : ""}`}
             style={{
               cursor: movable ? "grab" : "pointer",
               opacity: token.visible ? 1 : 0.5,
             }}
-            onClick={(e) => {
+            onClick={selectable ? (e) => {
               e.stopPropagation();
               onSelect(token.id);
               if ((!movable || e.detail === 0) && tool === "move") onInspect?.(token);
-            }}
-            onPointerDown={(e) => {
+            } : undefined}
+            onPointerDown={selectable ? (e) => {
               if (tool !== "move") return;
               e.stopPropagation();
               onSelect(token.id);
               if (movable) capture(e, "token", token);
-            }}
-            onKeyDown={(e) => keyMove(e, token)}
+            } : undefined}
+            onKeyDown={selectable ? (e) => keyMove(e, token) : undefined}
           >
-            <title>{token.name}</title>
-            {activeTokenId === token.id && <Base className="vt-turn-ring" aria-label="Turno atual" cx={foot} cy={foot} {...(image ? { rx: token.size * CELL * 0.55, ry: token.size * CELL * 0.25 } : { r: token.size * CELL * 0.55 })} fill="none" stroke="#8fe4dc" strokeWidth="3" strokeDasharray="6 5" pointerEvents="none" />}
+            {selectable && <title>{token.name}</title>}
+            {selectable && activeTokenId === token.id && <Base className="vt-turn-ring" aria-label="Turno atual" cx={foot} cy={foot} {...(image ? { rx: token.size * CELL * 0.55, ry: token.size * CELL * 0.25 } : { r: token.size * CELL * 0.55 })} fill="none" stroke="#8fe4dc" strokeWidth="3" strokeDasharray="6 5" pointerEvents="none" />}
             <Base
               className="vt-token-base"
               cx={(token.size * CELL) / 2}
@@ -351,8 +358,8 @@ function BoardContent({
               {...baseShape}
               fill="#111520"
               fillOpacity={image ? 0.25 : 1}
-              stroke={selectedId === token.id ? "#ffffff" : token.color}
-              strokeWidth={CELL * (selectedId === token.id ? 0.07 : 0.045)}
+              stroke={selected ? "#ffffff" : token.color}
+              strokeWidth={CELL * (selected ? 0.07 : 0.045)}
               strokeDasharray={
                 token.visible ? undefined : `${CELL * 0.12} ${CELL * 0.08}`
               }
@@ -366,9 +373,9 @@ function BoardContent({
                 width={artWidth}
                 height={artHeight}
                 preserveAspectRatio="xMidYMax meet"
-                pointerEvents="visiblePainted"
+                pointerEvents={selectable ? "visiblePainted" : "none"}
               />
-            ) : (
+            ) : selectable && (
               <text
                 x={(token.size * CELL) / 2}
                 y={token.size * CELL * 0.65}
@@ -381,7 +388,7 @@ function BoardContent({
                 {token.name.trim().slice(0, 1).toUpperCase()}
               </text>
             )}
-            <text
+            {selectable && <text
               className="vt-token-label"
               x={(token.size * CELL) / 2}
               y={CELL * (token.size + 0.25)}
@@ -394,7 +401,7 @@ function BoardContent({
               pointerEvents="none"
             >
               {token.name.slice(0, 24)}
-            </text>
+            </text>}
           </g>
         );
       })}

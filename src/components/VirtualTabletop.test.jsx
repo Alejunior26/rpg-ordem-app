@@ -195,3 +195,24 @@ it("links a map enemy to its sheet and keeps live values after reopening", async
   fireEvent.keyDown(board.getByRole("button", { name: /Portador oculto/ }), { key: "Enter" });
   expect((await screen.findByLabelText("PV atual")).value).toBe("23");
 });
+
+it("uses the master-only movement flag for the displayed scene while keeping the master in control", () => {
+  const enemy = { ...secret, scene_id: live.id, visible: true };
+  const table = fixture({ tokens: [enemy] });
+  const { rerender } = render(view(table));
+  const lock = screen.getByRole("checkbox", { name: "Só o mestre move os tokens" });
+  expect(lock.checked).toBe(false);
+  fireEvent.click(lock);
+  expect(table.updateScene).toHaveBeenCalledWith(live, { allow_player_moves: false });
+  const locked = { ...live, allow_player_moves: false };
+  rerender(view({ ...table, scenes: [locked] }));
+  expect(lock.checked).toBe(true);
+  fireEvent.keyDown(within(screen.getByRole("application")).getByRole("button", { name: /Portador oculto/ }), { key: "ArrowRight" });
+  expect(table.updateToken).toHaveBeenCalledWith(enemy, { x: 3, y: 2 });
+  const own = { ...enemy, id: "own", name: "Agente", kind: "player", owner_id: "player" };
+  rerender(<TabletopView missionId="mission" userId="player" table={{ ...table, scenes: [locked], tokens: [enemy, own] }} />);
+  expect(screen.queryByRole("checkbox", { name: "Só o mestre move os tokens" })).toBeNull();
+  fireEvent.keyDown(within(screen.getByRole("application")).getByRole("button", { name: "Agente" }), { key: "ArrowRight" });
+  expect(table.updateToken).toHaveBeenCalledTimes(1);
+  expect(within(screen.getByRole("application")).queryByRole("button", { name: /Portador oculto/ })).toBeNull();
+});

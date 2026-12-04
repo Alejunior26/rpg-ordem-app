@@ -17,7 +17,7 @@ const empty = {
   error: "",
 };
 export function useTabletop(missionId, userId, manager, playerView = false) {
-  const [data, setData] = useState({ ...empty, missionId });
+  const [data, setData] = useState(empty);
   const [busy, setBusy] = useState(false);
   const scope = useRef(null),
     channelRef = useRef(null),
@@ -83,25 +83,22 @@ export function useTabletop(missionId, userId, manager, playerView = false) {
       const paths = allPaths.filter(
         (path) => !catalogImage(path) || urgent.has(path),
       );
+      if (scope.current !== key || ticket !== request.current) return;
+      // Apply movement locks and removals as soon as the rows arrive.
+      setData(previous => ({
+        key,
+        room,
+        scenes: scenes || [],
+        tokens: tokens || [],
+        assets: assets || [],
+        images: Object.fromEntries(Object.entries(previous.key === key ? previous.images : {})
+          .filter(([path]) => allPaths.includes(path))),
+        loading: false,
+        error: "",
+      }));
       const images = await resolveTabletopImages(paths, key);
       if (scope.current === key && ticket === request.current)
-        setData((previous) => ({
-          missionId,
-          room,
-          scenes: scenes || [],
-          tokens: tokens || [],
-          assets: assets || [],
-          images: {
-            ...Object.fromEntries(
-              Object.entries(
-                previous.missionId === missionId ? previous.images : {},
-              ).filter(([path]) => allPaths.includes(path)),
-            ),
-            ...images,
-          },
-          loading: false,
-          error: "",
-        }));
+        setData(previous => ({ ...previous, images: { ...previous.images, ...images } }));
     } catch {
       if (scope.current === key && ticket === request.current)
         setData((prev) => ({
@@ -135,7 +132,7 @@ export function useTabletop(missionId, userId, manager, playerView = false) {
     [key],
   );
   useEffect(() => {
-    setData({ ...empty, missionId });
+    setData({ ...empty, key });
     setBusy(false);
     working.current = false;
     if (!missionId) return;
@@ -182,7 +179,7 @@ export function useTabletop(missionId, userId, manager, playerView = false) {
       supabase.removeChannel(channel);
       if (channelRef.current === channel) channelRef.current = null;
     };
-  }, [missionId, refresh]);
+  }, [key, missionId, refresh]);
   async function run(operation) {
     if (working.current || scope.current !== key) return false;
     working.current = true;
@@ -234,7 +231,7 @@ export function useTabletop(missionId, userId, manager, playerView = false) {
       return result;
     });
   return {
-    ...(data.missionId === missionId ? data : { ...empty, missionId }),
+    ...(data.key === key ? data : empty),
     busy,
     refresh,
     ensureImages,

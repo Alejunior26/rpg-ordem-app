@@ -26,6 +26,7 @@ const token = {
   y: 2,
   size: 1,
   owner_id: "a",
+  kind: "player",
   visible: true,
   color: "#aa00ff",
 };
@@ -53,7 +54,7 @@ function mapBounds(board, scale = 1) {
 }
 describe("shared map interaction", () => {
   it("anchors full-height artwork at the feet while visual scale leaves the occupied cell unchanged", () => {
-    const props = { scene, tokens: [{ ...token, image_url: "https://example.com/agent.png" }] };
+    const props = { scene, userId: "a", tokens: [{ ...token, image_url: "https://example.com/agent.png" }] };
     const { rerender } = render(<TabletopBoard {...props} />);
     const piece = screen.getByRole("button"), art = piece.querySelector("image"), base = piece.querySelector(".vt-token-base");
     const feet = () => Number(art.getAttribute("y")) + Number(art.getAttribute("height"));
@@ -80,11 +81,11 @@ describe("shared map interaction", () => {
     expect(move).toHaveBeenCalledWith(expect.objectContaining({ id: token.id }), { x: 4, y: 5 });
   });
   it("draws the miniature with lower feet in front when artwork overlaps", () => {
-    const { container } = render(<TabletopBoard scene={scene} tokens={[
+    const { container } = render(<TabletopBoard scene={scene} manager tokens={[
       { ...token, id: "front", name: "Frente", y: 4 },
       { ...token, id: "back", name: "Fundo", y: 2 },
     ]} />);
-    expect([...container.querySelectorAll(".vt-token")].map((piece) => piece.getAttribute("aria-label"))).toEqual(["Fundo", "Frente"]);
+    expect([...container.querySelectorAll(".vt-token title")].map(title => title.textContent)).toEqual(["Fundo", "Frente"]);
   });
   it("reveals only occupied rooms and covers them when the last character leaves, including GM preview", () => {
     const explored = {
@@ -127,8 +128,8 @@ describe("shared map interaction", () => {
         preview
       />,
     );
-    expect(screen.queryByRole("button", { name: /Ameaça oeste/ })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /Ameaça leste/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Ameaça oeste|Ameaça leste/ })).toBeNull();
+    expect(container.querySelectorAll(".vt-token")).toHaveLength(3);
     expect(container.querySelectorAll(".vt-room-cover")).toHaveLength(1);
     people[0] = { ...people[0], x: 11 };
     rerender(
@@ -140,6 +141,7 @@ describe("shared map interaction", () => {
       />,
     );
     expect(container.querySelectorAll(".vt-room-cover")).toHaveLength(0);
+    expect(container.querySelectorAll(".vt-token")).toHaveLength(4);
     people[1] = { ...people[1], y: 10 };
     rerender(
       <TabletopBoard
@@ -150,7 +152,8 @@ describe("shared map interaction", () => {
       />,
     );
     expect(screen.queryByRole("button", { name: /Ameaça oeste/ })).toBeNull();
-    expect(screen.queryByRole("button", { name: /Ameaça leste/ })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Ameaça leste/ })).toBeNull();
+    expect(container.querySelectorAll(".vt-token")).toHaveLength(3);
     rerender(
       <TabletopBoard
         scene={explored}
@@ -263,7 +266,7 @@ describe("shared map interaction", () => {
     mapBounds(board);
     pointer(piece, "pointerdown", 225, 175);
     pointer(board, "pointermove", 425, 375, 2);
-    expect(piece.getAttribute("transform")).toBe("translate(128 128)");
+    expect(board.querySelector(".vt-token").getAttribute("transform")).toBe("translate(128 128)");
     pointer(board, "pointermove", 325, 325);
     pointer(board, "lostpointercapture", 325, 325);
     expect(piece.getAttribute("transform")).toBe("translate(128 128)");
@@ -376,7 +379,8 @@ describe("shared map interaction", () => {
     rerender(
       <TabletopBoard scene={scene} userId="b" tokens={[token]} onMove={move} />,
     );
-    fireEvent.keyDown(screen.getByRole("button"), { key: "ArrowRight" });
+    expect(screen.queryByRole("button")).toBeNull();
+    fireEvent.keyDown(screen.getByRole("application").querySelector(".vt-token"), { key: "ArrowRight" });
     expect(move).toHaveBeenCalledTimes(1);
     expect(snapPosition(500, -10, scene, 2)).toEqual({ x: 22, y: 0 });
     expect(fogRectangle({ x: 7, y: 6 }, { x: 4, y: 3 }, scene)).toEqual({
@@ -385,6 +389,26 @@ describe("shared map interaction", () => {
       w: 4,
       h: 4,
     });
+  });
+  it("draws revealed allies and enemies without exposing their names or accepting their actions", () => {
+    const onSelect = vi.fn(), onMove = vi.fn(), onInspect = vi.fn();
+    const ally = { ...token, id: "ally", name: "Outro jogador", owner_id: "b", x: 4 };
+    const enemy = { ...token, id: "enemy", name: "Ameaça revelada", kind: "enemy", x: 6 };
+    const { container, rerender } = render(<TabletopBoard scene={scene} tokens={[token, ally, enemy]}
+      userId="a" onSelect={onSelect} onMove={onMove} onInspect={onInspect} />);
+    expect(container.querySelectorAll(".vt-token")).toHaveLength(3);
+    expect(screen.getAllByRole("button")).toHaveLength(1);
+    expect(container.textContent).not.toMatch(/Outro jogador|Ameaça revelada/);
+    for (const piece of container.querySelectorAll('.vt-token[aria-hidden="true"]')) {
+      fireEvent.click(piece);
+      fireEvent.keyDown(piece, { key: "Enter" });
+      fireEvent.keyDown(piece, { key: "ArrowDown" });
+    }
+    expect(onSelect).not.toHaveBeenCalled();
+    expect(onMove).not.toHaveBeenCalled();
+    expect(onInspect).not.toHaveBeenCalled();
+    rerender(<TabletopBoard scene={scene} tokens={[token, ally, { ...enemy, visible: false }]} userId="a" />);
+    expect(container.querySelectorAll(".vt-token")).toHaveLength(2);
   });
   it("selects the preferred no-grid maps and revised art from the existing campaign folder", () => {
     const files = [

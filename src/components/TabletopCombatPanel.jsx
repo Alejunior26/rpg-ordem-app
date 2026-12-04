@@ -29,9 +29,10 @@ export default function TabletopCombatPanel({ combat, manager, preview, userId, 
       {!view.order.length && <p className="vt-muted">Nenhum participante na ordem visível.</p>}
       <ol className="vt-initiative" aria-label="Ordem de iniciativa">
         {view.order.map((p) => {
-          const token = participantToken(p, scene, tokens, privileged);
+          const canLocate = privileged || (!preview && p.userId === userId);
+          const token = canLocate ? participantToken(p, scene, tokens, privileged) : null;
           return <li key={p.userId} aria-current={p.userId === view.currentId ? 'step' : undefined}>
-            <button type="button" disabled={!token} onClick={() => token && onFocusToken(token)} aria-label={`Localizar ${p.nome} no mapa`}>{p.nome}</button>
+            {canLocate ? <button type="button" disabled={!token} onClick={() => token && onFocusToken(token)} aria-label={`Localizar ${p.nome} no mapa`}>{p.nome}</button> : <span>{p.nome}</span>}
             <small>{p.initiative != null && <>{p.initiative} · </>}{done.includes(p.userId) ? 'Já agiu' : p.userId === view.currentId ? p.userId === userId ? 'Sua vez' : 'Em turno' : 'Aguardando'}</small>
           </li>;
         })}
