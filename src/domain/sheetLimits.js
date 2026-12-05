@@ -93,7 +93,7 @@ export function sealRitualCircle(item) {
   return Number(/^Selos Paranormais · ([1-4])º círculo$/u.exec(item?.nome)?.[1] || 0);
 }
 
-export function ritualCastingRules(ritual, form, { maxCircle, activeAffinity, chosenElement, peLimit, source }) {
+export function ritualCastingRules(ritual, form, { maxCircle, activeAffinity, chosenElement, peLimit, source, camouflaged }) {
   const choosesElement = ritualChoosesElement(ritual);
   const element = choosesElement ? chosenElement : ritual.elemento;
   const variant = form === "basico" ? null : ritual[form];
@@ -103,7 +103,7 @@ export function ritualCastingRules(ritual, form, { maxCircle, activeAffinity, ch
   const extra = variant?.custoExtra || 0;
   const ordinaryCost = ritual.custoBase + extra;
   const cost = source?.kind === "seal" ? extra
-    : source?.kind === "accessory" && source.known ? Math.max(1, ordinaryCost - 1) : ordinaryCost;
+    : source?.kind === "accessory" && source.known ? Math.max(1, ordinaryCost - 1) : ordinaryCost + (!source && camouflaged ? 2 : 0);
   const minimum = source?.kind === "seal" ? 0 : ritual.custoBase;
   // A dev server can serve an older catalog with prerequisites only in the description.
   const requirementText = variant?.desc?.match(/\bRequer\s+([^.]+)/i)?.[1] || "";
