@@ -207,6 +207,7 @@ function itemLibraryGroup(group) {
 }
 
 const itemsByName = new Map(itemsCatalog.map(item => [item.nome, item]));
+const isRitualComponent = item => item?.nome === "Componentes Ritualísticos";
 
 function canEditItemUpgrades(item) {
   const base = itemsByName.get(item.nome);
@@ -782,6 +783,7 @@ export default function AppContent() {
   const castingRitual = useRef(false);
   const [ritualCastPending, setRitualCastPending] = useState(false);
   const [alvosRituais, setAlvosRituais] = useState({});
+  const [camouflagedRituals, setCamouflagedRituals] = useState({});
   const [versoesRituais, setVersoesRituais] = useState({});
   const [isRitualModalOpen, setIsRitualModalOpen] = useState(false);
   const [filtroElemento, setFiltroElemento] = useState("Todos");
@@ -800,6 +802,7 @@ export default function AppContent() {
   const inventoryEditorHeading = useRef(null);
   const [itemRitual, setItemRitual] = useState("");
   const [itemRitualElement, setItemRitualElement] = useState("");
+  const [componentElementDraft, setComponentElementDraft] = useState("");
   const [itemCastDrafts, setItemCastDrafts] = useState({});
   const [draftItemSkills, setDraftItemSkills] = useState({});
   const [draftHeavyCaliber, setDraftHeavyCaliber] = useState(false);
@@ -1055,10 +1058,14 @@ export default function AppContent() {
       permanentLoss: Number.isSafeInteger(data.sanPermanentLoss) ? Math.max(0, data.sanPermanentLoss) : 0,
       checks: Array.isArray(data.paranormalChecks) ? data.paranormalChecks.filter(check =>
         check && typeof check.id === "string" && typeof check.name === "string" &&
-        Number.isSafeInteger(check.cost) && check.cost > 0) : [],
+        Number.isSafeInteger(check.cost) && check.cost > 0).map(check => ({
+          ...check,
+          element: check.element ?? ritualsByName.get(check.name)?.elemento,
+        })) : [],
     });
     revealParanormalResult.current = false;
     setParanormalNotice("");
+    setCamouflagedRituals({});
     setHealth({ ...STARTING_HEALTH, ...data.health });
     setRest({ ...STARTING_REST, ...data.rest });
     setAffinity({ ...STARTING_AFFINITY, ...data.affinity });
@@ -1568,6 +1575,7 @@ export default function AppContent() {
   const previewItem = useMemo(() => {
     if (!upgradeBase) return null;
     let next = upgradeBase;
+    if (isRitualComponent(next)) next = { ...next, elemento: componentElementDraft };
     if (modsSelecionadas.length > 0) {
       next = applyItemModifications(next, modsSelecionadas);
     }
@@ -1582,7 +1590,7 @@ export default function AppContent() {
         curseRitual: itemRitual, curseRitualElement: itemRitualElement };
     }
     return next;
-  }, [upgradeBase, modsSelecionadas, maldicoesSelecionadas, itemRitual, itemRitualElement]);
+  }, [upgradeBase, modsSelecionadas, maldicoesSelecionadas, itemRitual, itemRitualElement, componentElementDraft]);
   const draftSkillFields = previewItem ? equipmentSkillFields({ ...previewItem, ...draftItemSkills }) : [];
   const draftSkillBonus = draftSkillFields.some(choice => choice.requiredForEquip);
   const canEquipDraft = editingItemId === null && draftSkillBonus && !equipmentSlotFull(previewItem) &&
@@ -1737,6 +1745,7 @@ export default function AppContent() {
     ...expandedCandidates].filter(entry => entry.power);
   const validClassEntries = eligibleClassChoices(candidates);
   const hasParanormalTools = validClassEntries.some(entry => entry.name === "Ferramentas Paranormais");
+  const canCamouflageRitual = validClassEntries.some(entry => entry.name === "Camuflar Ocultismo");
   const paranormalTools = inventario.filter(item => paranormalToolNames.has(item.nome));
   const discountedTool = hasParanormalTools ? paranormalTools.find(item => String(item.id) === paranormalToolItemId) : undefined;
   const itemDiscounts = [
@@ -1808,7 +1817,9 @@ export default function AppContent() {
   const inventoryOverLimit = Object.keys(categoriasUsadas).some(category => categoriasUsadas[category] > patenteInfo.limite[category])
     || effectiveInventory.some(item => !exemptFromRequisition(item) && Number(item.cat) > 4);
   let itemLimitError = "";
-  if (previewItem && maldicoesSelecionadas.includes("Conjuração") && !itemRitual) {
+  if (isRitualComponent(previewItem) && !AFFINITY_ELEMENTS.includes(componentElementDraft)) {
+    itemLimitError = "Escolha o elemento do componente ritualístico.";
+  } else if (previewItem && maldicoesSelecionadas.includes("Conjuração") && !itemRitual) {
     itemLimitError = "Escolha o ritual de 1º círculo do acessório.";
   } else if (previewItem?.curseRitual && ritualChoosesElement(ritualsByName.get(previewItem.curseRitual)) && !itemRitualElement) {
     itemLimitError = "Escolha o elemento gravado no item.";
@@ -2275,6 +2286,7 @@ export default function AppContent() {
     setItemBaseSelecionado(null);
     setItemRitual("");
     setItemRitualElement("");
+    setComponentElementDraft("");
     setDraftItemSkills({});
     setDraftHeavyCaliber(false);
     setModsSelecionadas([]);
@@ -2294,6 +2306,7 @@ export default function AppContent() {
     setMaldicoesSelecionadas(item.maldicoes || []);
     setItemRitual(item.curseRitual || "");
     setItemRitualElement(item.curseRitualElement || "");
+    setComponentElementDraft(isRitualComponent(item) && AFFINITY_ELEMENTS.includes(item.elemento) ? item.elemento : "");
     setDraftItemSkills(Object.fromEntries(equipmentSkillFields(item).map(({ field }) => [field, item[field] || ""])));
     setDraftHeavyCaliber(Boolean(item.heavyCaliber));
   }
@@ -3771,20 +3784,38 @@ export default function AppContent() {
       setParanormalNotice(`${ritual.nome} · Medo · −${cost} SAN e −${permanentLoss} SAN permanente.`);
       return;
     }
-    const check = { id: crypto.randomUUID(), name: ritual.nome, cost };
+    const check = { id: crypto.randomUUID(), name: ritual.nome, cost, element };
     setSanity(previous => ({ ...previous, checks: [...previous.checks, check] }));
     setParanormalNotice("");
   }
 
+  function findRitualComponent(element) {
+    if (!AFFINITY_ELEMENTS.includes(element)) return undefined;
+    return inventario.find(item => isRitualComponent(item) && item.elemento === element);
+  }
+
+  function ritualComponentError(element, context) {
+    if (!AFFINITY_ELEMENTS.includes(element) || element === activeAffinity || context.source || context.camouflaged) return "";
+    return findRitualComponent(element) ? "" : `É preciso ter um componente ritualístico de ${element} na mochila.`;
+  }
+
   function resolveParanormalCheck(check, result) {
-    const loss = result === "success" ? 0 : check.cost;
+    if (ritualCastPending || !paranormalChecks.some(entry => entry.id === check.id)) return;
+    const burned = result === "burn" ? findRitualComponent(check.element) : null;
+    if (result === "burn" && !burned) return;
+    if (burned) {
+      setInventario(previous => previous.filter(item => item.id !== burned.id));
+      if (editingItemId === burned.id) resetInventoryDraft();
+    }
+    const loss = result === "success" || burned ? 0 : check.cost;
     const permanentLoss = Number(result === "extreme");
     setSanity(previous => {
       if (!previous.checks.some(entry => entry.id === check.id)) return previous;
       const adjusted = loss ? applyParanormalSanityLoss(previous, loss, permanentLoss, unscarredSanCap) : previous;
       return { ...adjusted, checks: previous.checks.filter(entry => entry.id !== check.id) };
     });
-    const outcome = result === "success" ? "Sucesso · sem perda de SAN."
+    const outcome = burned ? `Componente de ${check.element} queimado · sucesso, sem perda de SAN.`
+      : result === "success" ? "Sucesso · sem perda de SAN."
       : `−${loss} SAN${permanentLoss ? " e −1 SAN permanente" : ""}.`;
     setParanormalNotice(`${check.name} · ${outcome}`);
   }
@@ -3804,6 +3835,8 @@ export default function AppContent() {
                 onClick={() => resolveParanormalCheck(check, "failure")}>Falha por até 4 · −{check.cost} SAN</button>
               <button type="button" style={styles.btnStep} disabled={ritualCastPending}
                 onClick={() => resolveParanormalCheck(check, "extreme")}>Falha extrema por 5 ou mais · −{check.cost} SAN e −1 SAN permanente</button>
+              {findRitualComponent(check.element) && <button type="button" style={styles.btnStep} disabled={ritualCastPending}
+                onClick={() => resolveParanormalCheck(check, "burn")}>Falhei · queimar componente de {check.element}</button>}
             </div>
           </fieldset>
         ))}
@@ -4164,7 +4197,8 @@ export default function AppContent() {
     if (context.item) return castItemRitual(context.item, ritual, form, target, null, weapon);
     const { element, cost, reason } = ritualCastingRules(ritual, form, context);
     const selection = ritualSelection(ritual, form, target, weapon);
-    if (reason || selection.error || castingRitual.current || ritualTurnBlock || !knownRituals.includes(ritual.nome)) return;
+    if (reason || ritualComponentError(element, context) || selection.error ||
+      castingRitual.current || ritualTurnBlock || !knownRituals.includes(ritual.nome)) return;
     if (peAtual < cost) {
       alert(`Você precisa de ${cost} PE para conjurar essa forma de ${ritual.nome}.`);
       return;
@@ -4174,7 +4208,7 @@ export default function AppContent() {
     if (tracksTurnEffort) {
       const reaction = effortTurn === "other" && ritualCanReact(ritual, form);
       const spent = await spendCombatEffort(cost, reaction ? `${action} Como reação.` : action,
-        { ritual: true, minimum: form === "basico", reaction });
+        { ritual: true, minimum: form === "basico" && !context.camouflaged, reaction });
       if (!spent) return;
       registerParanormalCost(ritual, form, element, cost);
       setEfeitoRitual(element);
@@ -5729,6 +5763,7 @@ export default function AppContent() {
                     item.curseRitual === ritual.nome && itemRitualContext(ritual, item).source.known);
                   const castContext = { maxCircle: grant ? Math.max(ritualLimit, ritual.circulo) : ritualLimit, activeAffinity, chosenElement,
                     peLimit: combatTurnsEnabled ? limitePERitual : Infinity,
+                    camouflaged: canCamouflageRitual && !heldAccessory && Boolean(camouflagedRituals[ritual.nome]),
                     ...(heldAccessory && { source: { kind: "accessory", known: true }, item: heldAccessory }) };
                   const availableForms = [["basico", "Básico"], ["discente", "Discente"], ["verdadeiro", "Verdadeira"]]
                     .filter(([form]) => form === "basico" || ritual[form])
@@ -5743,9 +5778,9 @@ export default function AppContent() {
                   const selection = ritualSelection(ritual, versaoSelecionada, alvoSelecionado, armaSelecionada);
                   const castBlock = heldAccessory
                     ? itemRitualAvailability(heldAccessory, ritual, versaoSelecionada, castContext, null).block
-                    : ritualTurnBlock || reason ||
+                    : ritualTurnBlock || reason || ritualComponentError(ritualElement, castContext) ||
                     (tracksTurnEffort ? combatEffortError(custoFinal, {
-                      ritual: true, minimum: versaoSelecionada === "basico",
+                      ritual: true, minimum: versaoSelecionada === "basico" && !castContext.camouflaged,
                       reaction: ritualCanReact(ritual, versaoSelecionada),
                     }) : "");
                   const castError = castBlock || selection.error;
@@ -5913,6 +5948,11 @@ export default function AppContent() {
 
                         {activeAffinity && activeAffinity === ritualElement && <small>Afinidade · dispensa componentes.</small>}
                         {heldAccessory && <small>Conjuração · {heldAccessory.nome} empunhado.</small>}
+                        {canCamouflageRitual && !heldAccessory && <label>
+                          <input type="checkbox" checked={castContext.camouflaged}
+                            onChange={event => setCamouflagedRituals(previous => ({ ...previous, [ritual.nome]: event.target.checked }))} />
+                          Camuflar Ocultismo (+2 PE)
+                        </label>}
                         {castError && <small className="sheet-ritual-prerequisite" role="status">{castError}</small>}
                         <button
                           aria-label={`Conjurar ${ritual.nome}`}
@@ -6690,6 +6730,13 @@ export default function AppContent() {
                     <option value="campo">Achado ou autorizado pelo mestre</option>
                   </select>
                 </label>}
+                {isRitualComponent(previewItem) && <label className="sheet-ritual-element">
+                  Elemento do componente ritualístico
+                  <select value={componentElementDraft} style={styles.selectField} onChange={event => setComponentElementDraft(event.target.value)}>
+                    <option value="">Escolha um elemento</option>
+                    {AFFINITY_ELEMENTS.map(element => <option key={element}>{element}</option>)}
+                  </select>
+                </label>}
                 {inventoryDraftError && <p role="status">{inventoryDraftError}</p>}
                 <button
                   disabled={!previewItem || Boolean(inventoryDraftError) || (preparingPreview && (ritualCastPending || missionCombat.busy))}
@@ -6822,6 +6869,9 @@ export default function AppContent() {
                       </div>
                     </div>
                     {renderItemRitual(item)}
+                    {isRitualComponent(item) && !AFFINITY_ELEMENTS.includes(item.elemento) && (
+                      <button type="button" style={styles.btnStep} onClick={() => editItemUpgrades(item.id)}>Definir elemento</button>
+                    )}
                     {canEditItemUpgrades(item) && (
                       <button type="button" className="sheet-edit-upgrades" style={styles.btnStep}
                         aria-label={`Editar melhorias de ${item.nome}`} onClick={() => editItemUpgrades(item.id)}>

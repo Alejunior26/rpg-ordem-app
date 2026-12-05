@@ -8,6 +8,7 @@ const missionId = '00000000-0000-4000-8000-000000000010';
 const characterId = '00000000-0000-4000-8000-000000000020';
 const scene = { id: 'scene', columns: 24, rows: 18, fog: [], grid_visible: true, allow_player_moves: true };
 const ritualKnife = { id: 71, nome: 'Faca', grupo: 'Armas Corpo a Corpo', cat: 0, espacos: 1 };
+const component = (elemento, id = 72) => ({ id, nome: 'Componentes Ritualísticos', elemento, cat: 0, espacos: 1 });
 vi.mock('./auth/AuthProvider', () => ({useAuth: () => ({user: fake.user, role: fake.role, loading: false, signOut: vi.fn()})}));
 vi.mock('./hooks/useTabletop', () => ({ useTabletop: () => ({ scenes: [scene], tokens: [], images: {}, assets: [], room: {active_scene_id:'scene'}, loading: false, busy: false }) }));
 vi.mock('./lib/supabase', () => ({supabase: {
@@ -83,7 +84,7 @@ it('loads campaigns and characters when the combat settings column is not availa
 });
 
 it('blocks conjuration before and between rounds and accumulates PE during an active turn', async () => {
-  fake.sheet = { nex: 5, classe: 'Ocultista', peAtual: 6, rituaisSelecionados: ['Arma Atroz'], inventario: [ritualKnife] };
+  fake.sheet = { nex: 5, classe: 'Ocultista', peAtual: 6, rituaisSelecionados: ['Arma Atroz'], inventario: [ritualKnife, component('Sangue')] };
   fake.state = { ...fake.state, participants: [{ userId, characterId, nome:'Agent A' }], turn_effort: {} };
   fake.rpc.mockImplementation(async (name,p) => {
     if (name === 'asa_save_character') return { data: { revision: p.p_expected_revision + 1 } };
@@ -1504,7 +1505,7 @@ it('uses and consumes an unknown basic seal only after the successful Occultism 
 
 it('casts without a selected mission and saves the cost on the character alone', async () => {
   fake.independent = true;
-  fake.sheet = { nex: 25, classe: 'Ocultista', peAtual: 12, rituaisSelecionados: ['Aprimorar Mente'] };
+  fake.sheet = { nex: 25, classe: 'Ocultista', peAtual: 12, rituaisSelecionados: ['Aprimorar Mente'], inventario: [component('Conhecimento')] };
   render(<App />);
   await screen.findByRole('heading', { name: 'Agent A' });
   fireEvent.click(screen.getByRole('button', { name: 'Abrir ficha' }));
@@ -1519,7 +1520,7 @@ it('casts without a selected mission and saves the cost on the character alone',
 
 it('records success and both grades of paranormal failure after a confirmed ritual', async () => {
   fake.combatTurns = false;
-  fake.sheet = { nex: 25, classe: 'Ocultista', sanAtual: 40, peAtual: 12, rituaisSelecionados: ['Aprimorar Mente'] };
+  fake.sheet = { nex: 25, classe: 'Ocultista', sanAtual: 40, peAtual: 12, rituaisSelecionados: ['Aprimorar Mente'], inventario: [component('Conhecimento')] };
   render(<App />);
   await screen.findByRole('heading', { name: 'Agent A' });
   fireEvent.click(screen.getByText('Abrir ficha'));
@@ -1540,6 +1541,67 @@ it('records success and both grades of paranormal failure after a confirmed ritu
   expect(sanity()).toMatch(/33\s*\/\s*39/);
   await waitFor(() => expect(fake.rpc).toHaveBeenCalledWith('asa_save_character', expect.objectContaining({
     p_sheet: expect.objectContaining({ sanAtual: 33, sanPermanentLoss: 1, paranormalChecks: [] }),
+  })));
+});
+
+it('requires a matching component, then burns only that component when the player registers a failure', async () => {
+  fake.independent = true;
+  const wrongElement = component('Sangue');
+  fake.sheet = { nex: 25, classe: 'Ocultista', sanAtual: 40, peAtual: 12,
+    rituaisSelecionados: ['Aprimorar Mente'], inventario: [wrongElement] };
+  render(<App />);
+  await screen.findByRole('heading', { name: 'Agent A' });
+  fireEvent.click(screen.getByText('Abrir ficha'));
+  const abilities = await screen.findByRole('button', { name: 'Habilidades, Poderes e Rituais' });
+  fireEvent.click(abilities);
+  const cast = () => screen.getByRole('button', { name: 'Conjurar Aprimorar Mente' });
+  expect(cast().disabled).toBe(true);
+  expect(screen.getByText(/componente ritualístico de Conhecimento na mochila/)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Inventário' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Abrir biblioteca de itens' }));
+  const library = within(screen.getByRole('dialog', { name: 'Biblioteca de itens' }));
+  fireEvent.change(library.getByRole('searchbox'), { target: { value: 'Componentes Ritualísticos' } });
+  fireEvent.click(library.getByRole('button', { name: 'Escolher Componentes Ritualísticos' }));
+  const element = screen.getByLabelText('Elemento do componente ritualístico');
+  expect(within(element).queryByRole('option', { name: 'Medo' })).toBeNull();
+  const add = screen.getByRole('button', { name: /Adicionar à mochila/i });
+  expect(add.disabled).toBe(true);
+  fireEvent.change(element, { target: { value: 'Conhecimento' } });
+  expect(add.disabled).toBe(false);
+  fireEvent.click(add);
+  fireEvent.click(abilities);
+  expect(cast().disabled).toBe(false);
+  fireEvent.click(cast());
+  const roll = await screen.findByRole('group', { name: 'Aprimorar Mente · Ocultismo DT 23' });
+  const burn = within(roll).getByRole('button', { name: 'Falhei · queimar componente de Conhecimento' });
+  fireEvent.click(burn);
+  expect(screen.getByText(/Componente de Conhecimento queimado · sucesso, sem perda de SAN/)).toBeTruthy();
+  expect(cast().disabled).toBe(true);
+  await waitFor(() => expect(fake.rpc).toHaveBeenCalledWith('asa_save_character', expect.objectContaining({
+    p_sheet: expect.objectContaining({
+      sanAtual: 40, sanPermanentLoss: 0, peAtual: 9, paranormalChecks: [],
+      inventario: [expect.objectContaining({ id: 72, elemento: 'Sangue' })],
+    }),
+  })));
+});
+
+it('allows Camuflar Ocultismo to replace a missing component for 2 extra PE', async () => {
+  fake.independent = true;
+  fake.sheet = { nex: 25, classe: 'Ocultista', peAtual: 12,
+    rituaisSelecionados: ['Aprimorar Mente'], selectedPowers: ['Camuflar Ocultismo'] };
+  render(<App />);
+  await screen.findByRole('heading', { name: 'Agent A' });
+  fireEvent.click(screen.getByText('Abrir ficha'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Habilidades, Poderes e Rituais' }));
+  const cast = screen.getByRole('button', { name: 'Conjurar Aprimorar Mente' });
+  expect(cast.disabled).toBe(true);
+  fireEvent.click(screen.getByLabelText('Camuflar Ocultismo (+2 PE)'));
+  expect(cast.disabled).toBe(false);
+  fireEvent.click(cast);
+  const roll = await screen.findByRole('group', { name: 'Aprimorar Mente · Ocultismo DT 25' });
+  expect(within(roll).queryByRole('button', { name: /queimar/i })).toBeNull();
+  await waitFor(() => expect(fake.rpc).toHaveBeenCalledWith('asa_save_character', expect.objectContaining({
+    p_sheet: expect.objectContaining({ peAtual: 7 }),
   })));
 });
 
@@ -1582,7 +1644,7 @@ it('applies the known accessory cost only while held, including in the grimoire'
 
 it('adds Amaldiçoar Arma at NEX 10 without consuming a slot and lets the player choose its element', async () => {
   fake.combatTurns = false;
-  fake.sheet = { nex: 10, classe: 'Ocultista', trilha: 'Lâmina Paranormal', peAtual: 6, inventario: [ritualKnife] };
+  fake.sheet = { nex: 10, classe: 'Ocultista', trilha: 'Lâmina Paranormal', peAtual: 6, inventario: [ritualKnife, component('Sangue')] };
   vi.spyOn(window, 'alert').mockImplementation(() => {});
   render(<App />);
   await screen.findByRole('heading', { name: 'Agent A' });
