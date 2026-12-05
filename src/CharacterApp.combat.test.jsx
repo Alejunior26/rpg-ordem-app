@@ -1715,11 +1715,22 @@ it.each([
   const form = screen.getByLabelText('Forma de Arma Atroz');
   expect(within(form).getByRole('option', { name: /discente/i }).disabled).toBe(!discente);
   expect(within(form).getByRole('option', { name: /verdadeira/i }).disabled).toBe(!verdadeira);
+  const discenteText = screen.getByText(/^Discente \(\+2 PE\): muda o bônus para \+5 em testes de ataque/);
+  const verdadeiroText = screen.getByText(/^Verdadeiro \(\+5 PE\): muda o bônus para \+5 em testes de ataque/);
+  expect(discenteText.getAttribute('aria-current')).toBeNull();
+  expect(verdadeiroText.getAttribute('aria-current')).toBeNull();
+  if (discente) {
+    fireEvent.change(form, { target: { value: 'discente' } });
+    expect(discenteText.getAttribute('aria-current')).toBe('true');
+    expect(verdadeiroText.getAttribute('aria-current')).toBeNull();
+  }
   if (!verdadeira) {
     expect(screen.getByText(/Verdadeira ·.*afinidade ativa com Sangue/)).toBeTruthy();
   } else {
     vi.spyOn(window, 'alert').mockImplementation(() => {});
     fireEvent.change(form, { target: { value: 'verdadeiro' } });
+    expect(verdadeiroText.getAttribute('aria-current')).toBe('true');
+    expect(discenteText.getAttribute('aria-current')).toBeNull();
     fireEvent.change(screen.getByLabelText('Arma corpo a corpo'), { target: { value: 'item:71' } });
     fireEvent.click(screen.getByRole('button', { name: /conjurar/i }));
     await waitFor(() => expect(fake.logs.some(entry => entry.acao.includes('(VERDADEIRO)') && entry.acao.includes('[-6 PE]'))).toBe(true));
