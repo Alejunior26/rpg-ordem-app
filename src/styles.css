@@ -127,6 +127,9 @@ button:disabled { opacity: .55; cursor: not-allowed; }
 .sheet-ritual-limits small { color: #a7bcc6; font-size: 11px; }
 .sheet-ritual-element { display: grid; gap: 5px; margin: 8px 0; font-size: 12px; }
 .sheet-ritual-prerequisite { display: block; margin-top: 5px; color: #ffb9a5; font-size: 11px; line-height: 1.4; }
+.sheet-ritual-description { margin-bottom: 15px; color: #aaa; font-size: 11px; line-height: 1.6; white-space: pre-line; }
+.sheet-ritual-description p { margin: 0 0 8px; }
+.sheet-ritual-description p[aria-current="true"] { color: #ffad5a; }
 .sheet-favorite-choice { display: flex; align-items: center; gap: 8px; font-size: 13px; color: #d9f5f7; }
 .sheet-favorite-choice input { accent-color: #00e5ff; }
 .sheet-favorite-tag { display: block; color: #9de7ec; font-size: 11px; margin-top: 4px; }

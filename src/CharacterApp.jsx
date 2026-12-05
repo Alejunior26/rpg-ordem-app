@@ -5784,18 +5784,8 @@ export default function AppContent() {
                       reaction: ritualCanReact(ritual, versaoSelecionada),
                     }) : "");
                   const castError = castBlock || selection.error;
-                  let textoDescricao = ritual.desc;
                   const corRitual = ({ Conhecimento: "#ffd166", Sangue: "#ff1744", Energia: "#00e5ff",
                     Medo: "#ffffff", Morte: "#9e9e9e" })[ritualElement] || colors.pe;
-
-                  if (versaoSelecionada === "discente" && ritual.discente) {
-                    textoDescricao = `${ritual.desc}\n\n[ FORMA DISCENTE ]: ${ritual.discente.desc}`;
-                  } else if (
-                    versaoSelecionada === "verdadeiro" &&
-                    ritual.verdadeiro
-                  ) {
-                    textoDescricao = `${ritual.desc}\n\n[ FORMA VERDADEIRA ]: ${ritual.verdadeiro.desc}`;
-                  }
 
                   return (
                     <div
@@ -5918,18 +5908,14 @@ export default function AppContent() {
                           .map(({ form, label, error }) => <small className="sheet-ritual-prerequisite" key={form}>{label} · {error}</small>)}
                       </div>
 
-                      <p
-                        style={{
-                          fontSize: "11px",
-                          color: "#aaa",
-                          lineHeight: 1.6,
-                          marginBottom: "15px",
-                          whiteSpace:
-                            "pre-line" /* 👈 ESSENCIAL PARA O TEXTO NÃO SUMIR */,
-                        }}
-                      >
-                        {textoDescricao}
-                      </p>
+                      <div className="sheet-ritual-description">
+                        <p>{ritual.desc}</p>
+                        {["discente", "verdadeiro"].map(form => ritual[form]?.desc && (
+                          <p key={form} aria-current={form === versaoSelecionada || undefined}>
+                            {ritual[form].desc}
+                          </p>
+                        ))}
+                      </div>
 
                       <div
                         style={{
