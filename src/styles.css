@@ -107,7 +107,7 @@ button:disabled { opacity: .55; cursor: not-allowed; }
   gap: 8px;
 }
 .sheet-rule-fields label { max-width: 100%; display: grid; gap: 4px; }
-.sheet-rule-fields :is(input, select) {
+.sheet-rule-fields :is(input, select, textarea) {
   width: 100%;
   min-width: 0;
   padding: 6px 8px;
@@ -116,6 +116,7 @@ button:disabled { opacity: .55; cursor: not-allowed; }
   border: 1px solid #304652;
   border-radius: 6px;
 }
+.sheet-rule-fields textarea { font: inherit; resize: vertical; }
 .sheet-rule-actions { margin-top: 8px; }
 .sheet-item-skill-choices, .sheet-affinity-test { display: grid; gap: 6px; margin-block: 10px; }
 .sheet-item-skill-choices small, .sheet-weapon-attack p { color: #b9c9d4; font-size: 12px; }

@@ -207,6 +207,8 @@ function itemLibraryGroup(group) {
 }
 
 const itemsByName = new Map(itemsCatalog.map(item => [item.nome, item]));
+const searchText = value => value.toLocaleLowerCase("pt-BR").normalize("NFD").replace(/\p{Diacritic}/gu, "");
+const catalogItemNames = new Set(itemsCatalog.map(item => searchText(item.nome)));
 const isRitualComponent = item => item?.nome === "Componentes Ritualísticos";
 
 function canEditItemUpgrades(item) {
@@ -1561,7 +1563,23 @@ export default function AppContent() {
     return true;
   }
 
-  const upgradeBase = useMemo(() => itemBaseSelecionado ? {
+  const customItemName = itemBaseSelecionado?.custom ? itemBaseSelecionado.nome.trim().replace(/\s+/g, " ") : "";
+  const customItemNameReserved = Boolean(itemBaseSelecionado?.custom &&
+    (catalogItemNames.has(searchText(customItemName)) || sealRitualCircle({ nome: customItemName })));
+  const upgradeBase = useMemo(() => {
+    if (!itemBaseSelecionado) return null;
+    if (itemBaseSelecionado.custom) {
+      if (!customItemName || customItemNameReserved) return null;
+      return {
+        custom: true,
+        nome: customItemName,
+        grupo: "Itens Operacionais",
+        cat: itemBaseSelecionado.cat,
+        espacos: Number(itemBaseSelecionado.espacos),
+        desc: itemBaseSelecionado.desc.trim(),
+      };
+    }
+    return {
       nome: itemBaseSelecionado.nome,
       cat: itemBaseSelecionado.cat,
       espacos: itemBaseSelecionado.espacos,
@@ -1571,7 +1589,8 @@ export default function AppContent() {
       tipo: itemBaseSelecionado.tipo || "",
       desc: itemBaseSelecionado.desc || "",
       ...(itemBaseSelecionado.elemento && { elemento: itemBaseSelecionado.elemento }),
-    } : null, [itemBaseSelecionado]);
+    };
+  }, [itemBaseSelecionado, customItemName, customItemNameReserved]);
   const previewItem = useMemo(() => {
     if (!upgradeBase) return null;
     let next = upgradeBase;
@@ -1592,6 +1611,8 @@ export default function AppContent() {
     return next;
   }, [upgradeBase, modsSelecionadas, maldicoesSelecionadas, itemRitual, itemRitualElement, componentElementDraft]);
   const draftSkillFields = previewItem ? equipmentSkillFields({ ...previewItem, ...draftItemSkills }) : [];
+  const draftKitSkill = previewItem?.nome === "Kit de Perícia" ? draftSkillFields.find(choice => choice.field === "kitSkill") : null;
+  const otherDraftSkillFields = draftSkillFields.filter(choice => choice !== draftKitSkill);
   const draftSkillBonus = draftSkillFields.some(choice => choice.requiredForEquip);
   const canEquipDraft = editingItemId === null && draftSkillBonus && !equipmentSlotFull(previewItem) &&
     draftSkillFields.every(choice => !choice.requiredForEquip || draftItemSkills[choice.field]);
@@ -1817,7 +1838,14 @@ export default function AppContent() {
   const inventoryOverLimit = Object.keys(categoriasUsadas).some(category => categoriasUsadas[category] > patenteInfo.limite[category])
     || effectiveInventory.some(item => !exemptFromRequisition(item) && Number(item.cat) > 4);
   let itemLimitError = "";
-  if (isRitualComponent(previewItem) && !AFFINITY_ELEMENTS.includes(componentElementDraft)) {
+  if (itemBaseSelecionado?.custom && !customItemName) {
+    itemLimitError = "Digite o nome do item personalizado.";
+  } else if (customItemNameReserved) {
+    itemLimitError = "Esse nome já está na biblioteca. Escolha o item por lá ou use outro nome.";
+  } else if (itemBaseSelecionado?.custom && (itemBaseSelecionado.espacos === "" ||
+      !Number.isSafeInteger(previewItem.espacos) || previewItem.espacos < 0)) {
+    itemLimitError = "Informe um número inteiro de espaços a partir de 0.";
+  } else if (isRitualComponent(previewItem) && !AFFINITY_ELEMENTS.includes(componentElementDraft)) {
     itemLimitError = "Escolha o elemento do componente ritualístico.";
   } else if (previewItem && maldicoesSelecionadas.includes("Conjuração") && !itemRitual) {
     itemLimitError = "Escolha o ritual de 1º círculo do acessório.";
@@ -2295,7 +2323,7 @@ export default function AppContent() {
 
   function editItemUpgrades(itemId) {
     const item = inventario.find(candidate => candidate.id === itemId);
-    const catalogItem = item && itemsByName.get(item.nome);
+    const catalogItem = item?.custom ? item : item && itemsByName.get(item.nome);
     if (!catalogItem) return;
     setItemBaseSelecionado({ ...catalogItem, ...item.upgradeBase });
     setEditingItemId(item.id);
@@ -6440,7 +6468,7 @@ export default function AppContent() {
                   }}
                 >
                   <h3 tabIndex={-1} ref={inventoryEditorHeading} className="sheet-inventory-editor-title">
-                    {editingItem ? `Melhorias de ${editingItem.nome}` : "ARSENAL DA ORDEM (ADICIONAR ITEM)"}
+                    {editingItem ? `${editingItem.custom ? "Editar" : "Melhorias de"} ${editingItem.nome}` : "ARSENAL DA ORDEM (ADICIONAR ITEM)"}
                   </h3>
                 </div>
 
@@ -6454,6 +6482,42 @@ export default function AppContent() {
                 >
                   {previewItem ? "Trocar item na biblioteca" : "Abrir biblioteca de itens"}
                 </button>}
+                {!editingItem && !itemBaseSelecionado?.custom && <button
+                  type="button"
+                  className="sheet-inventory-library-trigger"
+                  onClick={() => {
+                    resetInventoryDraft();
+                    setItemBaseSelecionado({ custom: true, nome: "", cat: 0, espacos: 0, desc: "" });
+                  }}
+                >
+                  Criar item personalizado
+                </button>}
+
+                {itemBaseSelecionado?.custom && (
+                  <section className="sheet-inventory-preview" aria-label="Item personalizado">
+                    <div className="sheet-rule-fields sheet-item-skill-choices">
+                      <label>Nome do item
+                        <input type="text" value={itemBaseSelecionado.nome} maxLength={100}
+                          onChange={event => setItemBaseSelecionado({ ...itemBaseSelecionado, nome: event.target.value })} />
+                      </label>
+                      <label>Categoria do item
+                        <select value={itemBaseSelecionado.cat}
+                          onChange={event => setItemBaseSelecionado({ ...itemBaseSelecionado, cat: Number(event.target.value) })}>
+                          {categoryLabels.map((label, index) => <option key={label} value={index}>{label}</option>)}
+                        </select>
+                      </label>
+                      <label>Espaços do item
+                        <input type="number" min="0" step="1" value={itemBaseSelecionado.espacos}
+                          onChange={event => setItemBaseSelecionado({ ...itemBaseSelecionado, espacos: event.target.value })} />
+                      </label>
+                      <label>Descrição do item
+                        <textarea rows={3} maxLength={1000} value={itemBaseSelecionado.desc}
+                          onChange={event => setItemBaseSelecionado({ ...itemBaseSelecionado, desc: event.target.value })} />
+                      </label>
+                    </div>
+                    {!editingItem && <button type="button" style={styles.btnStep} onClick={resetInventoryDraft}>Cancelar criação</button>}
+                  </section>
+                )}
 
                 {renderFavoriteWeaponControl()}
                 {renderParanormalToolControl()}
@@ -6463,11 +6527,19 @@ export default function AppContent() {
                 {inventoryOverLimit && <p role="status">A mochila está acima dos limites de requisição da patente.</p>}
                 {effectivePreview && (
                   <section className="sheet-inventory-preview" aria-label="Item selecionado">
-                    <h3>{effectivePreview.nome}</h3>
+                    <h3>{effectivePreview.custom ? "Resumo do item" : effectivePreview.nome}
+                      {effectivePreview.nome === "Kit de Perícia" && draftItemSkills.kitSkill && ` · ${draftItemSkills.kitSkill}`}
+                    </h3>
                     <p>{[effectivePreview.elemento, itemCategoryAndSpace(effectivePreview)].filter(Boolean).join(" · ")}</p>
                     {itemCombatDetails(effectivePreview) && <p>{itemCombatDetails(effectivePreview)}</p>}
                     {coronhadaDamage(effectivePreview) && <p>Coronhada · {coronhadaDamage(effectivePreview)} de impacto · crítico ×2</p>}
-                    {effectivePreview.desc && <p>{effectivePreview.desc}</p>}
+                    {!effectivePreview.custom && effectivePreview.desc && <p>{effectivePreview.desc}</p>}
+                    {draftKitSkill && (
+                      <div className="sheet-rule-fields sheet-item-skill-choices">
+                        {renderEquipmentSkillChoice(draftKitSkill, draftItemSkills,
+                          (field, value) => setDraftItemSkills(previous => ({ ...previous, [field]: value })))}
+                      </div>
+                    )}
                     {canFavoritePreview && <label className="sheet-favorite-choice">
                       <input type="checkbox" checked={willFavoritePreview} onChange={event => setFavoriteOnAdd(event.target.checked)} />
                       Definir como favorita ao adicionar
@@ -6677,9 +6749,9 @@ export default function AppContent() {
                   </label>
                 )}
 
-                {draftSkillFields.length > 0 && (
+                {otherDraftSkillFields.length > 0 && (
                   <div className="sheet-rule-fields sheet-item-skill-choices">
-                    {draftSkillFields.map(choice => renderEquipmentSkillChoice(choice, draftItemSkills,
+                    {otherDraftSkillFields.map(choice => renderEquipmentSkillChoice(choice, draftItemSkills,
                       (field, value) => setDraftItemSkills(previous => ({ ...previous, [field]: value }))))}
                     {canEquipDraft && <small>O item será equipado ao adicionar e o bônus entra em Perícias.</small>}
                     {draftSkillBonus && !canEquipDraft && <small>O bônus entra em Perícias quando o item estiver equipado.</small>}
@@ -6739,7 +6811,7 @@ export default function AppContent() {
                     cursor: itemBaseSelecionado ? "pointer" : "not-allowed",
                   }}
                 >
-                  {editingItem ? "Salvar melhorias" : "+ ADICIONAR À MOCHILA"}
+                  {editingItem ? (editingItem.custom ? "Salvar item" : "Salvar melhorias") : "+ ADICIONAR À MOCHILA"}
                 </button>
               </div>
 
@@ -6799,6 +6871,7 @@ export default function AppContent() {
                         }}
                       >
                         {item.nome.toUpperCase()}
+                        {item.nome === "Kit de Perícia" && item.kitSkill && ` · ${item.kitSkill.toUpperCase()}`}
                         {favoriteDiscount > 0 && String(item.id) === favoriteWeaponId && favoriteWeaponNames.has(item.nome) && (
                           <small className="sheet-favorite-tag">A Favorita</small>
                         )}
@@ -6857,6 +6930,12 @@ export default function AppContent() {
                     {renderItemRitual(item)}
                     {isRitualComponent(item) && !AFFINITY_ELEMENTS.includes(item.elemento) && (
                       <button type="button" style={styles.btnStep} onClick={() => editItemUpgrades(item.id)}>Definir elemento</button>
+                    )}
+                    {item.custom && (
+                      <button type="button" className="sheet-edit-upgrades" style={styles.btnStep}
+                        aria-label={`Editar item ${item.nome}`} onClick={() => editItemUpgrades(item.id)}>
+                        Editar item
+                      </button>
                     )}
                     {canEditItemUpgrades(item) && (
                       <button type="button" className="sheet-edit-upgrades" style={styles.btnStep}

@@ -1046,6 +1046,62 @@ it('lists coronhada under saved firearms and applies a chosen clothing bonus dir
   expect(within(technology).getByLabelText('Outros bônus de Tecnologia').value).toBe('0');
 });
 
+it('creates and edits custom inventory items and saves the chosen skill of a catalog kit', async () => {
+  render(<App />);
+  await screen.findByRole('heading', { name: 'Agent A' });
+  fireEvent.click(screen.getByText('Abrir ficha'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Inventário' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Criar item personalizado' }));
+
+  const add = screen.getByRole('button', { name: /Adicionar à mochila/i });
+  expect(add.disabled).toBe(true);
+  fireEvent.change(screen.getByLabelText('Nome do item'), { target: { value: 'mochila militar' } });
+  expect(add.disabled).toBe(true);
+  const name = 'Crachá A.S.A. nível 1';
+  fireEvent.change(screen.getByLabelText('Nome do item'), { target: { value: name } });
+  fireEvent.click(add);
+
+  const badge = screen.getByRole('article', { name });
+  fireEvent.click(within(badge).getByRole('button', { name: `Editar item ${name}` }));
+  const desc = 'Acesso às áreas autorizadas de nível 1.';
+  fireEvent.change(screen.getByLabelText('Descrição do item'), { target: { value: desc } });
+  fireEvent.click(screen.getByRole('button', { name: 'Salvar item' }));
+  expect(within(screen.getByRole('article', { name })).getByText(desc)).toBeTruthy();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Abrir biblioteca de itens' }));
+  const library = within(screen.getByRole('dialog', { name: 'Biblioteca de itens' }));
+  fireEvent.change(library.getByRole('searchbox'), { target: { value: 'Kit de Perícia' } });
+  fireEvent.click(library.getByRole('button', { name: 'Escolher Kit de Perícia' }));
+  const kitPreview = within(screen.getByRole('region', { name: 'Item selecionado' }));
+  fireEvent.change(kitPreview.getByLabelText('Perícia do kit'), { target: { value: 'Tecnologia' } });
+  fireEvent.click(screen.getByRole('button', { name: /Adicionar à mochila/i }));
+  expect(within(screen.getByRole('article', { name: 'Kit de Perícia' })).getByLabelText('Perícia do kit').value).toBe('Tecnologia');
+  await waitFor(() => expect(fake.rpc).toHaveBeenCalledWith('asa_save_character', expect.objectContaining({
+    p_sheet: expect.objectContaining({ inventario: expect.arrayContaining([
+      expect.objectContaining({ nome: name, custom: true, cat: 0, espacos: 0, desc }),
+      expect.objectContaining({ nome: 'Kit de Perícia', kitSkill: 'Tecnologia', cat: 0, espacos: 1 }),
+    ]) }),
+  })), { timeout: 2500 });
+});
+
+it('allows assigning Tecnologia to a kit previously saved without a skill', async () => {
+  const kitName = 'Kit de Perícia';
+  fake.sheet = { inventario: [{ id: 1, nome: kitName, cat: 0, espacos: 1 }] };
+  render(<App />);
+  await screen.findByRole('heading', { name: 'Agent A' });
+  fireEvent.click(screen.getByText('Abrir ficha'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Inventário' }));
+
+  const kit = within(screen.getByRole('article', { name: kitName }));
+  const skill = kit.getByLabelText('Perícia do kit');
+  expect(skill.value).toBe('');
+  fireEvent.change(skill, { target: { value: 'Tecnologia' } });
+  expect(kit.getByText('KIT DE PERÍCIA · TECNOLOGIA')).toBeTruthy();
+  await waitFor(() => expect(fake.rpc).toHaveBeenCalledWith('asa_save_character', expect.objectContaining({
+    p_sheet: expect.objectContaining({ inventario: [expect.objectContaining({ id: 1, nome: kitName, kitSkill: 'Tecnologia' })] }),
+  })), { timeout: 2500 });
+});
+
 it('keeps affinity situational and totals the active passive powers in skills', async () => {
   fake.sheet = {
     nex: 50, affinity: { element: 'Conhecimento', active: true },
