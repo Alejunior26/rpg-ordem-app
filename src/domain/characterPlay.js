@@ -67,6 +67,7 @@ export const EQUIPMENT = {
 };
 
 export function equipmentSlot(item) {
+  if (item.custom) return null;
   return EQUIPMENT[item.nome] || (item.nome === "Kit de Perícia" && item.modificacoes?.includes("Função Adicional") ? EQUIPMENT.Utensílio : null);
 }
 
@@ -76,8 +77,8 @@ export function equipmentSkillFields(item) {
       { field: "skillBonusSkill", label: `Perícia de ${item.nome}`, excluded: item.modificacoes?.includes("Função Adicional") ? item.extraSkill : "", requiredForEquip: true },
     item.modificacoes?.includes("Função Adicional") &&
       { field: "extraSkill", label: "Perícia da Função Adicional", excluded: item.skillBonusSkill, requiredForEquip: true },
-    item.modificacoes?.includes("Instrumental") &&
-      { field: "kitSkill", label: "Perícia do kit instrumental" },
+    (item.nome === "Kit de Perícia" || item.modificacoes?.includes("Instrumental")) &&
+      { field: "kitSkill", label: item.nome === "Kit de Perícia" ? "Perícia do kit" : "Perícia do kit instrumental" },
   ].filter(Boolean);
 }
 
