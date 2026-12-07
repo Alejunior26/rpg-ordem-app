@@ -7,6 +7,12 @@ const fake=vi.hoisted(()=>({
   user:{id:'00000000-0000-4000-8000-000000000001',email:'admin@example.test'},
   rpc:vi.fn(),queries:[],inserted:[],role:'admin',noCharacters:false,noMissions:false,independent:false,twoCampaigns:false,ownedCampaigns:0,
   foreignPV: 12, characterEvents: [],
+  covers: new Map(),
+}));
+const campaignCover = 'data:image/webp;base64,AAAA';
+vi.mock('./components/CharacterProfile', async importOriginal => ({
+  ...await importOriginal(),
+  preparePortrait: vi.fn().mockImplementation(async () => 'data:image/webp;base64,AAAA'),
 }));
 vi.mock('./components/VirtualTabletop',()=>({default:({missionId,onExitWorkspace,exitLabel})=><div data-testid="virtual-tabletop">
   Mesa: {missionId}<button onClick={onExitWorkspace}>{exitLabel || 'Voltar ao site'}</button>
@@ -22,9 +28,23 @@ vi.mock('./lib/supabase',()=>({supabase:{
   removeChannel:vi.fn(),
   from:(table)=>{
     const query={table,filters:[]}; fake.queries.push(query);
+    let coverWrite;
     const builder={ select(){return this;},eq(key,value){query.filters.push([key,value]);return this;},order(){return this;},
+      in(key, value){query.filters.push([key,value]);return this;},
+      upsert(row){coverWrite=row;return this;},
+      delete(){return this;},
+      maybeSingle(){
+        const id=query.filters.find(([key])=>key==='mission_id')?.[1];
+        return Promise.resolve({data:fake.covers.delete(id)?{mission_id:id}:null});
+      },
       insert(rows){fake.inserted.push(...rows);return this;},
-      single(){return Promise.resolve({data:{...fake.inserted.at(-1),id:'00000000-0000-4000-8000-000000000099',revision:0}});},
+      single(){
+        if (coverWrite) {
+          fake.covers.set(coverWrite.mission_id,coverWrite.image);
+          return Promise.resolve({data:{mission_id:coverWrite.mission_id}});
+        }
+        return Promise.resolve({data:{...fake.inserted.at(-1),id:'00000000-0000-4000-8000-000000000099',revision:0}});
+      },
       then(resolve){
       const mission={id:'00000000-0000-4000-8000-000000000010',name:fake.twoCampaigns?'Operação Aurora':'Missão A'};
       const sandbox={id:'00000000-0000-4000-8000-000000000011',name:'Campanha de teste'};
@@ -42,13 +62,13 @@ vi.mock('./lib/supabase',()=>({supabase:{
         table==='asa_mission_members' && fake.twoCampaigns ? [
           {user_id:fake.user.id, mission_id:mission.id, role:'player'},
           {user_id:fake.user.id, mission_id:sandbox.id, role:'dm'},
-        ] : [];
-      for(const [key,value] of query.filters) data=data.filter(x=>x[key]===value);
+        ] : table==='asa_campaign_covers' ? [...fake.covers].map(([mission_id,image])=>({mission_id,image})) : [];
+      for(const [key,value] of query.filters) data=data.filter(x=>Array.isArray(value)?value.includes(x[key]):x[key]===value);
       return Promise.resolve({data,error:null}).then(resolve);
     }};return builder;
   },
 }}));
-beforeEach(()=>{ window.localStorage.clear(); fake.noCharacters=false;fake.noMissions=false;fake.independent=false;fake.twoCampaigns=false;fake.ownedCampaigns=0;fake.role='admin';fake.foreignPV=12;fake.characterEvents=[];fake.queries.length=0;fake.inserted.length=0;fake.rpc.mockReset();fake.rpc.mockImplementation(async(name,args)=>({data:name==='asa_save_character'?{revision:args.p_expected_revision+1}:null,error:null}));});
+beforeEach(()=>{ window.localStorage.clear(); fake.noCharacters=false;fake.noMissions=false;fake.independent=false;fake.twoCampaigns=false;fake.ownedCampaigns=0;fake.role='admin';fake.foreignPV=12;fake.characterEvents=[];fake.queries.length=0;fake.inserted.length=0;fake.covers.clear();fake.rpc.mockReset();fake.rpc.mockImplementation(async(name,args)=>({data:name==='asa_save_character'?{revision:args.p_expected_revision+1}:null,error:null}));});
 afterEach(()=>{cleanup();vi.restoreAllMocks();});
 describe('character switching in the real application',()=>{
   it('lets a player free a campaign slot after an explicit confirmation',async()=>{
@@ -111,6 +131,31 @@ describe('character switching in the real application',()=>{
     fireEvent.click(screen.getByRole('button',{name:'Acessar Operação Aurora'}));
     fireEvent.click(screen.getByRole('button',{name:'Mostrar opções de mestre'}));
     expect(screen.getByRole('button',{name:'Abrir mesa como mestre'})).toBeTruthy();
+  });
+
+  it('shows a saved cover on the campaign page and card, and keeps editing in master mode', async () => {
+    fake.twoCampaigns=true;
+    const {container}=render(<App/>);
+    fireEvent.click(await screen.findByRole('button',{name:'Campanhas'}));
+    fireEvent.click(await screen.findByRole('button',{name:'Acessar Campanha de teste'}));
+    fireEvent.click(screen.getByText('Adicionar capa da campanha'));
+    const upload=screen.getByLabelText('Imagem da capa');
+    await waitFor(()=>expect(upload.disabled).toBe(false));
+    fireEvent.change(upload,{target:{files:[new File(['photo'],'cover.jpg',{type:'image/jpeg'})]}});
+    await screen.findByText('Trocar capa da campanha');
+    expect(container.querySelector('.asa-home-title .asa-home-cover').getAttribute('src')).toBe(campaignCover);
+    fireEvent.click(screen.getByRole('button',{name:'Ver como jogador'}));
+    expect(screen.queryByText('Trocar capa da campanha')).toBeNull();
+    expect(container.querySelector('.asa-home-title .asa-home-cover')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button',{name:'Campanhas'}));
+    const card=screen.getByRole('button',{name:'Acessar Campanha de teste'}).closest('article');
+    expect(card.querySelector('.asa-home-cover').getAttribute('src')).toBe(campaignCover);
+    fireEvent.click(within(card).getByRole('button',{name:'Acessar Campanha de teste'}));
+    fireEvent.click(screen.getByRole('button',{name:'Mostrar opções de mestre'}));
+    fireEvent.click(screen.getByText('Trocar capa da campanha'));
+    fireEvent.click(screen.getByRole('button',{name:'Remover capa personalizada'}));
+    await screen.findByText('Adicionar capa da campanha');
+    expect(container.querySelector('.asa-home-title .asa-home-cover')).toBeNull();
   });
 
   it('creates a player sheet and starts its setup without requiring an accessible mission',async()=>{

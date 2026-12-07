@@ -45,6 +45,15 @@
 .asa-home-campaign[data-pack="asa_tower_2077"] { background: linear-gradient(95deg, #0a121a 0%, #0b172bd4 65%, #141a23bb), url("/backgrounds/atrio-asa.webp") center / cover; }
 .asa-home-campaign h2 { margin-top: 5px; }
 .asa-home-campaign p { font-size: .88rem; }
+.asa-home-with-cover { position: relative; isolation: isolate; overflow: hidden; }
+.asa-home-title.asa-home-with-cover { min-height: clamp(154px, 23vw, 245px); padding: clamp(15px, 3vw, 25px); border: 1px solid #3a5661; border-radius: 9px; }
+.asa-home-cover { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: -2; }
+.asa-home-with-cover::before { content: ""; position: absolute; inset: 0; background: linear-gradient(100deg, #071119de 10%, #07111964 100%); z-index: -1; }
+.asa-home-cover-editor { margin-bottom: 22px; color: #bfd0d9; }
+.asa-home-cover-editor summary { width: fit-content; cursor: pointer; font-weight: 650; }
+.asa-home-cover-editor label { display: grid; gap: 6px; margin: 10px 0 6px; }
+.asa-home-cover-editor input { max-width: 100%; }
+.asa-home-cover-editor small { display: block; margin-bottom: 8px; }
 .asa-home-empty { padding: 20px; background: #101a23; border: 1px dashed #36515e; border-radius: 8px; color: #bfd0d9; }
 .asa-home .asa-home-back { margin-bottom: 20px; }
 @media (max-width: 480px) {

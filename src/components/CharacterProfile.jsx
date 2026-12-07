@@ -4,7 +4,7 @@ const portraitTypes = ["image/png", "image/jpeg", "image/webp", "image/gif", "im
 const maxUploadBytes = 12 * 1024 * 1024;
 const maxPortraitLength = 360_000;
 
-async function preparePortrait(file) {
+export async function preparePortrait(file, { sizes = [768, 512, 320, 240], maxLength = maxPortraitLength } = {}) {
   if (!portraitTypes.includes(file.type) || !file.size || file.size > maxUploadBytes) {
     throw new Error("Escolha uma imagem PNG, JPEG, WebP, GIF ou AVIF de até 12 MB.");
   }
@@ -15,13 +15,13 @@ async function preparePortrait(file) {
     await image.decode();
     const canvas = document.createElement("canvas");
     const context = canvas.getContext("2d");
-    for (const limit of [768, 512, 320, 240]) {
+    for (const limit of sizes) {
       const scale = Math.min(1, limit / Math.max(image.naturalWidth, image.naturalHeight));
       canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
       canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
       context.drawImage(image, 0, 0, canvas.width, canvas.height);
       const portrait = canvas.toDataURL("image/webp", 0.84);
-      if (portrait.length <= maxPortraitLength) return portrait;
+      if (portrait.length <= maxLength) return portrait;
     }
     throw new Error();
   } finally {
