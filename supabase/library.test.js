@@ -40,6 +40,33 @@ it('starts new missions without a story pack or inherited materials',async()=>{
   expect(await as(gm,'select * from asa_mission_materials where mission_id=$1',[row.id])).toEqual([]);
   await expect(as(gm,"select asa_tabletop_install_catalog($1,'[]','[]')",[m2])).rejects.toThrow(/pack not enabled/);
 });
+it('lets campaign masters set a single cover, members read it, and removes it with the campaign', async () => {
+  const [campaign] = await as(a, "insert into missions(name) values('Cover test') returning id");
+  const first = 'data:image/webp;base64,AAAA';
+  const second = 'data:image/webp;base64,BBBB';
+  const save = (actor, image) => as(actor, `insert into asa_campaign_covers(mission_id,image) values ($1,$2)
+    on conflict(mission_id) do update set mission_id=excluded.mission_id,image=excluded.image returning mission_id,image`,
+    [campaign.id, image]);
+  await db.query('insert into asa_mission_members(mission_id,user_id) values($1,$2)', [campaign.id, b]);
+  await expect(save(b, first)).rejects.toThrow(/row-level security/);
+  await expect(save(a, 'data:image/svg+xml;base64,AAAA')).rejects.toThrow(/check constraint/);
+  await expect(save(a, `data:image/webp;base64,${'A'.repeat(120_000)}`)).rejects.toThrow(/check constraint/);
+  expect(await save(a, first)).toEqual([{ mission_id: campaign.id, image: first }]);
+  await as(gm, 'insert into asa_campaign_covers(mission_id,image) values($1,$2)', [m2, second]);
+  expect(await as(a, 'select image from asa_campaign_covers where mission_id=$1', [m2])).toEqual([]);
+  await as(gm, 'delete from asa_campaign_covers where mission_id=$1', [m2]);
+  expect(await as(b, 'select image from asa_campaign_covers where mission_id=$1', [campaign.id])).toEqual([{ image: first }]);
+  await expect(save(b, second)).rejects.toThrow(/row-level security/);
+  expect(await as(b, 'delete from asa_campaign_covers where mission_id=$1 returning mission_id', [campaign.id])).toEqual([]);
+  await expect(as(null, 'select image from asa_campaign_covers')).rejects.toThrow(/permission denied/);
+  await db.query("update asa_mission_members set role='dm' where mission_id=$1 and user_id=$2", [campaign.id, b]);
+  expect(await save(b, second)).toEqual([{ mission_id: campaign.id, image: second }]);
+  expect(await as(b, 'delete from asa_campaign_covers where mission_id=$1 returning mission_id', [campaign.id])).toEqual([{ mission_id: campaign.id }]);
+  await save(a, first);
+  await as(a, 'select asa_delete_campaign($1)', [campaign.id]);
+  expect((await db.query('select mission_id from asa_campaign_covers where mission_id=$1', [campaign.id])).rows).toEqual([]);
+});
+
 it('hides titles, bestiary, GM notes and file paths from players',async()=>{
   for(const table of ['asa_mission_materials','asa_mission_bestiary','asa_mission_material_notes','asa_mission_material_files']) expect(await as(a,`select * from ${table}`)).toEqual([]);
   expect(await as(a,"select name from storage.objects where bucket_id='asa-materials'")).toEqual([]);
