@@ -454,8 +454,33 @@ function refreshUpgradeNotes(description, heading, upgrades, descriptions, label
   return [...paragraphs.slice(0, sectionIndex), heading + notes.filter(Boolean).join("\n\n"), ...paragraphs.slice(end)].join("\n\n");
 }
 
-export function inventoryItemDescription(item) {
-  const withModifications = refreshUpgradeNotes(item.desc || "", modificationSection,
+// Only replace known catalog snapshots. Keep custom descriptions and appended notes intact.
+const previousItemText = new Map([
+  ["Anéis do Elo Mental", "Após 24 horas de uso, o par conecta dois portadores por telepatia. A ligação usa a melhor combinação de dados e bônus de Vontade disponível entre eles. Dano mental, condições mentais e condições de medo atingem os dois."],
+  ["Arcabuz dos Moretti", "Arma de fogo simples de uma mão, com +2 no ataque e sem consumo de munição. Role 1d6 a cada disparo para definir os dois dados de dano, nesta ordem: d4, d6, d8, d10, d12 ou d20."],
+  ["Bateria Reversa", "Drena um aparelho em alcance curto com uma ação padrão e 2 PE. Uma ação padrão transfere a carga guardada para outro aparelho em alcance curto. A cada uso, faça Ocultismo (DT 15, +5 por uso anterior no dia). Uma falha causa uma explosão de Energia de 12d6 a até 3 m."],
+  ["Coração Pulsante", "Se estiver empunhando o coração, use uma reação para reduzir à metade o dano recebido. Depois faça Fortitude (DT 15, +5 por uso anterior no dia). O coração se rompe em caso de falha. Drene diariamente o compartimento em que o guardar."],
+  ["Jaqueta de Veríssimo", "Peça única com resistência 15 a dano paranormal. Use uma reação e 2 PE para receber, no lugar de um aliado adjacente, o dano que ele sofreria."],
+  ["Pérola de Sangue", "Absorva a pérola com uma ação de movimento para ganhar +5 em testes ligados a Agilidade, Força e Vigor na cena. Ao fim dela, faça Fortitude (DT 20). Uma falha fatiga até o fim do dia, ou deixa você morrendo se falhar por 5 ou mais. Morrer assim transforma você em uma criatura de Sangue."],
+  ["Punhos Enraivecidos", "Seus ataques desarmados causam dano de Sangue. Cada acerto permite emendar outro ataque contra o mesmo alvo por 2 PE, depois 4 PE, depois 6 PE e assim por diante, até errar ou ficar sem PE."],
+  ["Relógio de Arnaldo", "Peça única. Uma vez por rodada, permite repetir a rolagem de um dado que caiu em 1. O custo começa em 1 PE e sobe em 1 PE a cada ativação no mesmo dia."],
+  ["Seringa de Transfiguração", "Use uma ação padrão para colher sangue de um alvo adjacente. Contra um alvo involuntário, é preciso acertar um ataque corpo a corpo. Com outra ação padrão, injete a amostra em alguém adjacente, que assume a aparência do doador por um dia. Ao voltar à forma original, um 1 em 1d6 custa 1 PV permanente."],
+  ["Tela do Pesadelo", "Arme a tela com uma ação padrão e 2 PE. O próximo toque dispara uma ilusão. Se falhar em Vontade (DT do ativador +5), o alvo sofre 4d6 de dano mental e repete o teste a cada rodada até resistir, enlouquecer ou a tela ser destruída."],
+  ["Vislumbre do Fim", "Use uma ação de movimento para analisar um ser visível. Os óculos estimam o tempo de vida de pessoas comuns. Para Marcados e criaturas, revelam a resistência mais baixa e as vulnerabilidades."],
+  ["Kit de Perícia", "Um conjunto de ferramentas necessárias para algumas perícias ou usos de perícias. Sem o kit, você sofre –5 no teste. Existe um kit de perícia para cada perícia que exige este item."],
+  ...[1, 2, 3, 4].map(circle => [`Selos Paranormais · ${circle}º círculo`, `Contém um ritual de ${circle}º círculo. Leia o selo em voz alta como ação padrão ou com o tempo do ritual, o que for maior. Se desconhecer o ritual, faça Ocultismo (CD 20 + custo em PE). O selo é consumido ao conjurar, dispensa componentes e mantém os riscos da conjuração.`]),
+]);
+
+export function inventoryItemDescription(item, catalogItem) {
+  let description = item.desc || "";
+  if (!item.custom && catalogItem?.desc && catalogItem.nome === item.nome) {
+    const previous = previousItemText.get(item.nome);
+    if (!description) description = catalogItem.desc;
+    else if (previous && description.startsWith(previous)) {
+      description = catalogItem.desc + description.slice(previous.length);
+    }
+  }
+  const withModifications = refreshUpgradeNotes(description, modificationSection,
     item.modificacoes || [], MOD_FULL_DESC, modificationLabel);
   return refreshUpgradeNotes(withModifications, curseSection, item.maldicoes || [], CURSE_FULL_DESC, curseLabel);
 }

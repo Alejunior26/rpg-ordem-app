@@ -159,6 +159,7 @@ export default function MissionLibrary({ missionId, missionName, manager, conten
             </div>}
           {manager && !active.gm_only && <button disabled={busy} className="ml-release" onClick={()=>void release(active)}>{active.released?'Recolher dos jogadores':'Entregar aos jogadores'}</button>}
           {manager && !active.gm_only && <MaterialDelivery missionId={missionId} material={active} disabled={busy} />}
+          {!manager && !active.gm_only && <MaterialDelivery missionId={missionId} material={active} disabled={busy} player />}
           {active.kind==='photo' && <button disabled={busy} onClick={()=>setBack(!back)}>{back?'Ver frente':'Virar fotografia'}</button>}
           {active.kind==='photo' && back?<div className="ml-verso"><small>{active.code} / VERSO</small><p>{active.body||'A.S.A. · Arquivo institucional · 2077'}</p></div>:<>
             {active.files.filter(f=>f.mime_type.startsWith('image/')).map(f=><MaterialImage key={f.id} file={f} title={active.title}/>)}

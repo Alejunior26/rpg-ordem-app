@@ -23,7 +23,7 @@ vi.mock('./lib/supabase',()=>({supabase:{
   rpc:(...args)=>fake.rpc(...args),
   channel:()=>({
     on(_type, spec, callback) { fake.characterEvents.push({spec,callback}); return this; },
-    subscribe(callback) { callback('SUBSCRIBED'); return this; },
+    subscribe(callback) { callback?.('SUBSCRIBED'); return this; },
   }),
   removeChannel:vi.fn(),
   from:(table)=>{
@@ -71,6 +71,18 @@ vi.mock('./lib/supabase',()=>({supabase:{
 beforeEach(()=>{ window.localStorage.clear(); fake.noCharacters=false;fake.noMissions=false;fake.independent=false;fake.twoCampaigns=false;fake.ownedCampaigns=0;fake.role='admin';fake.foreignPV=12;fake.characterEvents=[];fake.queries.length=0;fake.inserted.length=0;fake.covers.clear();fake.rpc.mockReset();fake.rpc.mockImplementation(async(name,args)=>({data:name==='asa_save_character'?{revision:args.p_expected_revision+1}:null,error:null}));});
 afterEach(()=>{cleanup();vi.restoreAllMocks();});
 describe('character switching in the real application',()=>{
+  it.each(['PGRST202','42501','network'])('handles combat check failure %s when opening a sheet locally',async code=>{
+    fake.rpc.mockImplementation(async name=>name==='asa_withdraw_other_combat_characters'
+      ? {error:{code}} : {data:null,error:null});
+    render(<App/>);
+    fireEvent.click((await screen.findAllByRole('button',{name:'Abrir ficha'}))[0]);
+    if(code==='PGRST202'){
+      expect(await screen.findByText('A.S.A. BIO-MONITOR')).toBeTruthy();
+    } else {
+      await screen.findAllByText(/Não foi possível conferir a ficha anterior/);
+      expect(screen.queryByText('A.S.A. BIO-MONITOR')).toBeNull();
+    }
+  });
   it('lets a player free a campaign slot after an explicit confirmation',async()=>{
     fake.role='player';
     fake.ownedCampaigns=10;
@@ -250,6 +262,8 @@ describe('character switching in the real application',()=>{
     await screen.findByText('Agent A');
     expect(screen.queryByText('Foreign Agent')).toBe(null);
     fireEvent.click(screen.getAllByRole('button',{name:'Abrir ficha'})[1]);
+    await waitFor(() => expect(fake.rpc).toHaveBeenCalledWith('asa_withdraw_other_combat_characters',
+      {p_character_id:'00000000-0000-4000-8000-000000000021'}));
     await waitFor(()=>expect(fake.rpc.mock.calls.some(([name,args])=>name==='asa_save_character'&&args.p_character_id.endsWith('21'))).toBe(true),{timeout:3000});
     const saveB=fake.rpc.mock.calls.filter(([name])=>name==='asa_save_character').at(-1)[1];
     expect(saveB.p_sheet.nomePersonagem).toBe('Agent B');expect(saveB.p_sheet.pvAtual).toBe(17);

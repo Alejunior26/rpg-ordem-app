@@ -21,7 +21,10 @@ beforeAll(async()=>{
     alter table storage.objects enable row level security;grant usage on schema storage to authenticated,anon;grant select,insert,delete on storage.objects to authenticated;
     create publication supabase_realtime;`);
   const names=readdirSync(new URL('./migrations/',import.meta.url)).sort();
-  for(const name of names) await db.exec(readFileSync(new URL(`./migrations/${name}`,import.meta.url),'utf8'));
+  for(const name of names) {
+    try { await db.exec(readFileSync(new URL(`./migrations/${name}`,import.meta.url),'utf8')); }
+    catch (error) { throw new Error(`${name}: ${error.message}`, { cause: error }); }
+  }
   if(!names.some(n=>n.endsWith('_mission_library.sql'))) await db.exec(readFileSync(new URL('./mission-library.pending.sql',import.meta.url),'utf8'));
   await db.exec(`insert into auth.users values('${gm}','gm@test.invalid'),('${a}','a@test.invalid'),('${b}','b@test.invalid');
     update profiles set role='admin' where id='${gm}';
@@ -40,6 +43,7 @@ it('starts new missions without a story pack or inherited materials',async()=>{
   expect(await as(gm,'select * from asa_mission_materials where mission_id=$1',[row.id])).toEqual([]);
   await expect(as(gm,"select asa_tabletop_install_catalog($1,'[]','[]')",[m2])).rejects.toThrow(/pack not enabled/);
 });
+
 it('lets campaign masters set a single cover, members read it, and removes it with the campaign', async () => {
   const [campaign] = await as(a, "insert into missions(name) values('Cover test') returning id");
   const first = 'data:image/webp;base64,AAAA';
@@ -66,7 +70,6 @@ it('lets campaign masters set a single cover, members read it, and removes it wi
   await as(a, 'select asa_delete_campaign($1)', [campaign.id]);
   expect((await db.query('select mission_id from asa_campaign_covers where mission_id=$1', [campaign.id])).rows).toEqual([]);
 });
-
 it('hides titles, bestiary, GM notes and file paths from players',async()=>{
   for(const table of ['asa_mission_materials','asa_mission_bestiary','asa_mission_material_notes','asa_mission_material_files']) expect(await as(a,`select * from ${table}`)).toEqual([]);
   expect(await as(a,"select name from storage.objects where bucket_id='asa-materials'")).toEqual([]);
@@ -216,12 +219,19 @@ it('keeps linked monster sheets private and accepts GM initiative for registered
     {userId:a,kind:'player',nome:'Agent',characterId:player,initiative:18},
     {userId:combatToken,kind:'monster',nome:'Sentinel',tokenId:token,initiative:0},
   ]);
-  state = await action(a,'TURN_DONE',{ userId:a,round:state.rodada },state.version);
+  await expect(action(a,'TURN_DONE',{ userId:a,characterId:outsider,round:state.rodada },state.version)).rejects.toThrow();
+  state = await action(a,'TURN_DONE',{ userId:a,characterId:player,round:state.rodada },state.version);
   await expect(action(gm,'SET_ORDER',{ order:[a,combatToken],initiative },state.version)).rejects.toThrow(/finish all turns/);
   state = await action(gm,'TURN_DONE',{ userId:combatToken,round:state.rodada },state.version);
   const next = await action(gm,'SET_ORDER',{ order:[a,combatToken],initiative },state.version);
   expect(next.rodada).toBe(state.rodada + 1);
   expect(next.turn_done_by).toEqual([]);
+  const second = id(205);
+  await db.query("insert into characters(id,owner_id,mission_id,name) values($1,$2,$3,'Second Agent')", [second,a,m1]);
+  await as(a,'select asa_withdraw_other_combat_characters($1)',[second]);
+  const remaining = await action(a,'READ');
+  expect(remaining.turn_order).toEqual([combatToken]);
+  expect(remaining.participants.map(entry => entry.userId)).toEqual([combatToken]);
 });
 
 it('delivers a private document and its file only to the chosen member', async () => {
@@ -294,7 +304,122 @@ it('allows only the master to move an assigned enemy and to move player tokens w
   const move = (user,token,x) => as(user, 'update asa_tabletop_tokens set x=$2 where id=$1 returning x', [token,x]);
   expect(await move(b,enemy,3)).toEqual([]);
   expect(await move(b,owned,3)).toEqual([{x:3}]);
+  const portrait = 'data:image/webp;base64,AAAA';
+  await expect(as(b,'select asa_set_tabletop_player_art($1,$2)',[enemy,portrait])).rejects.toThrow(/own token/);
+  await as(b,'select asa_set_tabletop_player_art($1,$2)',[owned,portrait]);
+  const [art] = await as(b,'select portrait,revision from asa_tabletop_player_art where token_id=$1',[owned]);
+  expect(art.portrait).toBe(portrait);
+  await as(b,'select asa_set_tabletop_player_art($1,$2)',[owned,'data:image/webp;base64,BBBB']);
+  const [updated] = await as(b,'select portrait,revision from asa_tabletop_player_art where token_id=$1',[owned]);
+  expect(updated.revision).not.toBe(art.revision);
+  await as(gm,'update asa_tabletop_tokens set visible=false where id=$1',[owned]);
+  expect(await as(a,'select portrait from asa_tabletop_player_art where token_id=$1',[owned])).toEqual([]);
+  await as(gm,'update asa_tabletop_tokens set visible=true where id=$1',[owned]);
   await as(gm,'update asa_tabletop_scenes set allow_player_moves=false where id=$1',[scene]);
   await expect(move(b,owned,4)).rejects.toThrow(/paused/);
   expect(await move(gm,owned,4)).toEqual([{x:4}]);
+});
+
+it('reveals only opted-in portraits and lets a player pass on a document they received', async () => {
+  const campaign = id(900), document = id(901), sheet = id(902), portrait = 'data:image/png;base64,AAAA';
+  await as(gm, "insert into missions(id,name) values($1,'Introductions')", [campaign]);
+  await db.query('insert into asa_mission_members(mission_id,user_id) values($1,$2),($1,$3)', [campaign,a,b]);
+  await db.query("insert into characters(id,owner_id,mission_id,name,sheet_json) values($1,$2,$3,'Hidden agent',$4)",
+    [sheet,b,campaign,{portrait}]);
+  const introductions = user => as(user, 'select * from asa_campaign_introductions($1)', [campaign]);
+  expect(await introductions(a)).toEqual([]);
+  expect(await introductions(b)).toEqual([{id:sheet,name:'Hidden agent',portrait,own:true,revealed:false}]);
+  await expect(as(a, 'select asa_set_character_introduction($1,$2,true)', [campaign,sheet])).rejects.toThrow(/own linked/);
+  await as(gm, "insert into asa_mission_materials(id,mission_id,code,title,gm_only) values($1,$2,'D900','Personal note',false)", [document,campaign]);
+  const share = () => as(a,'select asa_player_share_document($1,$2,$3)',[campaign,document,b]);
+  await expect(share()).rejects.toThrow(/unavailable/);
+  await as(gm,'insert into asa_material_recipients values($1,$2,$3)',[campaign,document,a]);
+  expect(await as(a,'select label from asa_player_document_recipients($1,$2)',[campaign,document])).toEqual([{label:'Jogador 1'}]);
+  await share();
+  expect(await as(b,'select id from asa_player_materials($1)',[campaign])).toEqual([{id:document}]);
+  await as(b,'select asa_set_character_introduction($1,$2,true)',[campaign,sheet]);
+  expect(await introductions(a)).toEqual([{id:sheet,name:'Hidden agent',portrait,own:false,revealed:true}]);
+  await as(b,'select asa_set_character_introduction($1,$2,false)',[campaign,sheet]);
+  expect(await introductions(a)).toEqual([]);
+});
+
+it('applies a physical Cicatrização roll to the chosen sheet once', async () => {
+  const campaign = id(910), caster = id(911), target = id(912), receipt = id(913);
+  await as(gm, "insert into missions(id,name) values($1,'Healing')", [campaign]);
+  await db.query('insert into asa_mission_members(mission_id,user_id) values($1,$2),($1,$3)',[campaign,a,b]);
+  await db.query("insert into characters(id,owner_id,mission_id,name,sheet_json) values ($1,$2,$3,'Caster','{}'),($4,$5,$3,'Target','{\"pvAtual\":6}')",
+    [caster,a,campaign,target,b]);
+  await as(b,'select asa_set_character_introduction($1,$2,true)',[campaign,target]);
+  const enqueue = result => as(a,"select asa_queue_ritual_heal($1,$2,$3,$4,'basico',$5)",[receipt,campaign,caster,target,result]);
+  await expect(enqueue(12)).rejects.toThrow(/invalid ritual/);
+  await as(a,"insert into asa_combat_log(mission_id,personagem,acao,rodada) values ($1,'Caster',$2,1)",
+    [campaign,`Conjurou Cicatrização (BASICO) em Target. [cura:${receipt}:${target}:12]`]);
+  await expect(enqueue(25)).rejects.toThrow(/invalid ritual/);
+  await enqueue(12);
+  await enqueue(12);
+  expect(await as(a,'select asa_pending_ritual_heal($1)',[target])).toEqual([{asa_pending_ritual_heal:false}]);
+  const apply = revision => as(b,"select sheet_json->>'pvAtual' as pv, revision from asa_apply_ritual_heals($1,$2,20)",[target,revision]);
+  const [healed] = await apply(0);
+  expect(healed).toMatchObject({pv:'20',revision:1});
+  expect(await apply(1)).toEqual([{pv:null,revision:null}]);
+});
+
+it('registers a buff with the cast, commissions the target to choose the attribute, and ends scene effects only as master', async () => {
+  const campaign = id(930), caster = id(931), target = id(932);
+  await as(gm, "insert into missions(id,name) values($1,'Buff test')", [campaign]);
+  await db.query('insert into asa_mission_members(mission_id,user_id) values($1,$2),($1,$3)',[campaign,a,b]);
+  await db.query("insert into characters(id,owner_id,mission_id,name) values ($1,$2,$3,'Caster'),($4,$5,$3,'Target')",
+    [caster,a,campaign,target,b]);
+  await as(a,"select asa_combat_action($1,'READ')",[campaign]);
+  const log = (ritual, form, targets, choice = '') => as(a,
+    "insert into asa_combat_log(mission_id,personagem,acao,rodada) values($1,'Caster',$2,1) returning id",
+    [campaign,`Conjurou ${ritual} (${form}) em Target. [buff:${caster}:${targets.join(',')}:${choice}]`]);
+  await expect(log('Aprimorar Físico','BASICO',[id(999)],'AGI')).rejects.toThrow(/eligible character/);
+  expect(await as(a,'select name from asa_ritual_buff_targets($1) where id=$2',[campaign,target]))
+    .toEqual([{name:'Aliado 2'}]);
+  await as(b,'select asa_set_character_introduction($1,$2,true)',[campaign,target]);
+  await expect(log('Embaralhar','BASICO',[target])).rejects.toThrow(/only affect its caster/);
+  const [cast] = await log('Aprimorar Físico','DISCENTE',[target],'AGI');
+  const [effect] = await as(b,'select * from asa_ritual_effects where log_id=$1',[cast.id]);
+  expect(effect).toMatchObject({target_id:target,ritual:'Aprimorar Físico',form:'discente',choice:''});
+  await expect(as(a,"select asa_update_ritual_effect($1,$2,'attribute','FOR')",[cast.id,target])).rejects.toThrow(/not allowed/);
+  await as(b,"select asa_update_ritual_effect($1,$2,'attribute','FOR')",[cast.id,target]);
+  await expect(as(b,"select asa_update_ritual_effect($1,$2,'attribute','AGI')",[cast.id,target])).rejects.toThrow(/not allowed/);
+  await log('Coincidência Forçada','DISCENTE',[caster,target]);
+  expect(await as(b,'select ritual,choice from asa_ritual_effects where target_id=$1 order by log_id',[target]))
+    .toEqual([{ritual:'Aprimorar Físico',choice:'FOR'},{ritual:'Coincidência Forçada',choice:''}]);
+  const [loan] = await log('Canalizar o Medo','BASICO',[target],'Embaralhar|1|Energia');
+  const castBorrowed = () => as(b,"insert into asa_combat_log(mission_id,personagem,acao,rodada) values($1,'Target',$2,1)",
+    [campaign,`Conjurou Embaralhar (BASICO) em a si mesmo. [borrow:${loan.id}:${target}] [buff:${target}:${target}:]`]);
+  await castBorrowed();
+  await expect(castBorrowed()).rejects.toThrow(/borrowed ritual no longer available/);
+  expect(await as(a,'select ended from asa_ritual_effects where log_id=$1',[loan.id])).toEqual([{ended:true}]);
+  await expect(as(b,'select asa_end_scene_ritual_effects($1)',[campaign])).rejects.toThrow(/master required/);
+  await as(gm,'select asa_end_scene_ritual_effects($1)',[campaign]);
+  expect(await as(b,'select ritual from asa_ritual_effects where target_id=$1 and not ended',[target])).toEqual([]);
+});
+
+it('lets only the master close an active combat, preserving logs and allowing a fresh initiative', async () => {
+  const campaign=id(940), character=id(941);
+  await as(gm,"insert into missions(id,name) values($1,'Closing combat')",[campaign]);
+  await db.query('insert into asa_mission_members(mission_id,user_id) values($1,$2)',[campaign,a]);
+  await db.query("insert into characters(id,owner_id,mission_id,name) values($1,$2,$3,'Agent')",[character,a,campaign]);
+  const action=async(user,event,payload={},version=null)=>
+    (await as(user,'select * from asa_combat_action($1,$2,$3,$4)',[campaign,event,payload,version]))[0];
+  const close=(user,version)=>as(user,'select * from asa_end_combat($1,$2)',[campaign,version]);
+  let state=await action(a,'READ');
+  state=await action(a,'JOIN',{userId:a,characterId:character},state.version);
+  state=await action(gm,'SET_ORDER',{order:[a],initiative:{[a]:11}},state.version);
+  await as(a,"insert into asa_combat_log(mission_id,personagem,acao,rodada) values($1,'Agent','Previous action',1)",[campaign]);
+  await expect(close(a,state.version)).rejects.toThrow(/master required/);
+  await expect(close(gm,state.version-1)).rejects.toThrow(/combat changed/);
+  const [ended]=await close(gm,state.version);
+  expect(ended).toMatchObject({rodada:1,participants:[],turn_order:[],turn_done_by:[],turn_effort:{},reset_at:state.reset_at});
+  expect(ended.ended_at).toBeTruthy();
+  expect(await as(gm,'select acao from asa_combat_log where mission_id=$1 order by id',[campaign]))
+    .toEqual([{acao:'Previous action'},{acao:'Combate encerrado pelo mestre.'}]);
+  await expect(action(gm,'ROUND_RESET',{},ended.version)).rejects.toThrow(/finish all turns/);
+  const next=await action(a,'JOIN',{userId:a,characterId:character},ended.version);
+  expect(next.rodada).toBe(1);
+  expect(next.participants).toHaveLength(1);
 });

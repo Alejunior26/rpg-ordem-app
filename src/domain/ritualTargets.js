@@ -48,3 +48,107 @@ export function ritualItemTarget(ritual, form) {
 
 export const ritualAttackWeapon = (ritual, form) =>
   ritual.nome === "Decadência" && form === "discente" ? { label: "Arma do ataque corpo a corpo", accepts: melee } : null;
+
+const baseCommands = ["Fuja", "Largue", "Pare", "Sente-se", "Venha"];
+const modes = {
+  "Alterar Destino": ["Teste de resistência", "Defesa contra um ataque"],
+  "Alterar Memória": ["Alterar detalhes", "Apagar memórias"],
+  "Chamas do Caos": ["Chamejar", "Esquentar", "Extinguir", "Modelar"],
+  "Invadir Mente": ["Rajada Mental", "Ligação Telepática"],
+  "Polarização Caótica": ["Atrair", "Repelir"],
+  "Sopro do Caos": ["Ascender", "Sopro", "Vento"],
+  "Transfigurar Água": ["Congelar", "Derreter", "Enchente na área", "Enchente na embarcação", "Evaporar", "Partir"],
+  "Transfigurar Terra": ["Amolecer", "Modelar", "Solidificar"],
+  "Vidência": ["Sabe o mínimo (+10)", "Algumas informações (+5)", "Conhece bem (+0)", "Pertence pessoal (−5)", "Parte do corpo (−10)"],
+};
+const details = {
+  "Alterar Memória": "Memória afetada",
+  "Controle Mental": "Ordem que os alvos devem cumprir",
+  "Distorcer Aparência": "Aparência escolhida",
+  "Flagelo de Sangue": "Ordem gravada na marca",
+  "Salto Fantasma": "Destino do salto",
+  Teletransporte: "Destino do teletransporte",
+  "Tecer Ilusão": "Ilusão criada",
+};
+export const ritualChoiceDetail = ritual => details[ritual.nome] || "";
+const creature = { label: "Alvo do ritual", creatures: true, sceneOnly: true };
+const scene = label => ({ label, sceneOnly: true, sceneTarget: true });
+const self = { ...creature, personOnly: "self", defaultSelf: true };
+
+export function ritualModes(ritual, form) {
+  if (ritual.nome === "Perturbação") {
+    return [...baseCommands, ...(form !== "basico" ? ["Sofra"] : []), ...(form === "verdadeiro" ? ["Ataque"] : [])];
+  }
+  if (ritual.nome === "Chamas do Caos" && form !== "basico") return [];
+  if (ritual.nome === "Polarização Caótica" && form !== "basico") return [];
+  return modes[ritual.nome] || [];
+}
+
+export function configuredRitualTarget(ritual, form, mode) {
+  const advanced = form !== "basico";
+  const trueForm = form === "verdadeiro";
+  switch (ritual.nome) {
+    case "Chamas do Caos":
+      if (advanced) return scene("Local das chamas");
+      if (mode === "Chamejar") return { label: "Arma corpo a corpo", accepts: melee };
+      if (mode === "Esquentar") return { label: "Objeto que será aquecido" };
+      return scene("Chama na cena");
+    case "Invadir Mente":
+      return { ...creature, buffAllies: true, max: trueForm ? 5 : mode === "Ligação Telepática" && !advanced ? 2 : 1,
+        min: mode === "Ligação Telepática" && !advanced ? 2 : 1 };
+    case "Sopro do Caos":
+      return mode === "Ascender" ? { label: "Ser ou objeto a erguer", creatures: true } : scene("Área do vento");
+    case "Transfigurar Água":
+      return scene(mode === "Enchente na embarcação" ? "Embarcação" : "Corpo d’água");
+    case "Transfigurar Terra":
+      return scene("Área ou material a transfigurar");
+    case "Transfusão Vital":
+      return { ...creature, buffAllies: true };
+    case "Controle Mental":
+      return { ...creature, max: trueForm ? 10 : advanced ? 5 : 1 };
+    case "Cicatrização":
+      return { ...creature, max: trueForm ? 8 : 1, defaultSelf: true };
+    case "Desacelerar Impacto":
+      return { ...ritualItemTarget(ritual, form), max: trueForm ? 100 : 10, itemSpaces: trueForm ? 100 : 10,
+        onlyItemsTogether: !trueForm };
+    case "Definhar":
+      return { ...creature, max: trueForm ? 5 : 1, defaultSelf: true };
+    case "Âncora Temporal":
+    case "Ferver Sangue":
+      return { ...creature, max: trueForm ? 8 : 1, defaultSelf: true };
+    case "Eco Espiral":
+      return { ...creature, max: advanced ? 5 : 1, defaultSelf: true };
+    case "Eletrocussão":
+      return form === "discente" ? scene("Direção da linha elétrica")
+        : { ...ritualItemTarget(ritual, form), max: trueForm ? 8 : 1 };
+    case "Compreensão Paranormal":
+      return trueForm ? self : { ...ritualItemTarget(ritual, form), max: advanced ? 8 : 1 };
+    case "Luz":
+      return form === "discente" ? { ...scene("Posição da primeira esfera"), max: 4 } : null;
+    case "Polarização Caótica":
+      if (!advanced) return mode === "Atrair" ? { label: "Objeto metálico para atrair (até 2 espaços)", accepts: item => fitsSpaces(item, 2) } : self;
+      return { ...ritualItemTarget(ritual, form), max: form === "discente" ? 10 : 1, itemSpaces: 10 };
+    case "Perturbação":
+      return { ...creature, max: trueForm && mode !== "Ataque" ? 5 : 1 };
+    case "Salto Fantasma":
+      return trueForm ? { ...creature, companion: true, defaultSelf: true, max: 3 } : self;
+    case "Nuvem de Cinzas":
+      return { ...scene("Centro da nuvem"), creatures: form === "discente", buffAllies: form === "discente", max: form === "discente" ? 8 : 1 };
+    case "Teletransporte":
+      return { ...creature, max: 5 };
+    case "Decadência":
+      return trueForm ? self : null;
+    case "Consumir Manancial":
+      return self;
+    default:
+      return null;
+  }
+}
+
+export function defaultRitualTarget(ritual) {
+  if (/^voc[eê]$/i.test(ritual.alvo || "")) return self;
+  if (/^(?:nuvem|esfera|explosão|área|círculo|emanação|ilusão|buraco negro|\d+ cubos)\b/i.test(ritual.alvo || "")) {
+    return ritual.alcance === "Pessoal" ? self : scene("Local do efeito");
+  }
+  return null;
+}

@@ -8,13 +8,14 @@ const fields = [
   { key: "movement", label: "Deslocamento atual (m)", step: 1.5 },
 ];
 
-export default function MonsterTokenSheet({ token, entries, combat, onLogAction }) {
+export default function MonsterTokenSheet({ token, entries, combat, onLogAction, onRemove }) {
   const [link, setLink] = useState(null);
   const [chosenId, setChosenId] = useState("");
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState("");
   const [readFailed, setReadFailed] = useState(false);
   const [draft, setDraft] = useState({});
+  const [offerRemoval, setOfferRemoval] = useState(false);
   const chosen = entries.find(monster => monster.id === chosenId);
   const combatId = `monster:${token.id}`;
   const enrolled = combat?.state?.participants?.some(participant => participant.userId === combatId);
@@ -48,6 +49,7 @@ export default function MonsterTokenSheet({ token, entries, combat, onLogAction 
         return;
       }
       setLink(data);
+      if (values.hp === 0 && link?.hp > 0) setOfferRemoval(true);
       setDraft(previous => Object.fromEntries(Object.entries(previous).filter(([key]) => !(key in values))));
     } catch {
       setError("Falha de conexão ao salvar a ficha.");
@@ -96,6 +98,14 @@ export default function MonsterTokenSheet({ token, entries, combat, onLogAction 
         {enrolled ? "Já está no combate" : "Adicionar token ao combate"}
       </button>}
       {combat?.error && <p role="alert">{combat.error}</p>}
+      {offerRemoval && <div role="alert">
+        <p>{token.name} chegou a 0 PV. Retirar o token do mapa?</p>
+        <button type="button" disabled={disabled} onClick={async () => {
+          if (await onRemove?.(token)) setOfferRemoval(false);
+          else setError("Não foi possível retirar o token.");
+        }}>Retirar token</button>
+        <button type="button" onClick={() => setOfferRemoval(false)}>Manter token</button>
+      </div>}
       <MonsterSheet monster={link.sheet} onLogAction={onLogAction && (action => onLogAction({ nome: token.name }, action))} />
     </>}
   </div>;

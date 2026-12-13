@@ -2,6 +2,16 @@ import { tokenIsVisible } from './tabletop';
 
 const isPlayer = (p) => p?.kind === 'player' && !/^(npc|monster):/.test(p.userId || '');
 
+export function combatEncounterTime(state) {
+  return state?.ended_at && Date.parse(state.ended_at) >= Date.parse(state.reset_at)
+    ? state.ended_at : state?.reset_at || '';
+}
+
+export function combatHasEnded(state) {
+  return Boolean(state?.ended_at && combatEncounterTime(state) === state.ended_at &&
+    !state.participants?.length && !state.turn_order?.length);
+}
+
 export function participantToken(participant, scene, tokens, privileged) {
   if (!participant || !scene) return null;
   if (participant.kind === 'monster' && participant.tokenId)

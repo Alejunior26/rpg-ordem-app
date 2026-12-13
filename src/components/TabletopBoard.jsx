@@ -1,4 +1,5 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from "react";
+import { safePortrait } from "./CampaignIntroductions";
 import {
   canMoveToken,
   canSelectToken,
@@ -23,6 +24,8 @@ function BoardContent({
   busy = false,
   selectedId,
   activeTokenId,
+  enemyMarkers = {},
+  aimTargets, onAim,
   tokenArtScale = 2.5,
   onSelect = () => {},
   onInspect,
@@ -93,6 +96,7 @@ function BoardContent({
       pointerId: event.pointerId,
       type,
       token,
+      inspect: token && selectedId === token.id,
       start,
       offset: token ? { x: start.x - token.x, y: start.y - token.y } : null,
     };
@@ -139,7 +143,7 @@ function BoardContent({
         );
         if (next.x !== g.token.x || next.y !== g.token.y)
           await onMove?.(g.token, next);
-        else if (Math.hypot(end.x - g.start.x, end.y - g.start.y) < 0.25)
+        else if (g.inspect && Math.hypot(end.x - g.start.x, end.y - g.start.y) < 0.25)
           onInspect?.(g.token);
       }
       if (g.type === "fog") await onFog?.(fogRectangle(g.start, end, scene));
@@ -163,7 +167,7 @@ function BoardContent({
     if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
       onSelect(token.id);
-      onInspect?.(token);
+      if (selectedId === token.id) onInspect?.(token);
       return;
     }
     if (
@@ -313,7 +317,8 @@ function BoardContent({
         const p = draft?.id === token.id ? draft : token,
           selectable = canSelectToken(token, userId, manager, preview),
           movable = canMoveToken(token, scene, userId, manager, preview),
-          image = images[token.image_path] || token.image_url;
+          image = (token.kind === "player" && safePortrait(token.asa_tabletop_player_art?.portrait)) ||
+            images[token.image_path] || token.image_url;
         const selected = selectable && selectedId === token.id;
         const foot = token.size * CELL / 2;
         const artHeight = token.size * CELL * Math.max(1, Math.min(4, Number(tokenArtScale) || 2.5));
@@ -339,13 +344,15 @@ function BoardContent({
             onClick={selectable ? (e) => {
               e.stopPropagation();
               onSelect(token.id);
-              if ((!movable || e.detail === 0) && tool === "move") onInspect?.(token);
+              if (selected && (!movable || e.detail === 0) && tool === "move") onInspect?.(token);
             } : undefined}
             onPointerDown={selectable ? (e) => {
               if (tool !== "move") return;
               e.stopPropagation();
-              onSelect(token.id);
-              if (movable) capture(e, "token", token);
+              if (movable) {
+                capture(e, "token", token);
+                onSelect(token.id);
+              }
             } : undefined}
             onKeyDown={selectable ? (e) => keyMove(e, token) : undefined}
           >
@@ -402,8 +409,22 @@ function BoardContent({
             >
               {token.name.slice(0, 24)}
             </text>}
+            {enemyMarkers[token.id] && <text x={foot} y={foot + 7} textAnchor="middle"
+              fill="#fff" stroke="#080a14" strokeWidth="4" paintOrder="stroke"
+              fontSize={CELL * 0.28} fontWeight="bold" pointerEvents="none">
+              {enemyMarkers[token.id]}
+            </text>}
           </g>
         );
+      })}
+      {aimTargets?.map(({ value, label }) => {
+        const token = tokens.find(t => value === "enemy:" + t.id);
+        if (!token || token.deleted || !tokenIsVisible(token, scene, tokens)) return null;
+        return <circle key={value} className="turn-aim" role="button" tabIndex={0} aria-label={"Mirar em " + label}
+          cx={(token.x + token.size / 2) * CELL} cy={(token.y + token.size / 2) * CELL}
+          r={token.size * CELL * 0.55} onPointerDown={e => e.stopPropagation()}
+          onClick={e => { e.stopPropagation(); onAim(value); }}
+          onKeyDown={e => { if (["Enter", " "].includes(e.key)) { e.preventDefault(); onAim(value); } }} />;
       })}
       {(scene.fog || []).map((f, i) => (
         <rect

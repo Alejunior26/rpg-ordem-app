@@ -17,21 +17,35 @@ const empty = {
   error: "",
 };
 export function useTabletop(missionId, userId, manager, playerView = false) {
+  const artUnavailable = useRef(false);
   const [data, setData] = useState(empty);
   const [busy, setBusy] = useState(false);
   const scope = useRef(null),
+    artCache = useRef(new Map()),
     channelRef = useRef(null),
     request = useRef(0),
     working = useRef(false);
   const key = `${missionId}:${userId}:${manager}:${playerView}`;
   if (scope.current !== key) {
     scope.current = key;
+    artCache.current.clear();
     request.current++;
   }
   const refresh = useCallback(async () => {
     if (!missionId) return;
     const ticket = ++request.current;
     try {
+      const readTokens = columns => supabase.from("asa_tabletop_tokens")
+        .select(columns).eq("mission_id", missionId).eq("deleted", false);
+      async function loadTokens() {
+        if (artUnavailable.current) return readTokens("*");
+        const result = await readTokens("*, asa_tabletop_player_art(revision)");
+        // Older deployments lack the optional portrait relation.
+        if (!["PGRST200", "PGRST205", "42P01", "42703"].includes(result.error?.code)) return result;
+        const base = await readTokens("*");
+        if (!base.error) artUnavailable.current = true;
+        return base;
+      }
       const results = await Promise.all([
         supabase
           .from("asa_tabletop_rooms")
@@ -43,11 +57,7 @@ export function useTabletop(missionId, userId, manager, playerView = false) {
           .select("*")
           .eq("mission_id", missionId)
           .order("updated_at", { ascending: false }),
-        supabase
-          .from("asa_tabletop_tokens")
-          .select("*")
-          .eq("mission_id", missionId)
-          .eq("deleted", false),
+        loadTokens(),
         manager
           ? supabase
               .from("asa_tabletop_assets")
@@ -66,6 +76,13 @@ export function useTabletop(missionId, userId, manager, playerView = false) {
         return scene && token.visible && (tokenIsVisible(token, scene, tokenRows)
           || (token.owner_id === userId && !tokenInFog(token, scene.fog)));
       }) : tokenRows;
+      const cache = artCache.current;
+      const portraitTokens = (tokens || []).filter(token => token.asa_tabletop_player_art?.revision);
+      const currentArt = new Map(portraitTokens.map(token => [token.id, token.asa_tabletop_player_art.revision]));
+      const cachedTokens = (tokens || []).map(token => {
+        const art = cache.get(token.id);
+        return art && art.revision === currentArt.get(token.id) ? { ...token, asa_tabletop_player_art: art } : token;
+      });
       const allPaths = [
         ...(scenes || []).map((s) => s.map_path),
         ...(tokens || []).map((t) => t.image_path),
@@ -84,21 +101,37 @@ export function useTabletop(missionId, userId, manager, playerView = false) {
         (path) => !catalogImage(path) || urgent.has(path),
       );
       if (scope.current !== key || ticket !== request.current) return;
+      for (const id of cache.keys()) if (!currentArt.has(id)) cache.delete(id);
+      const missingArt = portraitTokens.filter(token => cache.get(token.id)?.revision !== currentArt.get(token.id));
       // Apply movement locks and removals as soon as the rows arrive.
       setData(previous => ({
         key,
         room,
         scenes: scenes || [],
-        tokens: tokens || [],
+        tokens: cachedTokens,
         assets: assets || [],
         images: Object.fromEntries(Object.entries(previous.key === key ? previous.images : {})
           .filter(([path]) => allPaths.includes(path))),
         loading: false,
         error: "",
       }));
-      const images = await resolveTabletopImages(paths, key);
-      if (scope.current === key && ticket === request.current)
-        setData(previous => ({ ...previous, images: { ...previous.images, ...images } }));
+      const [images, portraits] = await Promise.all([
+        resolveTabletopImages(paths, key),
+        missingArt.length ? supabase.from("asa_tabletop_player_art").select("token_id,revision,portrait")
+          .in("token_id", missingArt.map(token => token.id)) : { data: [] },
+      ]);
+      if (scope.current === key && ticket === request.current) {
+        for (const art of portraits.data || []) {
+          if (currentArt.get(art.token_id) === art.revision) cache.set(art.token_id, art);
+        }
+        setData(previous => {
+          const withArt = previous.tokens.map(token => {
+            const art = cache.get(token.id);
+            return art && art.revision === currentArt.get(token.id) ? { ...token, asa_tabletop_player_art: art } : token;
+          });
+          return { ...previous, tokens: withArt, images: { ...previous.images, ...images } };
+        });
+      }
     } catch {
       if (scope.current === key && ticket === request.current)
         setData((prev) => ({
@@ -271,6 +304,8 @@ export function useTabletop(missionId, userId, manager, playerView = false) {
       }),
     updateScene: (row, patch) => update("asa_tabletop_scenes", row, patch),
     updateToken: (row, patch) => update("asa_tabletop_tokens", row, patch),
+    setOwnTokenArt: (tokenId, portrait) =>
+      run(() => supabase.rpc("asa_set_tabletop_player_art", { p_token_id: tokenId, p_portrait: portrait })),
     hideScene: () =>
       data.room &&
       update("asa_tabletop_rooms", data.room, { active_scene_id: null }),

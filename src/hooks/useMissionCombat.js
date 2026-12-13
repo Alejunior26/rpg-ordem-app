@@ -3,6 +3,9 @@ import { supabase } from '../lib/supabase';
 
 const PAGE = 100;
 const mergeLogs = (rows) => [...new Map(rows.map((row) => [row.id, row])).values()]
+  .map(row => row.acao?.includes("[") ? {
+    ...row, acao: row.acao.replace(/ \[(?:cura|buff|borrow):[^\]]+\]/g, ""),
+  } : row)
   .sort((a, b) => Number(b.id) - Number(a.id));
 const empty = { state: null, logs: [], error: '', busy: false, logBusy: false, historyBusy: false, hasMoreLogs: false };
 
@@ -65,16 +68,22 @@ export function useMissionCombat(missionId) {
     if (!missionId || !live() || !scope.state || scope.running) return false;
     scope.running = true; patch({ busy: true });
     try {
-      const { data, error } = await supabase.rpc('asa_combat_action', {
-        p_mission_id: missionId, p_event: event, p_payload: payload, p_expected_version: scope.state.version,
-      });
+      const scopeParams = { p_mission_id: missionId, p_expected_version: scope.state.version };
+      const { data, error } = event === 'END'
+        ? await supabase.rpc('asa_end_combat', scopeParams)
+        : await supabase.rpc('asa_combat_action', { ...scopeParams, p_event: event, p_payload: payload });
       if (!live()) return false;
       if (error) {
         await refresh();
-        patch({ error: error.code === '40001' ? 'A mesa mudou. Confira o turno atualizado e tente novamente.' : 'A ação não foi concluída. Confira sua vez, permissões e conexão.' });
+        const missingEnd = event === 'END' && error.code === 'PGRST202';
+        const missingLeave = event === 'LEAVE' && error.message?.includes('unsupported combat event');
+        patch({ error: missingEnd ? 'O banco da campanha precisa ser atualizado para encerrar o combate. A iniciativa foi mantida.'
+          : missingLeave ? 'O banco da campanha precisa ser atualizado para trocar a ficha em combate. A ficha anterior continua na iniciativa.'
+          : error.code === '40001' ? 'A mesa mudou. Confira o turno atualizado e tente novamente.' : 'A ação não foi concluída. Confira sua vez, permissões e conexão.' });
         return false;
       }
       accept(data); patch({ error: '' });
+      if (event === 'END') void refresh();
       return true;
     } catch {
       patch({ error: 'A ação não foi confirmada. Reconecte o combate antes de tentar novamente.' });

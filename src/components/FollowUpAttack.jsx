@@ -1,22 +1,24 @@
 import { useState } from "react";
 
-export default function FollowUpAttack({ firearms, errorFor, useAbility, busy, error, voiceMode }) {
+export default function FollowUpAttack({ firearms, targets = [], errorFor, useAbility, busy, error, voiceMode }) {
   const [weapon, setWeapon] = useState("");
   const [target, setTarget] = useState("");
+  const [targetId, setTargetId] = useState("");
   const [attacks, setAttacks] = useState("1");
   const [hit, setHit] = useState(false);
   const [chain, setChain] = useState(false);
   const [finished, setFinished] = useState(false);
   const count = Number(attacks);
   const weaponName = firearms.find(item => String(item.id) === weapon)?.nome;
-  const valid = Number.isInteger(count) && count >= 1 && count <= 499 && Boolean(weaponName && target.trim());
+  const targetName = targetId ? targets.find(entry => entry.value === targetId)?.label || "" : target.trim();
+  const valid = Number.isInteger(count) && count >= 1 && count <= 499 && Boolean(weaponName && targetName);
   const cost = valid ? 2 * count : 0;
   const reason = valid && !finished ? errorFor(cost, false) : "";
 
   async function submit(event) {
     event.preventDefault();
     if (finished || !hit || !valid || reason || busy) return;
-    if (await useAbility("Segurar o Gatilho", cost, `Ataque adicional com ${weaponName} contra ${target.trim()}`, false)) {
+    if (await useAbility("Segurar o Gatilho", cost, `Ataque adicional com ${weaponName} contra ${targetName}`, false)) {
       setChain(true);
       setAttacks(String(count + 1));
       setHit(false);
@@ -33,9 +35,15 @@ export default function FollowUpAttack({ firearms, errorFor, useAbility, busy, e
             {firearms.map(item => <option key={item.id} value={item.id}>{item.nome}</option>)}
           </select>
         </label>
-        <label>Alvo do ataque
+        {targets.length > 0 && <label>Token do alvo
+          <select value={targetId} disabled={busy || chain} onChange={event => { setTargetId(event.target.value); setHit(false); }}>
+            <option value="">Outro alvo na cena</option>
+            {targets.map(entry => <option key={entry.value} value={entry.value}>{entry.label}</option>)}
+          </select>
+        </label>}
+        {!targetId && <label>Alvo do ataque
           <input value={target} maxLength={100} disabled={busy || chain} onChange={event => { setTarget(event.target.value); setHit(false); }} />
-        </label>
+        </label>}
         <label>Ataques já feitos no turno
           <input type="number" min="1" max="499" value={attacks} disabled={busy || chain}
             onChange={event => { setAttacks(event.target.value); setHit(false); }} />

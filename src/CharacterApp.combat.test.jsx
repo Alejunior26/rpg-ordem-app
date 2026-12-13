@@ -10,7 +10,7 @@ const scene = { id: 'scene', columns: 24, rows: 18, fog: [], grid_visible: true,
 const ritualKnife = { id: 71, nome: 'Faca', grupo: 'Armas Corpo a Corpo', cat: 0, espacos: 1 };
 const component = (elemento, id = 72) => ({ id, nome: 'Componentes Ritualísticos', elemento, cat: 0, espacos: 1 });
 vi.mock('./auth/AuthProvider', () => ({useAuth: () => ({user: fake.user, role: fake.role, loading: false, signOut: vi.fn()})}));
-vi.mock('./hooks/useTabletop', () => ({ useTabletop: () => ({ scenes: [scene], tokens: [], images: {}, assets: [], room: {active_scene_id:'scene'}, loading: false, busy: false }) }));
+vi.mock('./hooks/useTabletop', () => ({ useTabletop: () => ({ scenes: [scene], tokens: fake.tokens, images: {}, assets: [], room: {active_scene_id:'scene'}, loading: false, busy: false }) }));
 vi.mock('./lib/supabase', () => ({supabase: {
   rpc: (...args) => fake.rpc(...args),
   channel: (name) => { const ch = {name, handlers: [], on(event, config, handler) {this.handlers.push({event, config, handler}); return this;}, subscribe() {return this;} }; fake.channels.push(ch); return ch; },
@@ -40,6 +40,7 @@ vi.mock('./lib/supabase', () => ({supabase: {
   },
 }}));
 beforeEach(() => {
+  fake.tokens = [];
   window.localStorage.clear(); fake.role='player'; fake.sheet={}; fake.channels=[]; fake.logs=[]; fake.logError=null; fake.noCharacters=false; fake.independent=false; fake.contentPack='generic'; fake.bestiary=[]; fake.profiles=[]; fake.characterOwner=null; fake.missionCreator=null; fake.combatTurns=true; fake.createdMission=null; fake.missingCombatColumn=false;
   fake.state={mission_id:missionId,version:1,rodada:3,participants:[],turn_order:[],turn_index:0,turn_done_by:[],reset_at:'2026-01-01'};
   fake.rpc.mockReset(); fake.rpc.mockImplementation(async(name,p)=>{
@@ -65,6 +66,26 @@ it('creates a campaign with voice combat when selected', async () => {
   await screen.findByRole('heading', { name: 'Arquivo Fantasma' });
   expect(screen.getByRole('button', { name: 'Abrir mesa como mestre' })).toBeTruthy();
   expect(fake.createdMission).toMatchObject({ name: 'Arquivo Fantasma', combat_turns_enabled: false });
+});
+
+it('keeps the sheet photo separate from the saved PNG token and rejects a JPEG token upload', async () => {
+  const image = 'data:image/png;base64,AAAA';
+  fake.sheet = { portrait: image, tokenImage: image };
+  render(<App />);
+  await screen.findByRole('heading', { name: 'Agent A' });
+  fireEvent.click(screen.getByText('Abrir ficha'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Personagem' }));
+  const profile = within(screen.getByRole('region', { name: 'Perfil do personagem' }));
+  expect(profile.getByAltText('Token de Agent A').getAttribute('src')).toBe(image);
+  const upload = profile.getByLabelText('Imagem do token do personagem');
+  expect(upload.accept).toBe('image/png,.png');
+  fireEvent.change(upload, { target: { files: [new File(['fake'], 'token.jpeg', { type: 'image/jpeg' })] } });
+  expect((await profile.findByRole('alert')).textContent).toContain('PNG com fundo transparente');
+  fireEvent.click(profile.getByRole('button', { name: 'Remover token' }));
+  expect(profile.getByAltText('Retrato de Agent A').getAttribute('src')).toBe(image);
+  await waitFor(() => expect(fake.rpc).toHaveBeenCalledWith('asa_save_character', expect.objectContaining({
+    p_sheet: expect.objectContaining({ tokenImage: '', portrait: image }),
+  })), { timeout: 2500 });
 });
 
 it('loads campaigns and characters when the combat settings column is not available', async () => {
@@ -243,17 +264,36 @@ it('updates the table after a remote mission Realtime invalidation without anoth
   await act(async()=>fake.channels.find(ch=>ch.name===`combat:${missionId}`).handlers[0].handler());
   await screen.findByText('Combate · Rodada 4');
   expect(screen.getByRole('button',{name:'Finalizar meu turno'}).disabled).toBe(false);
-  expect(fake.channels).toHaveLength(1);
+  expect(fake.channels.filter(ch => ch.name === `combat:${missionId}`)).toHaveLength(1);
 });
 it('opens the original character controls inside the table without navigating away', async () => {
   await openTable();
   fireEvent.change(screen.getByLabelText('Área de ação'),{target:{value:'status'}});
-  expect(await screen.findByText('A.S.A. BIO-MONITOR')).toBeTruthy();
+  const session = within(screen.getByRole('region', {name:'Ficha de sessão'}));
+  expect(session.getByText('Defesa')).toBeTruthy();
+  expect(session.getByText('Desloc.')).toBeTruthy();
+  expect(session.queryByText('A.S.A. BIO-MONITOR')).toBeNull();
+  expect(session.getByRole('button',{name:'Reduzir 1 de PV'})).toBeTruthy();
   expect(screen.getByRole('region',{name:'Mesa virtual'})).toBeTruthy();
   fireEvent.change(screen.getByLabelText('Área de ação'),{target:{value:'classe'}});
   expect(screen.getByRole('button', { name: 'Usar Ataque Especial · 2 PE' })).toBeTruthy();
   expect(screen.queryByText('Encerrar turno atual (Mestre)')).toBeNull();
   expect(screen.queryByText('Direção do combate (Mestre)')).toBeNull();
+});
+
+it('offers visible enemy tokens to powers in the table without exposing hidden enemies or private names', async () => {
+  fake.sheet = { nex: 15, classe: 'Combatente', peAtual: 6, selectedPowers: ['Tiro de Cobertura'] };
+  fake.tokens = [
+    { id: 'open-enemy', scene_id: scene.id, kind: 'enemy', name: 'Sentinela secreta', visible: true, x: 2, y: 4, size: 1 },
+    { id: 'hidden-enemy', scene_id: scene.id, kind: 'enemy', name: 'Emboscada', visible: false, x: 3, y: 4, size: 1 },
+  ];
+  await openTable();
+  fireEvent.change(screen.getByLabelText('Área de ação'), { target: { value: 'classe' } });
+  const panel = within(screen.getByText('Usar Tiro de Cobertura').closest('details'));
+  fireEvent.click(panel.getByText('Usar Tiro de Cobertura'));
+  const target = panel.getByLabelText('Pessoa ou criatura');
+  expect([...target.options].map(option => option.value)).toEqual(['', 'enemy:open-enemy', 'scene:']);
+  expect(within(target).getByRole('option', { name: 'Inimigo 1 · coluna 3, linha 5' })).toBeTruthy();
 });
 
 it.each(['dm', 'admin'])('lets a %s without a personal character add an NPC and set initiative directly from the table', async (role) => {
@@ -1668,6 +1708,8 @@ it('applies the sanity cost of a fear ritual without asking for an Occultism tes
   await screen.findByRole('heading', { name: 'Agent A' });
   fireEvent.click(screen.getByText('Abrir ficha'));
   fireEvent.click(await screen.findByRole('button', { name: 'Habilidades, Poderes e Rituais' }));
+  fireEvent.change(screen.getByLabelText('Aliado que recebe o ritual'), { target: { value: 'scene:' } });
+  fireEvent.change(screen.getByLabelText('Nome do alvo na cena'), { target: { value: 'Aliado da mesa' } });
   fireEvent.click(screen.getByRole('button', { name: 'Conjurar Canalizar o Medo' }));
   expect(await screen.findByText(/Medo · −10 SAN e −1 SAN permanente/)).toBeTruthy();
   expect(screen.queryByRole('group', { name: /Ocultismo DT/ })).toBeNull();
@@ -1781,7 +1823,7 @@ it.each([
     expect(verdadeiroText.getAttribute('aria-current')).toBeNull();
   }
   if (!verdadeira) {
-    expect(screen.getByText(/Verdadeira ·.*afinidade ativa com Sangue/)).toBeTruthy();
+    expect(within(form).getByRole('option', { name: /verdadeira/i }).title).toMatch(/afinidade ativa com Sangue/);
   } else {
     vi.spyOn(window, 'alert').mockImplementation(() => {});
     fireEvent.change(form, { target: { value: 'verdadeiro' } });
@@ -1804,11 +1846,180 @@ it('blocks Discente at NEX 30 even when there is enough PE to pay for it', async
   for (const spell of spells) {
     const form = screen.getByLabelText(`Forma de ${spell}`);
     expect(within(form).getByRole('option', { name: /discente/i }).disabled).toBe(true);
+    expect(within(form).getByRole('option', { name: /discente/i }).title).toBe('Requer acesso ao 3º círculo.');
     fireEvent.change(form, { target: { value: 'discente' } });
     expect(form.value).toBe('basico');
   }
-  expect(screen.getAllByText('Discente · Requer acesso ao 3º círculo.')).toHaveLength(3);
   expect(fake.logs).toHaveLength(0);
+});
+
+it('requires the table roll for Cicatrização and clears it after applying the healing', async () => {
+  fake.combatTurns = false;
+  fake.sheet = { nex: 5, classe: 'Ocultista', pvAtual: 2, peAtual: 10,
+    rituaisSelecionados: ['Cicatrização'], inventario: [component('Morte')] };
+  render(<App />);
+  await screen.findByRole('heading', { name: 'Agent A' });
+  fireEvent.click(screen.getByText('Abrir ficha'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Habilidades, Poderes e Rituais' }));
+  const cast = screen.getByRole('button', { name: 'Conjurar Cicatrização' });
+  const roll = screen.getByRole('spinbutton', { name: /Resultado de 3d8 rolados na mesa/ });
+  expect(cast.disabled).toBe(true);
+  fireEvent.change(roll, { target: { value: '25' } });
+  expect(cast.disabled).toBe(true);
+  fireEvent.change(roll, { target: { value: '3' } });
+  expect(screen.getByText('Recupera 6 PV')).toBeTruthy();
+  fireEvent.click(cast);
+  await waitFor(() => expect(roll.value).toBe(''));
+  await waitFor(() => expect(fake.rpc.mock.calls.some(([name,args]) =>
+    name === 'asa_save_character' && args.p_sheet.pvAtual === 8)).toBe(true), { timeout: 3000 });
+});
+
+it('sends the selected ally with a confirmed supportive ritual without revealing their name', async () => {
+  const ally = '00000000-0000-4000-8000-000000000099';
+  const rpc = fake.rpc.getMockImplementation();
+  fake.rpc.mockImplementation((name, args) => name === 'asa_ritual_buff_targets'
+    ? Promise.resolve({data:[{id:ally,name:'Aliado 2'}],error:null}) : rpc(name, args));
+  fake.combatTurns = false;
+  fake.sheet = { nex: 5, classe: 'Ocultista', peAtual: 10,
+    rituaisSelecionados: ['Coincidência Forçada'], inventario: [component('Energia')] };
+  render(<App />);
+  await screen.findByRole('heading', { name: 'Agent A' });
+  fireEvent.click(screen.getByText('Abrir ficha'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Habilidades, Poderes e Rituais' }));
+  await screen.findByRole('option', { name: 'Aliado 2' });
+  fireEvent.change(screen.getByLabelText('Alvo do ritual'), { target: { value: ally } });
+  fireEvent.click(screen.getByRole('button', { name: 'Conjurar Coincidência Forçada' }));
+  await waitFor(() => expect(fake.logs.some(entry => entry.acao.includes(`[buff:${characterId}:${ally}:]`))).toBe(true));
+  expect(fake.logs[0].acao).toContain('em Aliado 2');
+});
+
+it('configures a paranormal item and persists the sworn ammunition target by item id', async () => {
+  fake.sheet = { inventario: [
+    { id: 8, nome: 'Amarras Paranormais', cat: 2, espacos: 1, acquisition: 'campo' },
+    { id: 9, nome: 'Munição Jurada', cat: 2, espacos: 1, acquisition: 'campo' },
+  ] };
+  render(<App />);
+  await screen.findByRole('heading', { name: 'Agent A' });
+  fireEvent.click(screen.getByText('Abrir ficha'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Inventário' }));
+  const restraint = within(screen.getByRole('article', { name: 'Amarras Paranormais' }));
+  fireEvent.click(restraint.getByRole('button', { name: 'Definir elemento' }));
+  fireEvent.change(screen.getByLabelText('Elemento do item'), { target: { value: 'Sangue' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Salvar melhorias' }));
+  const ammo = within(screen.getByRole('article', { name: 'Munição Jurada' }));
+  fireEvent.click(ammo.getByText('Configurar Munição Jurada'));
+  fireEvent.change(ammo.getByLabelText('Alvo da munição'), { target: { value: 'scene:' } });
+  fireEvent.change(ammo.getByLabelText('Identificação na cena'), { target: { value: 'Sentinela' } });
+  fireEvent.click(ammo.getByRole('button', { name: 'Salvar escolha' }));
+  await waitFor(() => expect(fake.rpc).toHaveBeenCalledWith('asa_save_character', expect.objectContaining({
+    p_sheet: expect.objectContaining({ inventario: expect.arrayContaining([
+      expect.objectContaining({ id: 8, elemento: 'Sangue' }),
+      expect.objectContaining({ id: 9, actionBinding: 'Alvo da munição: Sentinela' }),
+    ]) }),
+  })), { timeout: 2500 });
+});
+
+it('uses a chosen weapon and scene target for Tiro de Cobertura and excludes non-firearms', async () => {
+  fake.combatTurns = false;
+  fake.sheet = { nex: 15, classe: 'Combatente', peAtual: 6, selectedPowers: ['Tiro de Cobertura'],
+    inventario: [{ id: 7, nome: 'Pistola', cat: 1, espacos: 1 }, ritualKnife] };
+  render(<App />);
+  await screen.findByRole('heading', { name: 'Agent A' });
+  fireEvent.click(screen.getByText('Abrir ficha'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Habilidades, Poderes e Rituais' }));
+  const panel = within(screen.getByText('Usar Tiro de Cobertura').closest('details'));
+  fireEvent.click(panel.getByText('Usar Tiro de Cobertura'));
+  const gun = panel.getByLabelText('Arma de fogo');
+  expect(within(gun).queryByRole('option', { name: 'Faca' })).toBeNull();
+  fireEvent.change(gun, { target: { value: 'item:7' } });
+  const register = panel.getByRole('button', { name: /Registrar Tiro de Cobertura/ });
+  expect(register.disabled).toBe(true);
+  fireEvent.change(panel.getByLabelText('Pessoa ou criatura'), { target: { value: 'scene:' } });
+  fireEvent.change(panel.getByLabelText('Identificação na cena'), { target: { value: 'Sentinela' } });
+  fireEvent.click(register);
+  await waitFor(() => expect(fake.logs.some(entry => entry.acao.includes('Arma de fogo: Pistola') &&
+    entry.acao.includes('Pessoa ou criatura: Sentinela'))).toBe(true));
+});
+
+it('requires a mode for Chamas do Caos and offers melee weapons only for Chamejar', async () => {
+  fake.combatTurns = false;
+  fake.sheet = { nex: 30, classe: 'Ocultista', peAtual: 10, rituaisSelecionados: ['Chamas do Caos'],
+    inventario: [ritualKnife, { id: 7, nome: 'Pistola', cat: 1, espacos: 1 }, component('Energia')] };
+  render(<App />);
+  await screen.findByRole('heading', { name: 'Agent A' });
+  fireEvent.click(screen.getByText('Abrir ficha'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Habilidades, Poderes e Rituais' }));
+  const cast = screen.getByRole('button', { name: 'Conjurar Chamas do Caos' });
+  expect(cast.disabled).toBe(true);
+  const mode = screen.getByLabelText('Efeito do ritual');
+  fireEvent.change(mode, { target: { value: 'Chamejar' } });
+  const weapon = screen.getByLabelText('Arma corpo a corpo');
+  expect(within(weapon).queryByRole('option', { name: /Pistola/ })).toBeNull();
+  fireEvent.change(weapon, { target: { value: 'item:71' } });
+  expect(cast.disabled).toBe(false);
+  fireEvent.change(mode, { target: { value: 'Extinguir' } });
+  expect(cast.disabled).toBe(true);
+  fireEvent.change(screen.getByLabelText('Chama na cena'), { target: { value: 'Incêndio no balcão' } });
+  fireEvent.click(cast);
+  await waitFor(() => expect(fake.logs.some(entry => entry.acao.includes('Incêndio no balcão (Extinguir)'))).toBe(true));
+});
+
+it('persists the chosen known ritual and applies the Ritual Predileto discount to a cast', async () => {
+  fake.combatTurns = false;
+  fake.sheet = { nex: 30, classe: 'Ocultista', peAtual: 9, selectedPowers: ['Ritual Predileto'],
+    rituaisSelecionados: ['Arma Atroz'], inventario: [ritualKnife, component('Sangue')] };
+  render(<App />);
+  await screen.findByRole('heading', { name: 'Agent A' });
+  fireEvent.click(screen.getByText('Abrir ficha'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Habilidades, Poderes e Rituais' }));
+  fireEvent.change(screen.getByLabelText('Ritual escolhido para Ritual Predileto'), { target: { value: 'Arma Atroz' } });
+  expect(screen.getByText('Ritual Predileto · −1 PE.')).toBeTruthy();
+  fireEvent.change(screen.getByLabelText('Forma de Arma Atroz'), { target: { value: 'discente' } });
+  fireEvent.change(screen.getByLabelText('Arma corpo a corpo'), { target: { value: 'item:71' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Conjurar Arma Atroz' }));
+  await waitFor(() => expect(fake.logs.some(entry => entry.acao.includes('Arma Atroz (DISCENTE)') &&
+    entry.acao.includes('[-2 PE]'))).toBe(true));
+});
+
+it('creates a seal for the selected learned ritual and uses an interlude action', async () => {
+  fake.combatTurns = false;
+  fake.sheet = { nex: 15, classe: 'Ocultista', peAtual: 9, selectedPowers: ['Criar Selo'],
+    rituaisSelecionados: ['Arma Atroz'] };
+  render(<App />);
+  await screen.findByRole('heading', { name: 'Agent A' });
+  fireEvent.click(screen.getByText('Abrir ficha'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Habilidades, Poderes e Rituais' }));
+  fireEvent.click(screen.getByText('Usar Criar Selo'));
+  fireEvent.change(screen.getByLabelText('Ritual para gravar no selo'), { target: { value: 'Arma Atroz' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Registrar Criar Selo · 1 PE' }));
+  await waitFor(() => expect(fake.rpc).toHaveBeenCalledWith('asa_save_character', expect.objectContaining({
+    p_sheet: expect.objectContaining({ peAtual: 8, rest: expect.objectContaining({ other: 1 }), inventario: [
+      expect.objectContaining({ nome: 'Selos Paranormais · 1º círculo', curseRitual: 'Arma Atroz' }),
+    ] }),
+  })), { timeout: 2500 });
+});
+
+it('queues a single manually rolled Cicatrização for each selected ally in the true form', async () => {
+  const first = '00000000-0000-4000-8000-000000000097';
+  const second = '00000000-0000-4000-8000-000000000098';
+  const rpc = fake.rpc.getMockImplementation();
+  fake.rpc.mockImplementation((name, args) => name === 'asa_campaign_spell_targets'
+    ? Promise.resolve({ data: [{ id: first, name: 'Dani' }, { id: second, name: 'Valdo' }], error: null }) : rpc(name, args));
+  fake.combatTurns = false;
+  fake.sheet = { nex: 85, classe: 'Ocultista', peAtual: 25, rituaisSelecionados: ['Cicatrização'],
+    affinity: { element: 'Morte', active: true } };
+  render(<App />);
+  await screen.findByRole('heading', { name: 'Agent A' });
+  fireEvent.click(screen.getByText('Abrir ficha'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Habilidades, Poderes e Rituais' }));
+  await screen.findByRole('option', { name: 'Dani' });
+  fireEvent.change(screen.getByLabelText('Forma de Cicatrização'), { target: { value: 'verdadeiro' } });
+  fireEvent.change(screen.getByLabelText('Alvo do ritual'), { target: { value: first } });
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Valdo' }));
+  fireEvent.change(screen.getByLabelText('Resultado de 7d8 rolados na mesa'), { target: { value: '21' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Conjurar Cicatrização' }));
+  await waitFor(() => expect(fake.rpc.mock.calls.filter(([name]) => name === 'asa_queue_ritual_heal')
+    .map(([, args]) => [args.p_target_id, args.p_dice])).toEqual([[first, 21], [second, 21]]));
 });
 
 it.each([390, 1440])('chooses inventory items from the library and respects requisition limits at %ipx', async (width) => {
@@ -1825,8 +2036,16 @@ it.each([390, 1440])('chooses inventory items from the library and respects requ
 
     const library = within(screen.getByRole('dialog', { name: 'Biblioteca de itens' }));
     const search = library.getByRole('searchbox');
-    const filters = within(library.getByRole('group', { name: 'Filtrar por categoria' }));
+    const filters = within(library.getByRole('group', { name: 'Tipos de item' }));
     expect(filters.getByRole('button', { name: 'Todos', pressed: true })).toBeTruthy();
+    const categories = within(library.getByRole('group', { name: 'Categorias do tipo de item' }));
+    fireEvent.click(filters.getByRole('button', { name: 'Armas' }));
+    fireEvent.click(categories.getByRole('button', { name: 'Categoria III', exact: true }));
+    expect(library.getByRole('heading', { name: 'Fuzil de Precisão' })).toBeTruthy();
+    expect(library.queryByRole('heading', { name: 'Faca' })).toBeNull();
+    fireEvent.click(filters.getByRole('button', { name: 'Munições' }));
+    expect(categories.getByRole('button', { name: 'Todas as categorias', pressed: true })).toBeTruthy();
+    expect(categories.queryByRole('button', { name: 'Categoria III', exact: true })).toBeNull();
     for (const [filter, item] of [
       ['Munições', 'Balas Curtas (Pacote)'],
       ['Proteções', 'Proteção Leve'],
@@ -1953,6 +2172,7 @@ it('chooses Versatilidade without replacing the current trail and opens the para
 });
 
 it('keeps the standard sheet until the user enters the full-screen virtual tabletop', async () => {
+  fake.sheet = { nex: 5, pvAtual: 10, inventario: [ritualKnife, component('Sangue')] };
   render(<App/>);
   await screen.findByRole('heading', { name: 'Agent A' });
   fireEvent.click(screen.getByText('Abrir ficha'));
@@ -1966,6 +2186,19 @@ it('keeps the standard sheet until the user enters the full-screen virtual table
   fireEvent.click(within(map).getByRole('button', { name: 'Ficha' }));
   const sheet = await screen.findByRole('dialog', { name: 'Ficha' });
   expect(within(sheet).getByRole('group', { name: 'Sanidade (SAN)' })).toBeTruthy();
+  const area = within(sheet).getByLabelText('Área de ação');
+  expect(area.value).toBe('status');
+  fireEvent.click(within(sheet).getByRole('button',{name:'Reduzir 1 de PV'}));
+  for (const value of ['classe','pericias','rituais','armas','inventario']) {
+    fireEvent.change(area,{target:{value}});
+    expect(within(sheet).getByRole('group',{name:'PV'}).textContent).toContain('9');
+    if (value === 'armas') {
+      expect(within(sheet).getByRole('article',{name:'Faca'})).toBeTruthy();
+      expect(within(sheet).getAllByRole('article')).toHaveLength(1);
+    }
+    expect(within(sheet).queryByText(/PROFILER_ARQUÉTIPO|Resetar perícias|ADICIONAR À MOCHILA|APRENDER RITUAL/)).toBeNull();
+    expect(within(sheet).queryByLabelText(/Outros bônus de/)).toBeNull();
+  }
   fireEvent.click(within(sheet).getByRole('button', { name: 'Fechar ficha' }));
   expect(screen.getByRole('region', { name: 'Mesa virtual' })).toBe(map);
   fireEvent.click(within(map).getByRole('button', { name: 'Voltar ao site' }));
@@ -1994,4 +2227,18 @@ it('keeps the skill controls editable in the mobile sheet', async () => {
   } finally {
     window.innerWidth = desktopWidth;
   }
+});
+
+it('restores 1 PV after successful first aid and increases DT on the next fall', async () => {
+  fake.sheet = { pvAtual: 1 };
+  render(<App/>);
+  await screen.findByRole('heading', { name: 'Agent A' });
+  fireEvent.click(screen.getByText('Abrir ficha'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Reduzir 1 de PV' }));
+  await screen.findByText(/Primeiros Socorros · Medicina DT 20/);
+  fireEvent.click(screen.getByRole('button', {name: /Confirmar sucesso em Primeiros Socorros/}));
+  expect(screen.getByRole('group', {name: 'PV'}).textContent).toMatch(/1\s*\//);
+  expect(screen.queryByText(/Inconsciente a 0 PV/)).toBeNull();
+  fireEvent.click(screen.getByRole('button', {name: 'Reduzir 1 de PV'}));
+  await screen.findByText(/Primeiros Socorros · Medicina DT 25/);
 });

@@ -16,12 +16,24 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 describe("protected image loading", () => {
+  const png = () => new Response("png", { headers: { "Content-Type": "image/png" } });
+  it("rejects the HTML fallback and retries without caching it", async () => {
+    const fetch = vi.fn().mockResolvedValueOnce(new Response("<html/>", {
+      headers: { "Content-Type": "text/html; charset=utf-8" },
+    })).mockResolvedValueOnce(png());
+    vi.stubGlobal("fetch", fetch);
+    const { resolveTabletopImages } = await import("../src/services/tabletopAssets.js");
+    await expect(resolveTabletopImages([path(1)], "scope")).rejects.toThrow(/arte esperada/);
+    const images = await resolveTabletopImages([path(1)], "scope");
+    expect(images[path(1)]).toMatch(/^blob:/);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
   it("shares one authenticated download between simultaneous requests for the same image", async () => {
     let release;
     const fetch = vi.fn(
       () =>
         new Promise((resolve) => {
-          release = () => resolve(new Response("png"));
+          release = () => resolve(png());
         }),
     );
     vi.stubGlobal("fetch", fetch);
@@ -46,7 +58,7 @@ describe("protected image loading", () => {
       return new Promise((resolve) =>
         releases.push(() => {
           active--;
-          resolve(new Response("png"));
+          resolve(png());
         }),
       );
     });

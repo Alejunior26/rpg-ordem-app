@@ -11,6 +11,17 @@ beforeEach(()=>{
   fake.from.mockImplementation(()=>({select(){return this;},eq(){return this;},gte(){return this;},order(){return this;},lt(){return this;},limit:async()=>({data:[]})}));
 });
 afterEach(cleanup);
+it.each([
+  ['END', {code:'PGRST202'}, 'encerrar o combate'],
+  ['LEAVE', {message:'unsupported combat event'}, 'trocar a ficha'],
+])('reports missing %s support without resetting the encounter', async (event,error,detail)=>{
+  const {result}=renderHook(()=>useMissionCombat('a'));
+  await waitFor(()=>expect(result.current.state).toBeTruthy());
+  fake.rpc.mockResolvedValueOnce({error});
+  await act(async()=>{expect(await result.current.action(event,{})).toBe(false);});
+  expect(result.current.error).toContain(detail);
+  expect(fake.rpc.mock.calls.some(([,p])=>p.p_event==='RESET')).toBe(false);
+});
 it('locks double actions synchronously and forwards the current version; conflict refreshes without claiming success',async()=>{
   const {result}=renderHook(()=>useMissionCombat('a'));
   await waitFor(()=>expect(result.current.state?.version).toBe(1));

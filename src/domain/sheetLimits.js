@@ -80,6 +80,8 @@ export function turnEffortError({ cost, ritual = false, minimum = false, reactio
 }
 
 export function ritualCanReact(ritual, form) {
+  if (ritual.nome === "Alterar Destino") return true;
+  if (ritual.nome === "Tela de Ruído") return form !== "verdadeiro";
   const executionChange = ritual[form]?.desc.match(/muda a execução para ([^.,;]+)/iu);
   if (executionChange) return /reação/iu.test(executionChange[1]);
   return /(?:é|como) uma reação/iu.test(ritual.desc);
@@ -93,7 +95,7 @@ export function sealRitualCircle(item) {
   return Number(/^Selos Paranormais · ([1-4])º círculo$/u.exec(item?.nome)?.[1] || 0);
 }
 
-export function ritualCastingRules(ritual, form, { maxCircle, activeAffinity, chosenElement, peLimit, source, camouflaged }) {
+export function ritualCastingRules(ritual, form, { maxCircle, activeAffinity, chosenElement, peLimit, source, camouflaged, discount = 0, borrowed, enlarged, quickened }) {
   const choosesElement = ritualChoosesElement(ritual);
   const element = choosesElement ? chosenElement : ritual.elemento;
   const variant = form === "basico" ? null : ritual[form];
@@ -102,8 +104,10 @@ export function ritualCastingRules(ritual, form, { maxCircle, activeAffinity, ch
   }
   const extra = variant?.custoExtra || 0;
   const ordinaryCost = ritual.custoBase + extra;
-  const cost = source?.kind === "seal" ? extra
-    : source?.kind === "accessory" && source.known ? Math.max(1, ordinaryCost - 1) : ordinaryCost + (!source && camouflaged ? 2 : 0);
+  const castingExtras = !source ? Number(Boolean(camouflaged)) * 2 + Number(Boolean(enlarged)) * 2 + Number(Boolean(quickened)) * 4 : 0;
+  const beforeDiscount = borrowed && form === "basico" ? castingExtras : source?.kind === "seal" ? extra
+    : source?.kind === "accessory" && source.known ? Math.max(1, ordinaryCost - 1) : ordinaryCost + castingExtras;
+  const cost = beforeDiscount > 0 ? Math.max(1, beforeDiscount - discount) : beforeDiscount;
   const minimum = source?.kind === "seal" ? 0 : ritual.custoBase;
   // A dev server can serve an older catalog with prerequisites only in the description.
   const requirementText = variant?.desc?.match(/\bRequer\s+([^.]+)/i)?.[1] || "";

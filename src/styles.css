@@ -117,6 +117,10 @@ button:disabled { opacity: .55; cursor: not-allowed; }
   border-radius: 6px;
 }
 .sheet-rule-fields textarea { font: inherit; resize: vertical; }
+.sheet-action-choices .sheet-rule-fields { margin-block: 8px; }
+.sheet-action-choices fieldset { min-width: 0; max-width: 100%; margin: 0; }
+.sheet-action-choices .sheet-action-option { display: flex; align-items: center; gap: 6px; }
+.sheet-action-choices .sheet-action-option input { width: auto; }
 .sheet-rule-actions { margin-top: 8px; }
 .sheet-item-skill-choices, .sheet-affinity-test { display: grid; gap: 6px; margin-block: 10px; }
 .sheet-item-skill-choices small, .sheet-weapon-attack p { color: #b9c9d4; font-size: 12px; }
@@ -148,10 +152,12 @@ button:disabled { opacity: .55; cursor: not-allowed; }
 }
 .sheet-character-profile {
   display: grid;
-  grid-template-columns: minmax(130px, 200px) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 360px) minmax(0, 1fr);
   gap: clamp(12px, 3vw, 24px);
   margin-bottom: 22px;
 }
+.sheet-profile-images { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.sheet-profile-portrait small { color: #b9c9d4; font-size: 12px; }
 .sheet-profile-portrait, .sheet-profile-details, .sheet-transfer-owner label {
   display: grid;
   gap: 8px;
@@ -317,6 +323,15 @@ button:disabled { opacity: .55; cursor: not-allowed; }
 .choice-library-filters button[aria-pressed="true"] {
   color: #7cefff;
   border-bottom-color: #00e5ff;
+}
+.choice-library-subfilters {
+  padding-inline-start: 8px;
+  column-gap: 8px;
+  border-bottom: 0;
+}
+.choice-library-subfilters button {
+  min-height: 34px;
+  font-size: 12px;
 }
 
 .sheet-inventory-summary {
