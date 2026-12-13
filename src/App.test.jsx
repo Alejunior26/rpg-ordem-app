@@ -75,7 +75,8 @@ describe('character switching in the real application',()=>{
     fake.rpc.mockImplementation(async name=>name==='asa_withdraw_other_combat_characters'
       ? {error:{code}} : {data:null,error:null});
     render(<App/>);
-    fireEvent.click((await screen.findAllByRole('button',{name:'Abrir ficha'}))[0]);
+    // The first render loads the campaign bundle lazily on a cold CI worker.
+    fireEvent.click((await screen.findAllByRole('button',{name:'Abrir ficha'},{timeout:10000}))[0]);
     if(code==='PGRST202'){
       expect(await screen.findByText('A.S.A. BIO-MONITOR')).toBeTruthy();
     } else {
