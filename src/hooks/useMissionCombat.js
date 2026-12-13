@@ -59,7 +59,7 @@ export function useMissionCombat(missionId) {
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'asa_combat_log', filter: `mission_id=eq.${missionId}` }, reload)
       .subscribe(reload);
     reload();
-    const poll = setInterval(reload, 15000);
+    const poll = setInterval(reload, 5000);
     window.addEventListener('online', reload);
     return () => { disposed = true; scope.alive = false; clearInterval(poll); window.removeEventListener('online', reload); supabase.removeChannel(channel); };
   }, [missionId, scope, patch, refresh]);
@@ -77,7 +77,11 @@ export function useMissionCombat(missionId) {
         await refresh();
         const missingEnd = event === 'END' && error.code === 'PGRST202';
         const missingLeave = event === 'LEAVE' && error.message?.includes('unsupported combat event');
-        patch({ error: missingEnd ? 'O banco da campanha precisa ser atualizado para encerrar o combate. A iniciativa foi mantida.'
+        patch({ error: error.message?.includes('start scene first') ? 'Abra o combate na mesa e clique em Iniciar combate para reunir os tokens da cena.'
+          : error.message?.includes('duplicate scene owner') ? 'Há duas fichas da mesma conta. Marque uma como não combatente.'
+          : error.message?.includes('empty scene') ? 'Coloque pelo menos um token participante na cena.'
+          : error.message?.includes('scene token required') ? 'Selecione uma ficha com token na cena ativa.'
+          : missingEnd ? 'O banco da campanha precisa ser atualizado para encerrar o combate. A iniciativa foi mantida.'
           : missingLeave ? 'O banco da campanha precisa ser atualizado para trocar a ficha em combate. A ficha anterior continua na iniciativa.'
           : error.code === '40001' ? 'A mesa mudou. Confira o turno atualizado e tente novamente.' : 'A ação não foi concluída. Confira sua vez, permissões e conexão.' });
         return false;

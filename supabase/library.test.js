@@ -194,6 +194,7 @@ it('keeps linked monster sheets private and accepts GM initiative for registered
   await as(gm, 'insert into asa_tabletop_scenes(id,mission_id,name) values($1,$2,$3)', [scene,m1,'Combat scene']);
   await as(gm, "insert into asa_tabletop_tokens(id,mission_id,scene_id,name,kind) values($1,$3,$4,'Sentinel','enemy'),($2,$3,$4,'Second sentinel','enemy')", [token,copy,m1,scene]);
   await db.query("insert into characters(id,owner_id,mission_id,name) values($1,$2,$3,'Agent'),($4,$5,$6,'Other agent')", [player,a,m1,outsider,b,m2]);
+  await as(gm,'select asa_tabletop_activate($1)',[scene]);
   const sheet = { id:'sentinel', name:'Sentinel', attributes:{ FOR:4 }, disturbingPresence:'Private' };
   const link = 'insert into asa_tabletop_monsters(token_id,sheet,hp,movement) values($1,$2,24,9)';
   await expect(as(a,link,[token,sheet])).rejects.toThrow(/row-level security/);
@@ -210,10 +211,12 @@ it('keeps linked monster sheets private and accepts GM initiative for registered
   await expect(action(gm,'JOIN',{ userId:b,kind:'player',characterId:outsider },state.version)).rejects.toThrow(/select your character/);
   state = await action(gm,'JOIN',{ userId:a,kind:'player',characterId:player },state.version);
   state = await action(gm,'JOIN',{ userId:combatToken,kind:'monster',tokenId:token },state.version);
+  await as(gm,'update asa_tabletop_tokens set deleted=true where id=$1',[copy]);
   const initiative = { [a]:18, [combatToken]:0 };
   await expect(action(gm,'SET_ORDER',{ order:[combatToken,a],initiative },state.version)).rejects.toThrow(/descending/);
   state = await action(gm,'SET_ORDER',{ order:[a,combatToken],initiative },state.version);
-  const read = await action(a,'READ');
+  const read = await action(gm,'READ');
+  expect((await action(a,'READ')).turn_order).toEqual([a]);
   expect(read.turn_order).toEqual([a,combatToken]);
   expect(read.participants).toEqual([
     {userId:a,kind:'player',nome:'Agent',characterId:player,initiative:18},
@@ -229,7 +232,8 @@ it('keeps linked monster sheets private and accepts GM initiative for registered
   const second = id(205);
   await db.query("insert into characters(id,owner_id,mission_id,name) values($1,$2,$3,'Second Agent')", [second,a,m1]);
   await as(a,'select asa_withdraw_other_combat_characters($1)',[second]);
-  const remaining = await action(a,'READ');
+  const remaining = await action(gm,'READ');
+  expect((await action(a,'READ')).participants).toEqual([]);
   expect(remaining.turn_order).toEqual([combatToken]);
   expect(remaining.participants.map(entry => entry.userId)).toEqual([combatToken]);
 });
@@ -424,4 +428,28 @@ it('lets only the master close an active combat, preserving logs and allowing a 
   const next=await action(a,'JOIN',{userId:a,characterId:character},ended.version);
   expect(next.rodada).toBe(1);
   expect(next.participants).toHaveLength(1);
+});
+
+it('starts a scene with hidden enemies, skips bystanders and keeps enemy initiative private',async()=>{
+  const mission=id(970), scene=id(971), hero=id(972), enemy=id(973), other=id(974);
+  await as(gm,"insert into missions(id,name) values($1,'Scene turns')",[mission]);
+  await db.query('insert into asa_mission_members(mission_id,user_id) values($1,$2)',[mission,a]);
+  await db.query("insert into characters(id,owner_id,mission_id,name) values($1,$2,$3,'Hero')",[hero,a,mission]);
+  await as(gm,"insert into asa_tabletop_scenes(id,mission_id,name,published) values($1,$2,'Hall',true)",[scene,mission]);
+  await as(gm,'select asa_tabletop_activate($1)',[scene]);
+  await as(gm,"insert into asa_tabletop_tokens(id,mission_id,scene_id,name,kind,visible) values($1,$3,$4,'Spy','enemy',false),($2,$3,$4,'Guest','npc',true)",[enemy,other,mission,scene]);
+  await as(gm,"insert into asa_tabletop_tokens(mission_id,scene_id,name,kind,character_id,owner_id,visible) values($1,$2,'Hero','player',$3,$4,true)",[mission,scene,hero,a]);
+  const act=async(user,event,payload={},version=null)=>(await as(user,'select * from asa_combat_action($1,$2,$3,$4)',[mission,event,payload,version]))[0];
+  const version=(await act(gm,'READ')).version;
+  await expect(act(gm,'JOIN',{userId:'npc:fake',nome:'Fake'},version)).rejects.toThrow(/scene token/);
+  const start=await act(gm,'START_SCENE',{sceneId:scene,excluded:[other]},version);
+  expect(start.participants).toHaveLength(2);
+  const roll=await act(a,'ROLL_INITIATIVE',{characterId:hero,total:9},start.version);
+  expect(roll.participants).toMatchObject([{nome:'Hero',initiative:9}]);
+  const monster='monster:'+enemy;
+  await act(gm,'SET_ORDER',{order:[monster,a],initiative:{[monster]:15,[a]:9}},roll.version);
+  const view=await act(a,'READ');
+  expect(view.turn_order).toEqual([a,'master']);
+  expect(JSON.stringify(view)).not.toContain(enemy);
+  expect(await as(a,'select * from asa_combat_state where mission_id=$1',[mission])).toEqual([]);
 });
