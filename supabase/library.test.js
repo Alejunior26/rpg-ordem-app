@@ -313,6 +313,8 @@ it('allows only the master to move an assigned enemy and to move player tokens w
   const [updated] = await as(b,'select portrait,revision from asa_tabletop_player_art where token_id=$1',[owned]);
   expect(updated.revision).not.toBe(art.revision);
   await as(gm,'update asa_tabletop_tokens set visible=false where id=$1',[owned]);
+  expect(await as(b,'select portrait from asa_tabletop_player_art where token_id=$1',[owned])).toEqual([]);
+  expect(await as(gm,'select portrait,revision from asa_tabletop_player_art where token_id=$1',[owned])).toEqual([updated]);
   expect(await as(a,'select portrait from asa_tabletop_player_art where token_id=$1',[owned])).toEqual([]);
   await as(gm,'update asa_tabletop_tokens set visible=true where id=$1',[owned]);
   await as(gm,'update asa_tabletop_scenes set allow_player_moves=false where id=$1',[scene]);

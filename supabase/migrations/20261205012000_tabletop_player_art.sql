@@ -7,7 +7,14 @@ alter table public.asa_tabletop_player_art enable row level security;
 revoke all on public.asa_tabletop_player_art from public,anon,authenticated;
 grant select on public.asa_tabletop_player_art to authenticated;
 create policy player_art_read on public.asa_tabletop_player_art for select to authenticated
-  using (exists (select 1 from public.asa_tabletop_tokens t where t.id=token_id and not t.deleted));
+  using (exists (
+    select 1 from public.asa_tabletop_tokens t
+    where t.id=asa_tabletop_player_art.token_id and t.kind='player' and not t.deleted
+      and public.asa_can_access_mission(t.mission_id)
+      and (public.asa_can_manage_mission(t.mission_id) or
+        (t.visible and (public.asa_tabletop_revealed(t.scene_id,t.x,t.y,t.size)
+          or (t.owner_id=(select auth.uid()) and public.asa_tabletop_position_allowed(t.scene_id,t.x,t.y,t.size)))))
+  ));
 
 create function public.asa_set_tabletop_player_art(p_token_id uuid, p_portrait text)
 returns void language plpgsql security definer set search_path = '' as $$
