@@ -685,7 +685,7 @@ export default function AppContent() {
   const [nexPopup, setNexPopup] = useState(null);
 
   const [aliadosCampanha, setAliadosCampanha] = useState([]);
-  const [npcNameInput, setNpcNameInput] = useState("");
+
   const [customBestiary, setCustomBestiary] = useState([]);
   const [customBestiaryReady, setCustomBestiaryReady] = useState("");
   const [monsterDraft, setMonsterDraft] = useState(emptyMonsterDraft);
@@ -1436,31 +1436,11 @@ export default function AppContent() {
     });
   }
 
-  async function addMonsterToCombat(monster) {
-    if (!isDM || !monster) return;
-    const monsterId = `monster:${monster.id}:${Date.now()}`;
-    if (!(await emitCombatFlow("JOIN", {
-      userId: monsterId,
-      nome: monster.name,
-      kind: "monster",
-      monsterId: monster.id,
-      monster,
-    }))) return;
-    await appendCombatLog([
-      {
-        personagem: "SISTEMA A.S.A.",
-        acao: `${monster.name} entrou no combate. VD ${monster.vd || "?"} | Defesa ${
-          monster.defense || "?"
-        } | PV ${monster.hp || "?"}.`,
-        rodada: rodadaAtual,
-      },
-    ]);
-  }
-
   async function sendMonsterActionToLog(participant, action) {
     if (!isDM || !participant || !action) return;
     await appendCombatLog([
       {
+        master_only: true,
         personagem: participant.nome,
         acao: `${action.type ? `${action.type} - ` : ""}${action.name}: ${action.text}`,
         rodada: rodadaAtual,
@@ -3822,6 +3802,7 @@ export default function AppContent() {
     const currentName = combatParticipants.find((p) => p.userId === currentId)?.nome || "Inimigo";
     await appendCombatLog([{
       personagem: "SISTEMA A.S.A.",
+      master_only: true,
       acao: `Mestre encerrou o turno de ${currentName}.`,
       rodada: rodadaAtual,
     }]);
@@ -3843,68 +3824,7 @@ export default function AppContent() {
       <div style={{ fontSize: "11px", color: "#9ca3af", marginBottom: "8px" }}>
         ORDEM DE TURNO (MESTRE)
       </div>
-      <div style={{ display: "flex", gap: "8px", marginBottom: "10px" }}>
-        <input
-          value={npcNameInput}
-          onChange={(e) => setNpcNameInput(e.target.value)}
-          placeholder="Nome do monstro/NPC"
-          style={{ ...styles.selectField, padding: "8px", flex: 1 }}
-        />
-        <button
-          onClick={async () => {
-            const npcName = npcNameInput.trim();
-            if (!npcName) return;
-            const npcId = `npc:${npcName.toLowerCase().replace(/\s+/g, "-")}:${Date.now()}`;
-            if (!(await emitCombatFlow("JOIN", {
-              userId: npcId,
-              nome: npcName,
-            }))) return;
-            await appendCombatLog([
-              {
-                personagem: "SISTEMA A.S.A.",
-                acao: `${npcName} entrou no combate.`,
-                rodada: rodadaAtual,
-              },
-            ]);
-            setNpcNameInput("");
-          }}
-          style={{ ...styles.btnStep, whiteSpace: "nowrap" }}
-        >
-          + NPC
-        </button>
-      </div>
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: isMobile ? "1fr" : "1fr auto",
-          gap: "8px",
-          marginBottom: "10px",
-        }}
-      >
-        <select
-          value={selectedBestiary?.id || ""}
-          onChange={(e) => setSelectedBestiaryId(e.target.value)}
-          style={{ ...styles.selectField, padding: "8px" }}
-        >
-          {bestiaryEntries.map((monster) => (
-            <option key={monster.id} value={monster.id}>
-              VD {monster.vd || "?"} - {monster.name}
-            </option>
-          ))}
-        </select>
-        <button
-          disabled={!selectedBestiary}
-          onClick={() => addMonsterToCombat(selectedBestiary)}
-          style={{
-            ...styles.btnStep,
-            whiteSpace: "nowrap",
-            borderColor: colors.brand,
-            color: colors.brand,
-          }}
-        >
-          + Monstro
-        </button>
-      </div>
+      <p>Para incluir NPCs e ameaças, coloque os tokens na cena ativa e abra o combate na mesa virtual.</p>
       <CombatInitiative key={selectedMission} missionId={selectedMission} combat={missionCombat} />
       <button
         onClick={resetCombatTable}
@@ -6820,7 +6740,7 @@ export default function AppContent() {
                       TURNO ATUAL
                     </div>
                     <div style={{ color: colors.brand, fontWeight: "bold", marginBottom: "8px" }}>
-                      {combatParticipants.find((p) => p.userId === turnOrder[turnIndex])?.nome ||
+                      {(!isDM && (turnOrder[turnIndex] === "master" || /^(npc|monster):/.test(turnOrder[turnIndex])) ? "Turno do mestre" : combatParticipants.find((p) => p.userId === turnOrder[turnIndex])?.nome) ||
                         "Aguardando ordem"}
                     </div>
                     {alreadyJoinedCombat && turnOrder.includes(user.id) && (
@@ -7887,19 +7807,7 @@ export default function AppContent() {
                       </option>
                     ))}
                   </select>
-                  <button
-                    disabled={!selectedBestiary}
-                    onClick={() => addMonsterToCombat(selectedBestiary)}
-                    style={{
-                      ...styles.btnStep,
-                      width: "100%",
-                      borderColor: colors.brand,
-                      color: colors.brand,
-                      padding: "10px",
-                    }}
-                  >
-                    Adicionar selecionado ao combate
-                  </button>
+                  <p>Coloque a ameaça na mesa virtual para entrar no combate.</p>
                   {selectedBestiary?.custom && <button type="button" style={styles.btnStep} onClick={() => editCustomMonster(selectedBestiary)}>
                     Editar ficha customizada</button>}
                   {selectedBestiary?.custom && (

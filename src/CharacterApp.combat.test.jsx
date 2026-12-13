@@ -302,7 +302,7 @@ it.each(['dm', 'admin'])('lets a %s without a personal character add an NPC and 
   fake.missionCreator = userId;
   fake.rpc.mockImplementation(async(name,p)=>{
     if(name!=='asa_combat_action') return {data:[]};
-    if(p.p_event==='JOIN') fake.state={...fake.state,version:fake.state.version+1,participants:[...fake.state.participants,p.p_payload]};
+    if(p.p_event==='START_SCENE') fake.state={...fake.state,version:fake.state.version+1,participants:[{userId:'npc:token',nome:'Sentinela de teste'}]};
     if(p.p_event==='SET_ORDER') fake.state={...fake.state,version:fake.state.version+1,turn_order:p.p_payload.order,turn_index:0,turn_done_by:[]};
     return {data:fake.state,error:null};
   });
@@ -315,21 +315,19 @@ it.each(['dm', 'admin'])('lets a %s without a personal character add an NPC and 
   const direction=await screen.findByText('Direção do combate (Mestre)');
   expect(direction.closest('details').open).toBe(true);
   expect(screen.queryByText('Ações e ficha na mesa')).toBeNull();
-  fireEvent.change(screen.getByPlaceholderText('Nome do monstro/NPC'),{target:{value:'Sentinela de teste'}});
-  fireEvent.click(screen.getByRole('button',{name:'+ NPC'}));
+  expect(screen.queryByPlaceholderText('Nome do monstro/NPC')).toBeNull();
+  fireEvent.click(screen.getByRole('button',{name:'Iniciar combate'}));
   const initiative=await screen.findByRole('spinbutton',{name:'Iniciativa de Sentinela de teste'});
   fireEvent.change(initiative, { target: { value: '12' } });
-  const joined=fake.rpc.mock.calls.find(([n,p])=>n==='asa_combat_action'&&p.p_event==='JOIN')[1];
-  expect(joined.p_payload.userId).toMatch(/^npc:/);
-  expect(joined.p_payload.characterId).toBeUndefined();
+  expect(fake.rpc.mock.calls.some(([,p])=>p?.p_event==='START_SCENE' && p.p_payload.sceneId==='scene')).toBe(true);
   const define=screen.getByRole('button',{name:'Iniciar rodada com esta ordem'});
   await waitFor(()=>expect(define.matches(':disabled')).toBe(false));
   fireEvent.click(define);
   await waitFor(()=>expect(fake.rpc.mock.calls.some(([n,p])=>n==='asa_combat_action'&&p.p_event==='SET_ORDER')).toBe(true));
   const order=fake.rpc.mock.calls.find(([n,p])=>n==='asa_combat_action'&&p.p_event==='SET_ORDER')[1];
   expect(order.p_mission_id).toBe(missionId);
-  expect(order.p_payload.order).toEqual([joined.p_payload.userId]);
-  expect(order.p_payload.initiative).toEqual({[joined.p_payload.userId]:12});
+  expect(order.p_payload.order).toEqual(['npc:token']);
+  expect(order.p_payload.initiative).toEqual({'npc:token':12});
   await waitFor(()=>expect(screen.getByRole('button',{name:'Encerrar turno atual (Mestre)'}).disabled).toBe(false));
   expect(fake.rpc.mock.calls.some(([name])=>name==='asa_save_character')).toBe(false);
   expect(alert).not.toHaveBeenCalled();

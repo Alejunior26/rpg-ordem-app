@@ -14,8 +14,8 @@ export function combatHasEnded(state) {
 
 export function participantToken(participant, scene, tokens, privileged) {
   if (!participant || !scene) return null;
-  if (participant.kind === 'monster' && participant.tokenId)
-    return privileged ? tokens.find(t => !t.deleted && t.scene_id === scene.id && t.id === participant.tokenId && t.kind === 'enemy') || null : null;
+  if ((participant.kind === 'monster' || participant.kind === 'npc') && participant.tokenId)
+    return privileged ? tokens.find(t => !t.deleted && t.scene_id === scene.id && t.id === participant.tokenId && t.kind === (participant.kind === 'npc' ? 'npc' : 'enemy')) || null : null;
   const characterId = participant.characterId || participant.character_id;
   const owned = tokens.filter((t) => !t.deleted && t.scene_id === scene.id && (
     characterId ? t.character_id === characterId && (!t.owner_id || t.owner_id === participant.userId)

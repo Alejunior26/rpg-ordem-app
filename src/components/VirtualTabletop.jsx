@@ -154,6 +154,12 @@ export function TabletopView({
   const combatView = combat ? tabletopCombatView(combat.state, combat.logs, manager && !preview) : null;
   const activeToken = participantToken(combat?.state?.turn_done_by?.includes(combatView?.currentId) ? null : combatView?.current, scene, tokens, manager && !preview);
   const turnState = combat?.state;
+  const [initiativeRoll, setInitiativeRoll] = useState("");
+  useEffect(() => setInitiativeRoll(""), [turnState?.initiative_session, character?.id]);
+  const invited = !preview && turnState?.initiative_session && !turnState.turn_order.length &&
+    turnState.participants.some(p => p.userId === userId && p.characterId === character?.id && p.initiative == null);
+  const [excluded, setExcluded] = useState([]);
+  useEffect(() => setExcluded([]), [scene?.id]);
   const showDock = workspace && !preview && combatControls.combatTurnsEnabled !== false && !!turnState?.turn_order?.length;
   const turnKey = [missionId, scene?.id, character?.id, combatEncounterTime(turnState), turnState?.rodada, combatView?.currentId, master, preview].join("/");
   const aiming = showDock && aim.key === turnKey && aim.picking && combatView.currentId === userId && !turnState.turn_done_by?.includes(userId);
@@ -426,6 +432,16 @@ export function TabletopView({
               {!preview && workspaceActions}
               </div>
             </div>
+            {invited && <form className="turn-invite" onSubmit={async event => {
+              event.preventDefault();
+              if (initiativeRoll.trim()) await combat.action("ROLL_INITIATIVE", {session:turnState.initiative_session, characterId:character.id, total:Number(initiativeRoll)});
+            }}>
+              <strong role="status">Combate iniciado · {character.name}</strong>
+              <label> Sua iniciativa <input required type="number" min="-2147483647" max="2147483647" value={initiativeRoll}
+                onChange={e=>setInitiativeRoll(e.target.value)} /></label>
+              <button disabled={combat.busy}>Enviar total</button>
+              {combat.error && <span role="alert">{combat.error}</span>}
+            </form>}
             {showDock && <InitiativeRail view={combatView} scene={scene} tokens={tokens} manager={master}
               round={turnState.rodada} done={turnState.turn_done_by || []} focus={focusToken} />}
             <TabletopViewport
@@ -1187,6 +1203,22 @@ export function TabletopView({
         </div>
         {combat && (
           <TabletopCombatDialog open={combatOpen} onClose={() => setCombatOpen(false)} description="Rodadas, iniciativa e ações da missão.">
+            {master && combatControls.combatTurnsEnabled !== false && turnState && !turnState.turn_order?.length &&
+              <section className="vt-card">
+                {scene && scene.id===active?.id ? <>
+                  <h3>Participantes da cena</h3>
+                  {tokens.filter(t=>!t.deleted).map(t=><div key={t.id} className="turn-roster">
+                    <strong>{t.name}</strong>
+                    <label><input type="checkbox" checked={excluded.includes(t.id)}
+                      onChange={e=>setExcluded(e.target.checked ? [...excluded,t.id] : excluded.filter(id=>id!==t.id))}/> Não combatente</label>
+                    {t.kind!=="player" && <label><input type="checkbox" disabled={table.busy} checked={!t.visible}
+                      onChange={e=>table.updateToken(t,{visible:!e.target.checked})}/> Oculto dos jogadores</label>}
+                  </div>)}
+                  <button className="vt-primary" disabled={combat.busy || table.busy}
+                    onClick={()=>combat.action("START_SCENE",{sceneId:scene.id,excluded})}>
+                    {turnState.initiative_session ? "Atualizar participantes" : "Iniciar combate"}</button>
+                </> : <p>Ative a cena na mesa para iniciar o combate.</p>}
+              </section>}
             <TabletopCombatPanel key={missionId} combat={combat} manager={manager} preview={preview} userId={userId} character={character} scene={scene} tokens={tokens} onFocusToken={focusToken} onExitPreview={() => togglePreview(false)} {...combatControls}
               renderCharacterPanel={renderSession} />
           </TabletopCombatDialog>

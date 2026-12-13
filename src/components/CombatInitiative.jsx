@@ -31,7 +31,7 @@ export default function CombatInitiative({ missionId, combat }) {
   useEffect(() => {
     setDraft({});
     setTies([]);
-  }, [state?.reset_at, missionId]);
+  }, [state?.reset_at, state?.ended_at, state?.initiative_session, missionId]);
 
   const available = characters.filter(character => !participants.some(participant => participant.userId === character.owner_id));
   const chosen = available.find(character => character.id === characterId);
@@ -71,7 +71,7 @@ export default function CombatInitiative({ missionId, combat }) {
 
   return <section className="vt-initiative-editor">
     <h3>Iniciativa</h3>
-    <div className="vt-initiative-row">
+    {!state?.initiative_session && <div className="vt-initiative-row">
       <label>Personagem da campanha
         <select value={chosen ? characterId : ""} onChange={event => setCharacterId(event.target.value)}>
           <option value="">Selecione uma ficha</option>
@@ -79,9 +79,9 @@ export default function CombatInitiative({ missionId, combat }) {
         </select>
       </label>
       <button type="button" disabled={busy || !chosen} onClick={addPlayer}>Adicionar jogador</button>
-    </div>
+    </div>}
     {loadError && <p role="alert">Não foi possível carregar as fichas da campanha.</p>}
-    <p>Digite o total rolado na mesa, com os bônus. Deixe em branco quem fica fora desta ordem.</p>
+    <p>Digite o total rolado na mesa, com os bônus. Todos os participantes precisam de um total.</p>
     {!!participants.length && <div className="vt-initiative-totals">
       {participants.map(participant => <label key={participant.userId}>{participant.nome}
         <input type="number" step="1" min="-2147483647" max="2147483647" aria-label={`Iniciativa de ${participant.nome}`}
@@ -98,7 +98,7 @@ export default function CombatInitiative({ missionId, combat }) {
       </li>)}</ol>
     </>}
     {inProgress && <p>Conclua os turnos desta rodada para aplicar a nova ordem.</p>}
-    <button type="button" disabled={busy || inProgress || !ranked.length} onClick={publish}>
+    <button type="button" disabled={busy || inProgress || !ranked.length || ranked.length !== participants.length} onClick={publish}>
       {completed ? "Iniciar próxima rodada com esta ordem" : currentOrder.length ? "Atualizar ordem de iniciativa" : "Iniciar rodada com esta ordem"}
     </button>
   </section>;
