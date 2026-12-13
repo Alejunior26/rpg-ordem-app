@@ -2,11 +2,14 @@ import { useState } from "react";
 
 export default function ClassAbilityUse({
   name, nex, skills, peritoSkills, savePeritoSkills, skillBonus, useAbility, errorFor, busy, doubleMelee, error,
+  weapons = [], targets = [],
 }) {
   const [skill, setSkill] = useState("");
   const [selectedCost, setSelectedCost] = useState(2);
   const [attackPoints, setAttackPoints] = useState(1);
   const [melee, setMelee] = useState(false);
+  const [weaponId, setWeaponId] = useState("");
+  const [targetId, setTargetId] = useState("");
   const [peritoRoll, setPeritoRoll] = useState("");
   const [message, setMessage] = useState("");
   const perito = name === "Perito";
@@ -16,7 +19,9 @@ export default function ClassAbilityUse({
   const points = cost - 1;
   const attackBonus = Math.min(attackPoints, points);
   const damageBonus = points - attackBonus;
-  const step = doubleMelee && melee ? 10 : 5;
+  const weapon = weapons.find(entry => entry.id === weaponId);
+  const target = targets.find(entry => entry.value === targetId);
+  const step = doubleMelee && (weapon ? weapon.melee : melee) ? 10 : 5;
   const die = cost * 2 + 2;
   const availableSkills = perito ? skills.filter(entry => peritoSkills.includes(entry)) : skills;
   const valid = attack || (availableSkills.includes(skill) && (!perito || availableSkills.length === 2));
@@ -29,7 +34,7 @@ export default function ClassAbilityUse({
     if (!valid || reason || busy || needsRoll) return;
     setMessage("");
     const effect = attack
-      ? `+${attackBonus * step} no ataque, +${damageBonus * step} no dano`
+      ? `+${attackBonus * step} no ataque, +${damageBonus * step} no dano${weapon ? ` com ${weapon.nome}` : ""}${target ? ` contra ${target.label}` : ""}`
       : perito
         ? `${skill} recebe +${dieResult} (1d${die}) neste teste`
         : `${skill} recebe Treinado neste teste (bônus total ${skillBonus(skill) + 5})`;
@@ -42,6 +47,18 @@ export default function ClassAbilityUse({
   return (
     <form className="sheet-rule-panel" onSubmit={submit}>
       <div className="sheet-rule-fields">
+        {attack && <label>Arma de Ataque Especial
+          <select value={weapon?.id || ""} disabled={busy} onChange={event => setWeaponId(event.target.value)}>
+            <option value="">Conforme o ataque da mesa</option>
+            {weapons.map(entry => <option key={entry.id} value={entry.id}>{entry.nome}</option>)}
+          </select>
+        </label>}
+        {attack && targets.length > 0 && <label>Alvo de Ataque Especial
+          <select value={target?.value || ""} disabled={busy} onChange={event => setTargetId(event.target.value)}>
+            <option value="">Conforme o ataque da mesa</option>
+            {targets.map(entry => <option key={entry.value} value={entry.value}>{entry.label}</option>)}
+          </select>
+        </label>}
         {perito && [0, 1].map(index => (
           <label key={index}>{index + 1}ª perícia de Perito
             <select value={skills.includes(peritoSkills[index]) ? peritoSkills[index] : ""}
@@ -96,7 +113,7 @@ export default function ClassAbilityUse({
             <small>Bônus no dano +{damageBonus * step}</small>
           </label>
         )}
-        {attack && doubleMelee && <label><input type="checkbox" checked={melee} disabled={busy}
+        {attack && doubleMelee && !weapon && <label><input type="checkbox" checked={melee} disabled={busy}
           onChange={event => setMelee(event.target.checked)} /> Arma corpo a corpo</label>}
       </div>
       <button type="submit" style={{ marginTop: 8 }} disabled={busy || !valid || Boolean(reason) || needsRoll}>Usar {name} · {cost} PE</button>

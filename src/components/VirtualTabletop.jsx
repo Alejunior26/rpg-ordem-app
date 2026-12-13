@@ -10,11 +10,13 @@ import {
   snapPosition,
   tokenIsVisible,
 } from "../domain/tabletop";
-import TabletopCombatPanel from "./TabletopCombatPanel";
+import TurnDock, { InitiativeRail } from "./TurnDock";
+import TabletopCombatPanel, { SessionSheet } from "./TabletopCombatPanel";
 import TabletopCombatDialog from "./TabletopCombatDialog";
 import MonsterTokenSheet from "./MonsterTokenSheet";
+import { prepareTokenImage } from "./CharacterProfile";
 import CampaignChromeControls from "./CampaignChromeControls";
-import { participantToken, tabletopCombatView } from "../domain/tabletopCombat";
+import { combatEncounterTime, combatHasEnded, participantToken, tabletopCombatView } from "../domain/tabletopCombat";
 import TabletopBoard from "./TabletopBoard";
 import TabletopViewport from "./TabletopViewport";
 import TabletopAssetThumbnail from "./TabletopAssetThumbnail";
@@ -69,6 +71,7 @@ export function TabletopView({
   combat,
   workspace = false,
   workspaceActions,
+  showSessionSheet = false,
   onExitWorkspace,
   exitLabel = "Voltar ao site",
   bestiaryEntries = [],
@@ -79,9 +82,13 @@ export function TabletopView({
   const [selectedScene, setSelectedScene] = useState(""),
     [selectedId, setSelectedId] = useState(null),
     [combatOpen, setCombatOpen] = useState(false);
+  const [aim, setAim] = useState({});
   const [optionsOpen, setOptionsOpen] = useState(false);
   const [chromeOpen, setChromeOpen] = useState(false);
   const [monsterTokenId, setMonsterTokenId] = useState(null);
+  const [ownSheetOpen, setOwnSheetOpen] = useState(false);
+  const [endingRitualScene, setEndingRitualScene] = useState(false);
+  const [artPending, setArtPending] = useState(false);
   const [preview, setPreview] = useState(false),
     [zoom, setZoom] = useState(100),
     [tokenArtScale, setTokenArtScale] = useState(2.5),
@@ -128,18 +135,33 @@ export function TabletopView({
   const master = manager && !preview;
   const selectableTokens = tokens.filter(token =>
     canSelectToken(token, userId, manager, preview) && (master || tokenIsVisible(token, scene, tokens)));
+  const visibleEnemies = tokens.filter(token => token.kind === "enemy" && tokenIsVisible(token, scene, tokens))
+    .sort((left, right) => left.y - right.y || left.x - right.x || left.id.localeCompare(right.id));
+  const ritualTargets = visibleEnemies.map((token, index) => ({
+    value: `enemy:${token.id}`,
+    label: master ? token.name : `Inimigo ${index + 1} · coluna ${token.x + 1}, linha ${token.y + 1}`,
+  }));
+  const renderSession = combatControls.renderCharacterPanel && (tab => ritualTargets.length
+    ? combatControls.renderCharacterPanel(tab, ritualTargets) : combatControls.renderCharacterPanel(tab));
+  const enemyMarkers = master ? {} : Object.fromEntries(visibleEnemies.map((token, index) => [token.id, index + 1]));
   const monsterToken = manager && !preview && tokens.find(token => token.id === monsterTokenId && !token.deleted && token.kind === "enemy");
   function inspectToken(token) {
-    if (!manager || preview || token.kind !== "enemy") return;
-    setMonsterTokenId(token.id);
+    if (preview) return;
+    if (manager && token.kind === "enemy") setMonsterTokenId(token.id);
+    if (token.kind === "player" && token.owner_id === userId && token.character_id === character?.id &&
+      combatControls.renderCharacterPanel) setOwnSheetOpen(true);
   }
   const combatView = combat ? tabletopCombatView(combat.state, combat.logs, manager && !preview) : null;
   const activeToken = participantToken(combat?.state?.turn_done_by?.includes(combatView?.currentId) ? null : combatView?.current, scene, tokens, manager && !preview);
+  const turnState = combat?.state;
+  const showDock = workspace && !preview && combatControls.combatTurnsEnabled !== false && !!turnState?.turn_order?.length;
+  const turnKey = [missionId, scene?.id, character?.id, combatEncounterTime(turnState), turnState?.rodada, combatView?.currentId, master, preview].join("/");
+  const aiming = showDock && aim.key === turnKey && aim.picking && combatView.currentId === userId && !turnState.turn_done_by?.includes(userId);
+  const target = aim.key === turnKey && ritualTargets.find(t => t.value === aim.value);
   function focusToken(token) {
     if (!selectableTokens.includes(token)) return;
     setCombatOpen(false);
     setSelectedId(token.id);
-    inspectToken(token);
     const rect = stage.current?.getBoundingClientRect();
     if (!rect?.width || !rect.height || !scene) return;
     const width = Math.min(rect.width, rect.height * scene.columns / scene.rows) * zoom / 100;
@@ -147,6 +169,7 @@ export function TabletopView({
       y: (0.5 - (token.y + token.size / 2) / scene.rows) * width * scene.rows / scene.columns });
   }
   const selected = selectableTokens.find(token => token.id === selectedId);
+  const ownToken = !manager && selectableTokens.find(token => token.character_id === character?.id);
   const maps = table.assets.filter((a) => a.kind === "map"),
     art = table.assets.filter((a) => a.kind === "token");
   const disabled = table.busy || Boolean(importProgress);
@@ -187,6 +210,27 @@ export function TabletopView({
       restoreView.current = true;
     }
     setPreview(checked);
+  }
+  async function saveOwnTokenArt(event) {
+    const file = event.target.files[0];
+    event.target.value = "";
+    if (!file || !ownToken || artPending) return;
+    setArtPending(true);
+    setLocalError("");
+    try {
+      const art = await prepareTokenImage(file);
+      await table.setOwnTokenArt(ownToken.id, art);
+    } catch (error) {
+      setLocalError(error.message || "Não foi possível preparar a imagem do token.");
+    } finally {
+      setArtPending(false);
+    }
+  }
+  async function applySheetTokenImage(tokenId, image) {
+    setLocalError("");
+    if (!await table.setOwnTokenArt(tokenId, image)) {
+      setLocalError("A imagem ficou salva na ficha. Use “Aplicar token da ficha” para tentar novamente.");
+    }
   }
   async function createScene(event) {
     event.preventDefault();
@@ -284,22 +328,30 @@ export function TabletopView({
     }
   }
   async function addMyCharacter() {
-    if (!scene || !character?.id) return;
+    if (!scene?.allow_player_moves || !character?.id || disabled || artPending) return;
     const spawn = characterSpawn(scene, tokens);
     if (!spawn) {
       setLocalError("Aguarde o mestre liberar uma área para seu personagem.");
       return;
     }
-    const result = await table.addToken({
-      scene_id: scene.id,
-      character_id: character.id,
-      owner_id: userId,
-      name: character.name || "Agente",
-      kind: "player",
-      visible: true,
-      ...spawn,
-    });
-    if (result?.id) setSelectedId(result.id);
+    setArtPending(true);
+    setLocalError("");
+    try {
+      const result = await table.addToken({
+        scene_id: scene.id,
+        character_id: character.id,
+        owner_id: userId,
+        name: character.name || "Agente",
+        kind: "player",
+        visible: true,
+        ...spawn,
+      });
+      if (!result?.id) return;
+      setSelectedId(result.id);
+      if (character.tokenImage) await applySheetTokenImage(result.id, character.tokenImage);
+    } finally {
+      setArtPending(false);
+    }
   }
   if (!missionId)
     return (
@@ -363,14 +415,19 @@ export function TabletopView({
                 Só o mestre move os tokens
               </label>}
               {combat && <button className="vt-combat-launch" type="button" aria-label="Abrir combate" aria-haspopup="dialog" aria-expanded={combatOpen} onClick={() => setCombatOpen(true)}>
-                Abrir combate <small>{combatControls.combatTurnsEnabled === false ? "Por voz" : `Rodada ${combat.state?.rodada || round}`}</small>
+                Abrir combate <small>{combatControls.combatTurnsEnabled === false ? "Por voz" :
+                  combatHasEnded(combat.state) ? "Encerrado" : `Rodada ${combat.state?.rodada || round}`}</small>
               </button>}
               {manager && !preview && contentPack === "asa_tower_2077" && <button type="button" aria-haspopup="dialog"
                 aria-expanded={chromeOpen} onClick={() => setChromeOpen(true)}>Cromo</button>}
               {preview && workspace && <button type="button" onClick={() => togglePreview(false)}>Sair da prévia</button>}
+              {!preview && showSessionSheet && renderSession && <button type="button" aria-haspopup="dialog"
+                onClick={() => setOwnSheetOpen("toolbar")}>Ficha</button>}
               {!preview && workspaceActions}
               </div>
             </div>
+            {showDock && <InitiativeRail view={combatView} scene={scene} tokens={tokens} manager={master}
+              round={turnState.rodada} done={turnState.turn_done_by || []} focus={focusToken} />}
             <TabletopViewport
               stageRef={stage}
               scene={scene}
@@ -393,6 +450,9 @@ export function TabletopView({
                 busy={disabled}
                 tokenArtScale={tokenArtScale}
                 activeTokenId={activeToken?.id}
+                enemyMarkers={enemyMarkers}
+                aimTargets={aiming ? ritualTargets : null}
+                onAim={value => setAim({ key: turnKey, value })}
                 selectedId={selectedId}
                 tool={tool}
                 onSelect={setSelectedId}
@@ -422,6 +482,12 @@ export function TabletopView({
                 </div>
               )}
             </TabletopViewport>
+            {showDock && <TurnDock key={turnKey} combat={combat} view={combatView} manager={master}
+              userId={userId} character={character} activeToken={activeToken} inspect={inspectToken}
+              controls={{...combatControls, manage: () => setCombatOpen(true)}} renderPanel={renderSession}
+              target={target} picking={aiming} pick={picking => setAim({ key: turnKey, picking })}
+              canMove={!!activeToken && canMoveToken(activeToken, scene, userId, manager, preview)}
+              move={() => { setTool("move"); focusToken(activeToken); }} />}
               <div className="vt-tools vt-map-tools" role="toolbar" aria-label="Ferramentas do mapa">
                 <button
                   type="button"
@@ -531,6 +597,16 @@ export function TabletopView({
             {master && (
               <div className="vt-card">
                 <h3>Direção da cena</h3>
+                <button type="button" disabled={disabled || endingRitualScene} onClick={async () => {
+                  setEndingRitualScene(true);
+                  setLocalError("");
+                  try {
+                    const { error } = await supabase.rpc("asa_end_scene_ritual_effects", { p_mission_id: missionId });
+                    if (error) throw error;
+                    setNotice("Efeitos de rituais da cena encerrados.");
+                  } catch { setLocalError("Não foi possível encerrar os efeitos da cena."); }
+                  finally { setEndingRitualScene(false); }
+                }}>Encerrar efeitos de rituais da cena</button>
                 <label>
                   Cenário
                   <select
@@ -671,6 +747,7 @@ export function TabletopView({
                   disabled={
                     !scene ||
                     disabled ||
+                    artPending ||
                     !scene.allow_player_moves ||
                     tokens.some((t) => t.character_id === character?.id)
                   }
@@ -681,6 +758,17 @@ export function TabletopView({
                 {scene && !scene.allow_player_moves && (
                   <p className="vt-muted">O mestre pausou a movimentação.</p>
                 )}
+                {ownToken && character?.tokenImage && ownToken.asa_tabletop_player_art?.portrait !== character.tokenImage && (
+                  <button type="button" disabled={disabled || artPending}
+                    onClick={() => void applySheetTokenImage(ownToken.id, character.tokenImage)}>Aplicar token da ficha</button>
+                )}
+                {ownToken && <label>Imagem do meu token
+                  <input type="file" accept="image/png,.png"
+                    disabled={disabled || artPending} onChange={saveOwnTokenArt} />
+                  <small>Use um PNG com fundo transparente.</small>
+                </label>}
+                {ownToken?.asa_tabletop_player_art && <button type="button" disabled={disabled || artPending}
+                  onClick={() => void table.setOwnTokenArt(ownToken.id, null)}>Remover imagem do meu token</button>}
               </div>
             )}
             {!preview && <div className="vt-card">
@@ -698,7 +786,7 @@ export function TabletopView({
                       type="button"
                       onClick={() => {
                         setSelectedId(t.id);
-                        inspectToken(t);
+                        if (selectedId === t.id) inspectToken(t);
                       }}
                     >
                       <span
@@ -1099,17 +1187,30 @@ export function TabletopView({
         </div>
         {combat && (
           <TabletopCombatDialog open={combatOpen} onClose={() => setCombatOpen(false)} description="Rodadas, iniciativa e ações da missão.">
-            <TabletopCombatPanel key={missionId} combat={combat} manager={manager} preview={preview} userId={userId} character={character} scene={scene} tokens={tokens} onFocusToken={focusToken} onExitPreview={() => togglePreview(false)} {...combatControls} />
+            <TabletopCombatPanel key={missionId} combat={combat} manager={manager} preview={preview} userId={userId} character={character} scene={scene} tokens={tokens} onFocusToken={focusToken} onExitPreview={() => togglePreview(false)} {...combatControls}
+              renderCharacterPanel={renderSession} />
           </TabletopCombatDialog>
         )}
+        {ownSheetOpen && !preview && (character?.id || showSessionSheet) && renderSession &&
+          <TabletopCombatDialog open onClose={() => setOwnSheetOpen(false)} title={ownSheetOpen === "toolbar" ? "Ficha" : `Ficha · ${character.name}`}>
+            <SessionSheet key={character?.id} renderPanel={renderSession} />
+          </TabletopCombatDialog>}
         {monsterToken && <TabletopCombatDialog open onClose={() => setMonsterTokenId(null)} title={`Ficha da ameaça · ${monsterToken.name}`}>
           <MonsterTokenSheet key={monsterToken.id} token={monsterToken} entries={bestiaryEntries}
-            combat={combatControls.combatTurnsEnabled !== false ? combat : null} onLogAction={onLogMonsterAction} />
+            combat={combatControls.combatTurnsEnabled !== false ? combat : null} onLogAction={onLogMonsterAction}
+            onRemove={async token => {
+              const actor = `monster:${token.id}`;
+              if (combatControls.combatTurnsEnabled !== false && combat?.state?.participants?.some(entry => entry.userId === actor) &&
+                !(await combat.action("LEAVE", { userId: actor }))) return false;
+              const removed = await table.updateToken(token, { deleted: true });
+              if (removed) setMonsterTokenId(null);
+              return removed;
+            }} />
         </TabletopCombatDialog>}
         {manager && !preview && contentPack === "asa_tower_2077" && <TabletopCombatDialog open={chromeOpen}
           onClose={() => setChromeOpen(false)} title="Cromo">
           {chromeOpen && <CampaignChromeControls key={missionId} missionId={missionId}
-            scene={combatControls.combatTurnsEnabled ? combat?.state?.reset_at || "" : ""} />}
+            scene={combatControls.combatTurnsEnabled ? combatEncounterTime(combat?.state) : ""} />}
         </TabletopCombatDialog>}
       </div>
     </section>

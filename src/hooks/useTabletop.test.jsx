@@ -13,9 +13,11 @@ vi.mock("../services/tabletopAssets", () => ({
 vi.mock("../lib/supabase", () => ({
   supabase: {
     from: table => {
-      const read = () => Promise.resolve({ data: data.rows[table] });
+      let columns;
+      const read = () => Promise.resolve(data.rows.noArt && columns?.includes("asa_tabletop_player_art")
+        ? { error: { code: "PGRST200" } } : { data: data.rows[table] });
       return {
-        select() { return this; },
+        select(fields) { columns = fields; return this; },
         eq() { return this; },
         order() { return this; },
         maybeSingle: read,
@@ -27,6 +29,22 @@ vi.mock("../lib/supabase", () => ({
   },
 }));
 afterEach(cleanup);
+
+it("loads scenes without optional player artwork and preserves player visibility", async () => {
+  data.rows = {
+    noArt: true, asa_tabletop_rooms: { active_scene_id: null },
+    asa_tabletop_scenes: [{id:"live",published:true},{id:"draft",published:false}],
+    asa_tabletop_tokens: [{id:"secret",scene_id:"live",visible:false}],
+    asa_tabletop_assets: [],
+  };
+  data.images.mockResolvedValue({});
+  const gm = renderHook(() => useTabletop("campaign", "gm", true));
+  const player = renderHook(() => useTabletop("campaign", "gm", false, true));
+  await waitFor(() => expect(gm.result.current.scenes).toHaveLength(2));
+  await waitFor(() => expect(player.result.current.scenes).toHaveLength(1));
+  expect(player.result.current.tokens).toEqual([]);
+  expect(gm.result.current.error).toBe("");
+});
 
 it("applies a hidden token and a player movement lock while artwork is still loading", async () => {
   const scene = { id: "scene", published: true, allow_player_moves: true };

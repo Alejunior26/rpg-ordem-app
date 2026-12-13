@@ -1,15 +1,21 @@
+import { inventoryItemDescription } from "../domain/itemRules";
+import { ritualParameters, ritualResistance } from "../data/ritualResistance";
 import { useState } from "react";
 import { useCampaignCharacters } from "../hooks/useCampaignCharacters";
 import { ATTR_KEYS, NEX_VALUES, TRAINING_BONUS, TRAINING_LABEL, classBaseAbilities, classInfo, classPowers,
-  getPowerSlots, originPowerDesc, originPowerName, paranormalPowers, rituaisCatalog, rulesByClass,
+  getPowerSlots, itemsCatalog, originPowerDesc, originPowerName, paranormalPowers, rituaisCatalog, rulesByClass,
   skillsCatalog, trilhasData } from "../data/gameData";
 import { resolvePowerTraining, skillEntitlements, skillProgress, validParanormalChoices } from "../domain/powerChoices";
 import { categoryLabels, isExclusiveTrailRitual, trailRitualGrants } from "../domain/sheetLimits";
-import { characterResourceCaps, gearBonuses, passiveSkillBonuses } from "../domain/characterPlay";
+import { characterResourceCaps, firstAidDT, gearBonuses, passiveSkillBonuses } from "../domain/characterPlay";
 import ChromePanel from "./ChromePanel";
 import { chromeCount, chromeLoad, chromeSanCap, chromeSkillBonuses, normalizeChromeGear } from "../domain/chrome";
 import { saveCampaignChrome } from "../services/campaignChrome";
+import { supabase } from "../lib/supabase";
+import { effectiveRituals, ritualBonuses, ritualEffectDuration } from "../domain/ritualEffects";
+import { useRitualEffects } from "../hooks/useRitualEffects";
 
+const itemByName = new Map(itemsCatalog.map(item => [item.nome, item]));
 const ritualByName = new Map(rituaisCatalog.map(ritual => [ritual.nome, ritual]));
 const paranormalByName = new Map(paranormalPowers.map(power => [power.nome, power]));
 const defaultAttrs = { FOR: 1, AGI: 2, INT: 2, VIG: 2, PRE: 2 };
@@ -18,11 +24,13 @@ function characterPortrait(value) {
   return /^data:image\/(?:webp|png);base64,[A-Za-z0-9+/=]+$/.test(value || "") ? value : "";
 }
 
-export function readSheet(sheet, contentPack, detailed = false, combatScene = "") {
+export function readSheet(sheet, contentPack, detailed = false, combatScene = "", effects = []) {
   const { nex = 5, origin = "", trilha = "", skillStates = {}, powerDetails = {}, affinity,
     versatility, gear, inventario: inventory = [], rituaisSelecionados = [], classSkillChoices = [] } = sheet;
   const classe = rulesByClass[sheet.classe] ? sheet.classe : "Combatente";
   const attrs = { ...defaultAttrs, ...sheet.attrs };
+  const buffs = ritualBonuses(effects);
+  const effectiveAttrs = Object.fromEntries(ATTR_KEYS.map(key => [key, attrs[key] + (buffs.attributes[key] || 0)]));
   const level = Math.max(1, NEX_VALUES.indexOf(nex) + 1);
   const slots = (sheet.selectedPowers || []).slice(0, getPowerSlots(nex));
   const activeParanormalAffinity = nex >= 50 && affinity?.active ? affinity.element : "";
@@ -60,35 +68,37 @@ export function readSheet(sheet, contentPack, detailed = false, combatScene = ""
   const temporaryPV = chrome && tempScene && chromeCount(gear, "coracao")
     ? Math.max(0, 5 - (gear.tempScene === tempScene ? gear.tempSpent || 0 : 0)) : 0;
   const gearEffects = gearBonuses(inventory);
-  const strength = attrs.FOR + (classe === "Especialista" && trilha === "Técnico" && nex >= 10 ? attrs.INT : 0);
+  const strength = effectiveAttrs.FOR + (classe === "Especialista" && trilha === "Técnico" && nex >= 10 ? effectiveAttrs.INT : 0);
   const slotsUsed = inventory.reduce((total, item) => total + Number(item.espacos || 0), 0);
   const capacity = (strength <= 0 ? 2 : 5 * strength) + (inventory.some(item => item.nome === "Mochila Militar") ? 2 : 0);
   const overloaded = slotsUsed > capacity;
-  const defense = 10 + attrs.AGI + Number(sheet.defArmadura || 0) + gearEffects.defense +
+  const defense = 10 + effectiveAttrs.AGI + Math.max(Number(sheet.defArmadura || 0) + gearEffects.defense, buffs.armor) + buffs.defense +
     Number(sheet.defOutros || 0) + (powers.includes("Precognição") ? 2 : 0) +
     (chrome && chromeCount(gear, "proximidade") ? 2 : 0) - (overloaded ? 5 : 0);
   const { automatic } = skillEntitlements(origin, classe, classSkillChoices, attrs.INT);
   const training = resolvePowerTraining(selections.filter(entry => entry.name === "Treinamento em Perícia"),
     powerDetails, { ...Object.fromEntries(skillsCatalog.map(skill => [skill.nome, {}])), ...skillStates }, automatic);
   const { grades } = skillProgress(skillStates, automatic, training.flatMap(entry => entry.choices), nex);
+  const loadPenalty = 5 * (Number(overloaded) + Number(gearEffects.heavyArmor));
   const describeSkill = skill => {
     const grade = grades.get(skill.nome) || "destreinado";
     const penalized = skill.carga && !(skill.nome === "Furtividade" && gearEffects.ignoreStealthPenalty);
     const passive = passiveSkillBonuses(skill.nome, powers, activeParanormalAffinity === "Sangue" && upgraded("Sangue de Ferro"));
     const bonus = TRAINING_BONUS[grade] + Number(skillStates[skill.nome]?.outros || 0) + (gearEffects.skills[skill.nome] || 0) +
+      Math.max(buffs.allSkills, buffs.skills[skill.nome] || 0) +
       [...passive, ...(chrome ? chromeSkillBonuses(gear, skill.nome) : [])].reduce((total, effect) => total + effect.value, 0) -
-      (penalized ? 5 * (Number(overloaded) + Number(gearEffects.heavyArmor)) : 0);
-    return { ...skill, grade, bonus };
+      (penalized ? loadPenalty : 0);
+    return { ...skill, grade, bonus, swimmingBonus: skill.nome === "Atletismo" ? bonus - loadPenalty : undefined };
   };
   const defenseSkills = ["Reflexos", "Fortitude", "Luta"].map(name =>
     describeSkill(skillsCatalog.find(skill => skill.nome === name)));
   const [reflexes, fortitude, fight] = defenseSkills.map(skill => skill.grade === "destreinado" ? null : skill.bonus);
-  const bio = { classe, nex, origin, trilha, attrs, defense,
-    limits: { pe: level + Number(origin === "Universitário"), move: Math.max(0, (sheet.deslocamento ?? 9) - (overloaded ? 3 : 0)) },
+  const bio = { classe, nex, origin, trilha, attrs: effectiveAttrs, defense, effects,
+    limits: { pe: level + Number(origin === "Universitário"), move: Math.max(0, (sheet.deslocamento ?? 9) + gearEffects.movement - (overloaded ? 3 : 0)) },
     reactions: {
       dodge: reflexes === null ? null : defense + reflexes,
       block: fortitude === null ? null : Math.max(0, fortitude + (tough ? attrs.VIG : 0)),
-      counter: fight === null ? null : `${attrs.FOR || 2}d20 ${fight < 0 ? "−" : "+"} ${Math.abs(fight)}`,
+      counter: fight === null ? null : `${(effectiveAttrs.FOR || 2) + (buffs.skillDice.Luta || 0)}d20 ${fight < 0 ? "−" : "+"} ${Math.abs(fight)}`,
     },
     resources: [["PV", sheet.pvAtual ?? caps.pv, caps.pv], ["PE", sheet.peAtual ?? caps.pe, caps.pe], ["SAN", currentSan, sanCap]],
     temporaryPV };
@@ -118,7 +128,9 @@ export function readSheet(sheet, contentPack, detailed = false, combatScene = ""
 }
 
 function BioMonitor({ character, data }) {
-  const condition = { dying: "Morrendo", stable: "Estabilizado", dead: "Morto" }[character.sheet_json?.health?.condition];
+  const health = character.sheet_json?.health;
+  const dying = character.sheet_json?.pvAtual === 0 && health ? `Morrendo · Primeiros Socorros DT ${firstAidDT(health)}` : "Morrendo";
+  const condition = { dying, stable: "Estabilizado", dead: "Morto" }[health?.condition];
   return <div className="master-bio">
     <p className="master-bio-class">{data.classe}{condition ? ` · ${condition}` : ""}</p>
     {data.temporaryPV > 0 && <p>Coração reforçado · {data.temporaryPV} PV temporários</p>}
@@ -150,7 +162,7 @@ function BioMonitor({ character, data }) {
   </div>;
 }
 
-function CharacterCard({ character, contentPack, combatScene, onOpen }) {
+function CharacterCard({ character, contentPack, combatScene, effects, onOpen }) {
   const portrait = characterPortrait(character.sheet_json?.portrait);
   const initials = character.name.trim().split(/\s+/).slice(0, 2).map(name => name[0]).join("").toLocaleUpperCase("pt-BR");
   return <article className="master-card master-character-card">
@@ -161,18 +173,38 @@ function CharacterCard({ character, contentPack, combatScene, onOpen }) {
     </div>
     <div className="master-card-body">
       <h2>{character.name}</h2>
-      <BioMonitor character={character} data={readSheet(character.sheet_json || {}, contentPack, false, combatScene)} />
+      <BioMonitor character={character} data={readSheet(character.sheet_json || {}, contentPack, false, combatScene, effects)} />
       <button className="master-button" type="button" onClick={onOpen} aria-label={`Ver ficha de ${character.name}`}>Ver ficha</button>
     </div>
   </article>;
 }
 
-function CharacterDetails({ row, data, chromeScene, combatScene, ownTurn, saveChrome }) {
+function CharacterDetails({ row, data, chromeScene, combatScene, ownTurn, saveChrome, updateCharacter }) {
   const sheet = row.sheet_json || {};
   const portrait = characterPortrait(sheet.portrait);
+  const [unlocking, setUnlocking] = useState("");
+  const [unlockError, setUnlockError] = useState("");
+  async function unlock(slot) {
+    setUnlocking(slot);
+    setUnlockError("");
+    try {
+      const { data, error } = await supabase.rpc("asa_unlock_character_power", {
+        p_character_id: row.id, p_slot: slot, p_expected_revision: row.revision,
+      });
+      if (error || !data) throw error;
+      updateCharacter(data);
+    } catch { setUnlockError("Não foi possível desbloquear. Aguarde a atualização da ficha e tente novamente."); }
+    finally { setUnlocking(""); }
+  }
   return <article className="master-card master-full-sheet">
     <h2>{row.name}</h2>
     <BioMonitor character={row} data={data} />
+    {data.effects.length > 0 && <section className="master-sheet-section">
+      <h3>Efeitos ativos de rituais</h3>
+      {data.effects.map(({ row: effect, rule }) => <p key={effect.log_id}>
+        <strong>{effect.ritual}</strong> · {ritualEffectDuration(rule.duration)} · {rule.summary}
+      </p>)}
+    </section>}
     <section className="master-sheet-section" aria-label="Perfil">
       {portrait && <img className="master-portrait" src={portrait} alt={`Retrato de ${row.name}`} />}
       <h3>Perfil</h3>
@@ -191,12 +223,21 @@ function CharacterDetails({ row, data, chromeScene, combatScene, ownTurn, saveCh
       <table><thead><tr><th>Perícia</th><th>Grau</th><th>Bônus</th></tr></thead>
         <tbody>{data.skills.map(skill => <tr key={skill.nome}>
           <th scope="row">{skill.nome} <small>({skill.attr})</small></th>
-          <td>{TRAINING_LABEL[skill.grade]}</td><td>{skill.bonus >= 0 ? "+" : ""}{skill.bonus}</td>
+          <td>{TRAINING_LABEL[skill.grade]}</td><td>{skill.bonus >= 0 ? "+" : ""}{skill.bonus}
+            {skill.swimmingBonus != null && <small> · Natação {skill.swimmingBonus >= 0 ? "+" : ""}{skill.swimmingBonus}</small>}
+          </td>
         </tr>)}</tbody>
       </table>
     </section>
     <section className="master-sheet-section">
       <h3>Habilidades e poderes</h3>
+      {Object.entries(sheet.powerDetails || {}).filter(([, details]) => details?.locked).map(([slot]) => {
+        const name = slot === "versatility" ? sheet.versatility?.paranormal || sheet.versatility?.name
+          : sheet.selectedParanormalPowers?.[slot] || sheet.selectedPowers?.[slot];
+        return <button key={slot} className="master-button" type="button" disabled={Boolean(unlocking)}
+          onClick={() => void unlock(slot)}>Desbloquear {name || "escolha confirmada"}</button>;
+      })}
+      {unlockError && <p role="alert">{unlockError}</p>}
       {data.abilities.map((ability, i) => <details key={`${ability.nome}:${i}`}>
         <summary>{ability.nome}{ability.nex ? ` · NEX ${ability.nex}%` : ""}</summary>
         {ability.desc && <p>{ability.desc}</p>}
@@ -208,7 +249,7 @@ function CharacterDetails({ row, data, chromeScene, combatScene, ownTurn, saveCh
       {data.rituals.map(name => {
         const ritual = ritualByName.get(name);
         return <details key={name}><summary>{name}{ritual ? ` · ${ritual.circulo}º círculo` : ""}</summary>
-          {ritual && <><p>{ritual.elemento} · {ritual.custoBase} PE · {ritual.alcance}</p>
+          {ritual && <><p>{ritual.elemento} · {ritualParameters(ritual)}<br />Resistência do alvo · {ritualResistance(ritual)}</p>
             <p>{ritual.desc}</p>
             {ritual.discente?.desc && <p>{ritual.discente.desc}</p>}
             {ritual.verdadeiro?.desc && <p>{ritual.verdadeiro.desc}</p>}</>}
@@ -220,6 +261,7 @@ function CharacterDetails({ row, data, chromeScene, combatScene, ownTurn, saveCh
       {data.inventory.map((item, index) => <details key={item.id ?? index}>
         <summary>{item.nome} · categoria {categoryLabels[item.cat] || item.cat || "0"}{item.equipped ? " · Equipado" : ""}</summary>
         <p>{item.espacos ?? 0} espaços{item.dano ? ` · Dano ${item.dano}` : ""}</p>
+        <p style={{ whiteSpace: "pre-line" }}>{inventoryItemDescription(item, itemByName.get(item.nome))}</p>
         {item.modificacoes?.length > 0 && <p>Modificações: {item.modificacoes.join(", ")}</p>}
         {item.maldicoes?.length > 0 && <p>Maldições: {item.maldicoes.join(", ")}</p>}
       </details>)}
@@ -227,8 +269,10 @@ function CharacterDetails({ row, data, chromeScene, combatScene, ownTurn, saveCh
   </article>;
 }
 
-export default function MasterCharacters({ missionId, contentPack, chromeScene = "", combatScene = "", ownTurn }) {
+export default function MasterCharacters({ missionId, contentPack, chromeScene = "", combatScene = "", ownTurn, ritualScene, round, recentLogId }) {
   const { rows, loading, error, connected, updateCharacter } = useCampaignCharacters(missionId);
+  const effects = useRitualEffects(missionId, "*", recentLogId);
+  const effectsFor = id => effectiveRituals(effects.rows.filter(row => row.target_id === id), { scene: ritualScene, round });
   const [openId, setOpenId] = useState("");
   const selected = rows.find(row => row.id === openId);
   async function saveChrome(row, gear, san, note) {
@@ -242,12 +286,12 @@ export default function MasterCharacters({ missionId, contentPack, chromeScene =
     {error && <p role="alert">{error}</p>}
     {selected ? <>
       <button className="master-button" type="button" onClick={() => setOpenId("")}>← Voltar aos personagens</button>
-      <CharacterDetails row={selected} data={readSheet(selected.sheet_json || {}, contentPack, true, combatScene)}
-        chromeScene={chromeScene} combatScene={combatScene} ownTurn={ownTurn} saveChrome={saveChrome} />
+      <CharacterDetails key={selected.id} row={selected} data={readSheet(selected.sheet_json || {}, contentPack, true, combatScene, effectsFor(selected.id))}
+        chromeScene={chromeScene} combatScene={combatScene} ownTurn={ownTurn} saveChrome={saveChrome} updateCharacter={updateCharacter} />
     </> : <>
       {!loading && !rows.length && !error && <p>Nenhuma ficha vinculada à campanha.</p>}
       <div className="master-character-grid">{rows.map(character => <CharacterCard key={character.id}
-        character={character} contentPack={contentPack} combatScene={combatScene} onOpen={() => setOpenId(character.id)} />)}</div>
+        character={character} contentPack={contentPack} combatScene={combatScene} effects={effectsFor(character.id)} onOpen={() => setOpenId(character.id)} />)}</div>
     </>}
   </section>;
 }

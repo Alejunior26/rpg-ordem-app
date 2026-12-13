@@ -3,6 +3,17 @@ import { useEffect, useRef, useState } from "react";
 const portraitTypes = ["image/png", "image/jpeg", "image/webp", "image/gif", "image/avif"];
 const maxUploadBytes = 12 * 1024 * 1024;
 const maxPortraitLength = 360_000;
+const pngSignature = [137, 80, 78, 71, 13, 10, 26, 10];
+
+export async function prepareTokenImage(file) {
+  const pngError = "Escolha um arquivo PNG com fundo transparente de até 12 MB.";
+  if (file.type !== "image/png" || file.size < pngSignature.length || file.size > maxUploadBytes) {
+    throw new Error(pngError);
+  }
+  const header = new Uint8Array(await file.slice(0, pngSignature.length).arrayBuffer());
+  if (!pngSignature.every((byte, index) => header[index] === byte)) throw new Error(pngError);
+  return preparePortrait(file);
+}
 
 export async function preparePortrait(file, { sizes = [768, 512, 320, 240], maxLength = maxPortraitLength } = {}) {
   if (!portraitTypes.includes(file.type) || !file.size || file.size > maxUploadBytes) {
@@ -29,7 +40,7 @@ export async function preparePortrait(file, { sizes = [768, 512, 320, 240], maxL
   }
 }
 
-export function CharacterProfile({ name, portrait, description, onPortrait, onDescription }) {
+function ProfileImage({ value, name, onChange, token = false }) {
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState("");
   const uploadRequest = useRef(null);
@@ -44,8 +55,8 @@ export function CharacterProfile({ name, portrait, description, onPortrait, onDe
     setUploading(true);
     setError("");
     try {
-      const next = await preparePortrait(file);
-      if (uploadRequest.current === request) onPortrait(next);
+      const next = await (token ? prepareTokenImage(file) : preparePortrait(file));
+      if (uploadRequest.current === request) onChange(next);
     } catch (failure) {
       if (uploadRequest.current === request) {
         setError(failure.message || "Não foi possível abrir essa imagem. Tente outro arquivo.");
@@ -56,20 +67,36 @@ export function CharacterProfile({ name, portrait, description, onPortrait, onDe
   }
 
   return (
+    <div className="sheet-profile-portrait">
+      <div className="sheet-portrait-frame">
+        {value ? <img src={value} alt={`${token ? "Token" : "Retrato"} de ${name}`} />
+          : <span>{token ? "Sem imagem de token" : "Sem retrato"}</span>}
+      </div>
+      <label className="sheet-portrait-upload">
+        <span>{uploading ? "Preparando imagem…" : `${value ? "Trocar" : "Enviar"} ${token ? "token" : "foto"}`}</span>
+        <input type="file" aria-label={token ? "Imagem do token do personagem" : "Foto do personagem"}
+          aria-describedby={token ? "sheet-token-image-hint" : undefined}
+          accept={token ? "image/png,.png" : portraitTypes.join(",")} onChange={upload} disabled={uploading} />
+      </label>
+      {token && <small id="sheet-token-image-hint">Use um PNG com fundo transparente (até 12 MB).</small>}
+      {value && <button type="button" disabled={uploading} onClick={() => { setError(""); onChange(""); }}>
+        {token ? "Remover token" : "Remover foto"}
+      </button>}
+      {error && <p role="alert">{error}</p>}
+    </div>
+  );
+}
+
+export function CharacterProfile({ name, portrait, tokenImage, description, movement, onPortrait, onTokenImage, onDescription }) {
+  return (
     <section className="sheet-character-profile" aria-label="Perfil do personagem">
-      <div className="sheet-profile-portrait">
-        <div className="sheet-portrait-frame">
-          {portrait ? <img src={portrait} alt={`Retrato de ${name}`} /> : <span>Sem retrato</span>}
-        </div>
-        <label className="sheet-portrait-upload">
-          <span>{uploading ? "Preparando foto…" : portrait ? "Trocar foto" : "Enviar foto"}</span>
-          <input type="file" aria-label="Foto do personagem" accept={portraitTypes.join(",")} onChange={upload} disabled={uploading} />
-        </label>
-        {portrait && <button type="button" disabled={uploading} onClick={() => { setError(""); onPortrait(""); }}>Remover foto</button>}
-        {error && <p role="alert">{error}</p>}
+      <div className="sheet-profile-images">
+        <ProfileImage value={portrait} name={name} onChange={onPortrait} />
+        <ProfileImage value={tokenImage} name={name} onChange={onTokenImage} token />
       </div>
       <div className="sheet-profile-details">
         <h3>{name}</h3>
+        {Number.isFinite(movement) && <p>Deslocamento · {movement} m</p>}
         <label htmlFor="sheet-character-description">Descrição do personagem</label>
         <textarea id="sheet-character-description" value={description} maxLength={4000} onChange={event => onDescription(event.target.value)} />
       </div>

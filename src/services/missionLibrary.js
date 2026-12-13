@@ -34,13 +34,17 @@ export async function loadLibrary(missionId, manager) {
   })).sort((a,b) => a.sort_order - b.sort_order || a.code.localeCompare(b.code));
 }
 
-export async function loadMaterialRecipients(missionId, materialId) {
-  return unwrap(await supabase.rpc('asa_material_recipient_options', {
+export async function loadMaterialRecipients(missionId, materialId, player = false) {
+  return unwrap(await supabase.rpc(player ? 'asa_player_document_recipients' : 'asa_material_recipient_options', {
     p_mission_id: missionId, p_material_id: materialId,
   })) || [];
 }
 
-export async function setMaterialRecipient(missionId, materialId, userId, delivered) {
+export async function setMaterialRecipient(missionId, materialId, userId, delivered, player = false) {
+  if (player && delivered) {
+    unwrap(await supabase.rpc('asa_player_share_document', { p_mission_id: missionId, p_material_id: materialId, p_user_id: userId }));
+    return;
+  }
   const recipients = supabase.from('asa_material_recipients');
   if (delivered) {
     unwrap(await recipients.upsert({ mission_id: missionId, material_id: materialId, user_id: userId }, {

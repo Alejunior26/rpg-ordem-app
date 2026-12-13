@@ -1,7 +1,7 @@
 import { classPowers, originsData, paranormalPowers, powerMilestones, rulesByClass } from "../data/gameData";
 
 export const trainingGrades = ["destreinado", "treinado", "veterano", "expert"];
-export const powerAcquisitionNex = slot => slot === "versatility" ? 50 : powerMilestones[slot];
+export const powerAcquisitionNex = slot => slot === "versatility" ? 50 : slot === "origin" ? 5 : powerMilestones[slot];
 export const maxTrainingRank = nex => nex >= 70 ? 3 : nex >= 35 ? 2 : 1;
 
 export function skillEntitlements(origin, classe, choices, intellect) {

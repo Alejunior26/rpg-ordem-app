@@ -35,6 +35,9 @@ async function catalogRequest(missionId, asset) {
   });
   if (!response.ok)
     throw new Error("Não foi possível carregar as artes da campanha.");
+  const type = response.headers.get("content-type")?.split(";")[0];
+  if (type !== (asset ? "image/png" : "application/json"))
+    throw new Error("O servidor não retornou a arte esperada.");
   return response;
 }
 export async function getCampaignCatalog(missionId) {

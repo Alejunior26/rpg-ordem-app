@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { chromeCount, chromeInstallError, chromeLoad, chromeRuptureDifficulty, chromeSanCap, chromeSceneReset, initializeTank, modules, normalizeChromeGear, restoreTankSetup } from "../domain/chrome";
 
-export default function ChromePanel({ gear: input, setGear, base, permanentLoss = 0, effectiveCap, san, setSan, nex, setNex, manager = false, scene = "", combatScene = "", ownTurn = true, onChange, children }) {
+export default function ChromePanel({ gear: input, session = false, setGear, base, permanentLoss = 0, effectiveCap, san, setSan, nex, setNex, manager = false, scene = "", combatScene = "", ownTurn = true, onChange, children }) {
   const [pending, setPending] = useState(null);
   const [location, setLocation] = useState("");
   const [busy, setBusy] = useState(false);
@@ -116,12 +116,13 @@ export default function ChromePanel({ gear: input, setGear, base, permanentLoss 
     </>}
     {modules.map(part => {
       const entries = gear.installed.map((entry, index) => ({ ...entry, index })).filter(entry => entry.module === part.id);
+      if (session && !entries.length) return null;
       const blocked = chromeInstallError(gear, part, cap);
       return <div className="chrome-module" key={part.id}>
         <strong title={part.appearance}>{part.name}{entries.length > 0 && " ×" + entries.length}</strong>
         <small>{part.effect} {part.active && "1 SAN, uma vez por cena."} Carga {part.load} · teto −{4 * part.load} · cirurgia {part.load}d4 SAN (rolagem na mesa).</small>
-        <button type="button" disabled={Boolean(blocked)} onClick={() => setPending(part.id)}>Instalar</button>
-        {blocked && <small>{blocked}</small>}
+        {!session && <button type="button" disabled={Boolean(blocked)} onClick={() => setPending(part.id)}>Instalar</button>}
+        {!session && blocked && <small>{blocked}</small>}
         {pending === part.id && <div>
           <p>Nova Carga {load + part.load} · teto {cap - 4 * part.load} SAN. Depois de confirmar, role {part.load}d4 na mesa e desconte o resultado da SAN atual na ficha.</p>
           <label>Local da cirurgia <select value={location} onChange={event => setLocation(event.target.value)}>
@@ -139,8 +140,8 @@ export default function ChromePanel({ gear: input, setGear, base, permanentLoss 
             void change({ installed: gear.installed.map((item, index) => index === entry.index ? { ...item, functional } : item) },
               san, `${part.name} ${functional ? "funcional" : "inoperante"}.`);
           }} /> Funcional</label>}
-          <button type="button" onClick={() => change({ installed: gear.installed.filter((_, index) => index !== entry.index),
-            active: active.filter(id => id !== part.id) }, san, `${part.name} removido. SAN atual preservada.`)}>Remover</button>
+          {!session && <button type="button" onClick={() => change({ installed: gear.installed.filter((_, index) => index !== entry.index),
+            active: active.filter(id => id !== part.id) }, san, `${part.name} removido. SAN atual preservada.`)}>Remover</button>}
         </div>)}
         {part.active && entries.length > 0 && <>
           <button type="button" disabled={!chromeCount(gear, part.id) || san < 1 || active.includes(part.id) || (part.id === "acelerador" && !ownTurn)}

@@ -88,6 +88,23 @@ it('advances only a finished round; opens shared actions in the table',()=>{
   fireEvent.click(screen.getByText('Ações e ficha na mesa'));fireEvent.change(screen.getByLabelText('Área de ação'),{target:{value:'inventario'}});
   expect(props.renderCharacterPanel).toHaveBeenLastCalledWith('inventario');expect(screen.getByLabelText('Ficha compartilhada')).toBeTruthy();
 });
+it('lets the master end an unfinished combat and shows the ended state without removing history', () => {
+  const onEndCombat = vi.fn();
+  const props = fixture({ manager:true, onEndCombat });
+  const { rerender } = renderTable(props);
+  expect(screen.getByRole('button',{name:'Avançar rodada'}).disabled).toBe(true);
+  fireEvent.click(screen.getByRole('button',{name:'Encerrar combate'}));
+  expect(onEndCombat).toHaveBeenCalledOnce();
+  const state = { rodada:1, reset_at:'2026-12-05T00:00:00Z', ended_at:'2026-12-05T00:01:00Z',
+    participants:[], turn_order:[], turn_done_by:[] };
+  rerender(<TabletopView {...props} combat={{ ...props.combat, state }} />);
+  expect(screen.getByRole('heading',{name:'Combate encerrado'})).toBeTruthy();
+  expect(screen.getByRole('button',{name:'Encerrar combate'}).disabled).toBe(true);
+  expect(screen.getByText('Usou habilidade')).toBeTruthy();
+  rerender(<TabletopView {...props} playerView combat={{ ...props.combat, state }} />);
+  expect(screen.queryByRole('button',{name:'Encerrar combate'})).toBeNull();
+  expect(screen.getByText('Aguardando o próximo combate.')).toBeTruthy();
+});
 it('lets the master leave preview even while combat is unavailable',()=>{
   const props=fixture({manager:true,combat:{state:null,error:'Sem conexão com o combate'}});
   renderTable(props);
@@ -131,4 +148,17 @@ it('keeps the selected action and draft while closed and reflects pending combat
   expect(screen.getByLabelText('Área de ação').value).toBe('inventario');
   expect(screen.getByLabelText('Ficha compartilhada').value).toBe('Ação preparada');
   expect(screen.getByRole('button',{name:'Finalizar meu turno'}).disabled).toBe(true);
+});
+
+it('opens the session sheet on the second selection of the player token', async () => {
+  const props = fixture({character: {id: 'char', name: 'Alice'}});
+  const {container} = render(<TabletopView {...props}/>);
+  const pc = container.querySelector('.vt-token');
+  fireEvent.click(pc);
+  expect(screen.queryByRole('dialog')).toBeNull();
+  fireEvent.click(pc);
+  const sheet = within(await screen.findByRole('dialog', {name:'Ficha · Alice'}));
+  expect(sheet.getByLabelText('Área de ação').value).toBe('status');
+  expect(sheet.getByLabelText('Ficha compartilhada')).toBeTruthy();
+  expect(props.table.updateToken).not.toHaveBeenCalled();
 });

@@ -66,6 +66,36 @@ function fixture(overrides = {}) {
   };
 }
 
+it("uses the character-sheet art when the player places a token", async () => {
+  const tokenImage = "data:image/png;base64,AAAA";
+  const table = fixture({
+    addToken: vi.fn().mockResolvedValue({ id: "new-player-token" }),
+    setOwnTokenArt: vi.fn().mockResolvedValue(true),
+  });
+  render(<TabletopView missionId="mission" userId="player" table={table}
+    character={{ id: "character", name: "Agente", tokenImage }} />);
+  fireEvent.click(screen.getByRole("button", { name: "Colocar meu personagem" }));
+  await waitFor(() => expect(table.setOwnTokenArt).toHaveBeenCalledWith("new-player-token", tokenImage));
+  expect(table.addToken).toHaveBeenCalledWith(expect.objectContaining({
+    scene_id: live.id, character_id: "character", owner_id: "player", kind: "player",
+  }));
+});
+
+it("can apply sheet artwork to a token already on the map without adding it again", async () => {
+  const tokenImage = "data:image/png;base64,AAAA";
+  const table = fixture({
+    tokens: [{ id: "owned-token", name: "Agente", scene_id: live.id, character_id: "character",
+      owner_id: "player", kind: "player", visible: true, x: 1, y: 1, size: 1 }],
+    addToken: vi.fn(),
+    setOwnTokenArt: vi.fn().mockResolvedValue(true),
+  });
+  render(<TabletopView missionId="mission" userId="player" table={table}
+    character={{ id: "character", name: "Agente", tokenImage }} />);
+  fireEvent.click(screen.getByRole("button", { name: "Aplicar token da ficha" }));
+  await waitFor(() => expect(table.setOwnTokenArt).toHaveBeenCalledWith("owned-token", tokenImage));
+  expect(table.addToken).not.toHaveBeenCalled();
+});
+
 describe("player preview round trip", () => {
   it("restores the GM scene, token, tool, zoom, scroll and open preparation forms", () => {
     const table = fixture();
@@ -78,7 +108,7 @@ describe("player preview round trip", () => {
         name: /Portador oculto/,
       }),
     );
-    fireEvent.click(screen.getByRole("button", { name: /Fechar ficha da ameaça/i }));
+    expect(screen.queryByRole("dialog", { name: /Ficha da ameaça/i })).toBeNull();
     fireEvent.change(screen.getByLabelText("Zoom do mapa"), {
       target: { value: "200" },
     });
@@ -184,6 +214,8 @@ it("links a map enemy to its sheet and keeps live values after reopening", async
     bestiaryEntries={[monster]} combat={combat} />);
   const board = within(screen.getByRole("application"));
   fireEvent.click(board.getByRole("button", { name: /Portador oculto/ }));
+  expect(screen.queryByRole("dialog", { name: /Ficha da ameaça/ })).toBeNull();
+  fireEvent.click(board.getByRole("button", { name: /Portador oculto/ }));
   const dialog = within(screen.getByRole("dialog", { name: /Ficha da ameaça/ }));
   fireEvent.change(await dialog.findByLabelText("Ficha do bestiário"), { target: { value: monster.id } });
   fireEvent.click(dialog.getByRole("button", { name: "Vincular ao token" }));
@@ -228,4 +260,44 @@ it("uses the master-only movement flag for the displayed scene while keeping the
   fireEvent.keyDown(within(screen.getByRole("application")).getByRole("button", { name: "Agente" }), { key: "ArrowRight" });
   expect(table.updateToken).toHaveBeenCalledTimes(1);
   expect(within(screen.getByRole("application")).queryByRole("button", { name: /Portador oculto/ })).toBeNull();
+});
+
+it("opens turn commands only for the active sheet and targets visible enemies without inspecting them", () => {
+  const finish = vi.fn();
+  const state = { rodada: 2, turn_index: 0, turn_order: ["p","monster:m"], turn_done_by: [],
+    participants: [{kind:"player",userId:"p", characterId:"c", nome:"Isa"},
+      {kind:"monster",userId:"monster:m", tokenId:"m",nome:"Nome secreto"}] };
+  const table = fixture({tokens: [{ ...secret, scene_id:live.id, size:1 },
+    {...secret, id:"m", name:"Nome secreto", scene_id:live.id, size:1, visible:true, x:5}]});
+  const show = (index, id = "c") => <TabletopView workspace userId="p" missionId="mission" table={table}
+    character={{ id, name:"Isa", weapons:[{id:"a",name:"Teste",formula:"1d8",extras:[["Mão Pesada",2]]}] }} combat={{state:{...state, turn_index:index},logs:[]}}
+    renderCharacterPanel={tab => <div>Menu de {tab}</div>} onFinishOwnTurn={finish} />;
+  const {rerender} = render(show(0));
+  fireEvent.click(screen.getByRole("button",{name:"Atacar"}));
+  fireEvent.change(screen.getByLabelText("Ataque"),{target:{value:"a"}});
+  fireEvent.change(screen.getByLabelText("Soma dos dados físicos"),{target:{value:"11"}});
+  expect(screen.getByText("13 de dano bruto")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button",{name:"Rituais"}));
+  fireEvent.click(screen.getByRole("button",{name:"Escolher alvo no mapa"}));
+  const targets = screen.getAllByRole("button",{name:/Mirar em/});
+  expect(targets).toHaveLength(1);
+  fireEvent.click(targets[0]);
+  expect(screen.getByRole("button",{name:/Inimigo 1/})).toBeTruthy();
+  expect(screen.queryByText(/Nome secreto/)).toBeNull();
+  fireEvent.click(screen.getByRole("button",{name:"Encerrar turno"}));
+  expect(finish).toHaveBeenCalledTimes(1);
+  rerender(show(1));
+  expect(screen.queryByRole("button",{name:"Encerrar turno"})).toBeNull();
+  expect(screen.getByRole("button",{name:"Reações"})).toBeTruthy();
+  rerender(show(0,"other"));
+  expect(screen.queryByLabelText("Comandos de turno")).toBeNull();
+});
+
+it("links the GM turn menu to the active threat", async () => {
+  const table = fixture({tokens:[{...secret,id:"m",scene_id:live.id,name:"Eco",size:1}]});
+  const state = {rodada:1,turn_index:0,turn_order:["monster:m"],turn_done_by:[],
+    participants:[{kind:"monster",tokenId:"m",userId:"monster:m",nome:"Eco"}]};
+  render(<TabletopView workspace manager missionId="mission" userId="gm" table={table} combat={{state,logs:[]}} />);
+  fireEvent.click(screen.getByRole("button",{name:"Ações e ficha da ameaça"}));
+  expect(await screen.findByText("Ficha da ameaça · Eco")).toBeTruthy();
 });

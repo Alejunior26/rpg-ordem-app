@@ -1,6 +1,6 @@
 export const AFFINITY_ELEMENTS = ["Conhecimento", "Energia", "Morte", "Sangue"];
 export const STARTING_AFFINITY = { element: "", active: false };
-export const STARTING_HEALTH = { condition: "normal", scene: "", round: 0, turns: 0 };
+export const STARTING_HEALTH = { condition: "normal", scene: "", round: 0, turns: 0, stabilizations: 0 };
 export const STARTING_REST = { quality: "normal", slept: false, relaxed: false, companions: 0, favoriteMeal: false, other: 0 };
 
 export function applyParanormalSanityLoss(sanity, loss, permanentLoss, unscarredCap) {
@@ -21,7 +21,8 @@ export function characterResourceCaps({ rule, attrs, level, origin, transcends, 
       level * (Number(origin === "Desgarrado") + Number(tough) + 2 * Number(bloodOfIron)),
     pe: rule.peBase + attrs.PRE + advances * (rule.peNivel + attrs.PRE) +
       level * effortPerLevel + (origin === "Universitário" ? Math.ceil(level / 2) : 0),
-    san: rule.sanBase + (advances - transcends) * rule.sanNivel + (origin === "Vítima" ? level : 0),
+    san: (origin === "Cultista Arrependido" ? Math.floor(rule.sanBase / 2) : rule.sanBase) +
+      (advances - transcends) * rule.sanNivel + (origin === "Vítima" ? level : 0),
   };
 }
 
@@ -128,18 +129,35 @@ export function gearBonuses(inventory) {
   return { defense, skills, heavyArmor, physicalResistance, generalResistance, resistances, ignoreStealthPenalty, movement: curses.has("Lépida") ? 3 : 0 };
 }
 
+export function firstAidDT(health) {
+  return 20 + 5 * (health.stabilizations ?? 0);
+}
+
+export function stabilize(health, pv, firstAid = false) {
+  if (health.condition !== "dying" || (firstAid && pv > 0)) return health;
+  return {
+    ...health,
+    condition: firstAid || pv > 0 ? "normal" : "stable",
+    stabilizations: (health.stabilizations ?? 0) + 1,
+  };
+}
+
+export function resetHealthScene(health, scene = "") {
+  if (health.condition === "dead") return health;
+  return { ...health, scene, round: 0, turns: 0, stabilizations: 0 };
+}
+
 export function observeDyingTurn(health, pv, scene, startedRound) {
   if (health.condition === "dead") return health;
-  if (health.condition === "normal" && pv <= 0) {
-    const turns = health.scene === scene ? health.turns : 0;
-    return { condition: "dying", scene, round: startedRound, turns };
+  // A missing combat snapshot while loading is not a change of scene.
+  const current = scene == null || health.scene === scene ? health : resetHealthScene(health, scene);
+  if (current.condition === "normal" && pv <= 0) {
+    return { ...current, condition: "dying", round: startedRound };
   }
-  if (health.condition === "stable" && pv > 0) {
-    return { ...health, condition: "normal" };
+  if (current.condition === "stable" && pv > 0) {
+    return { ...current, condition: "normal" };
   }
-  if (!scene) return health;
-  const current = health.scene === scene ? health : { ...health, scene, round: 0, turns: 0 };
-  if (current.condition !== "dying" || startedRound <= current.round) return current;
+  if (!scene || current.condition !== "dying" || startedRound <= current.round) return current;
   return recordDyingTurn({ ...current, round: startedRound });
 }
 

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import CampaignIntroductions from "./CampaignIntroductions";
 import CampaignCoverEditor, { campaignCoverImage } from "./CampaignCoverEditor";
 import { supabase } from "../lib/supabase";
 import "./CampaignHome.css";
@@ -122,6 +123,7 @@ export default function CampaignHome({
         </div> : <p className="asa-home-empty">Você ainda não participa de nenhuma campanha.</p>
       ) : (
         <>
+          {campaign && !canManage && <CampaignIntroductions key={campaign.id} missionId={campaign.id} />}
           {!campaign && characters.length > 0 && <label className="asa-home-search">
             <span>Buscar personagem</span>
             <input type="search" value={query} placeholder="Nome do personagem" onChange={event => setQuery(event.target.value)} />
