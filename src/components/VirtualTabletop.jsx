@@ -21,6 +21,7 @@ import TabletopBoard from "./TabletopBoard";
 import TabletopViewport from "./TabletopViewport";
 import TabletopAssetThumbnail from "./TabletopAssetThumbnail";
 import "./tabletop.css";
+import "./turnDock.css";
 
 const initialScene = {
   name: "",
@@ -369,10 +370,7 @@ export function TabletopView({
         </div>
       </section>
     );
-  const MapOptionsPanel = workspace ? TabletopCombatDialog : React.Fragment;
-  return (
-    <section className={workspace ? "vt-shell vt-map-workspace" : "vt-shell"} aria-label="Mesa virtual">
-      <header className="vt-header">
+  const heading = <header className="vt-header">
         <div>
           <h2>{missionName || "Sua campanha"}</h2>
         </div>
@@ -384,7 +382,98 @@ export function TabletopView({
               ? "Mestre conectado"
               : "Jogador conectado"}
         </span>
-      </header>
+      </header>;
+  const movementLock = master && scene && <label className="vt-check">
+                <input type="checkbox" checked={!scene.allow_player_moves} disabled={disabled}
+                  onChange={event => table.updateScene(scene, { allow_player_moves: !event.target.checked })} />
+                Só o mestre move os tokens
+              </label>;
+  const tools = <div className="vt-tools vt-map-tools" role="toolbar" aria-label="Ferramentas do mapa">
+                <button
+                  type="button"
+                  aria-pressed={tool === "move"}
+                  onClick={() => { setTool("move"); setOptionsOpen(false); }}
+                >
+                  Mover
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={tool === "ruler"}
+                  onClick={() => { setTool("ruler"); setOptionsOpen(false); }}
+                >
+                  Régua
+                </button>
+                {manager && !preview && (
+                  <button
+                    type="button"
+                    aria-pressed={tool === "spawn"}
+                    onClick={() => { setTool("spawn"); setOptionsOpen(false); }}
+                  >
+                    Marcar entrada
+                  </button>
+                )}
+                {manager && !preview && (
+                  <button
+                    type="button"
+                    aria-pressed={tool === "room"}
+                    onClick={() => { setTool("room"); setOptionsOpen(false); }}
+                  >
+                    Marcar sala
+                  </button>
+                )}
+                {manager && !preview && (
+                  <button
+                    type="button"
+                    aria-pressed={tool === "fog"}
+                    onClick={() => { setTool("fog"); setOptionsOpen(false); }}
+                  >
+                    Cobrir área
+                  </button>
+                )}
+                <label className="vt-zoom">
+                  Zoom
+                  <select
+                    aria-label="Zoom do mapa"
+                    value={zoom}
+                    onChange={(e) => setZoom(Number(e.target.value))}
+                  >
+                    {[50, 75, 100, 125, 150, 200, 300, 400, zoom]
+                      .filter((n, i, all) => all.indexOf(n) === i)
+                      .sort((a, b) => a - b)
+                      .map((n) => (
+                        <option key={n} value={n}>
+                          {n}%
+                        </option>
+                      ))}
+                  </select>
+                </label>
+                <label className="vt-zoom vt-miniature-scale">
+                  Miniaturas
+                  <select
+                    aria-label="Escala visual das miniaturas"
+                    value={tokenArtScale}
+                    onChange={(event) => setTokenArtScale(Number(event.target.value))}
+                    title="Ajusta a arte; os pés e o espaço ocupado continuam na mesma célula."
+                  >
+                    {[1, 1.5, 2, 2.5, 3, 4].map((scale) => (
+                      <option key={scale} value={scale}>{scale.toLocaleString("pt-BR")}×</option>
+                    ))}
+                  </select>
+                </label>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setZoom(100);
+                    setPan({ x: 0, y: 0 });
+                  }}
+                >
+                  Centralizar
+                </button>
+              </div>;
+  const MapOptionsPanel = workspace ? TabletopCombatDialog : React.Fragment;
+  return (
+    <section className={workspace ? "vt-shell vt-map-workspace" : "vt-shell"} aria-label="Mesa virtual">
+      {!workspace && heading}
       {(table.error || localError) && (
         <div role="alert" className="vt-alert">
           {localError || table.error}
@@ -413,15 +502,12 @@ export function TabletopView({
                 )}
               </div>
               <div className="vt-workspace-actions">
-              {onExitWorkspace && <button type="button" onClick={onExitWorkspace}>{exitLabel}</button>}
-              {workspace && <button type="button" onClick={() => setOptionsOpen(true)} aria-haspopup="dialog" aria-expanded={optionsOpen}>Opções do mapa</button>}
-              {master && scene && <label className="vt-check">
-                <input type="checkbox" checked={!scene.allow_player_moves} disabled={disabled}
-                  onChange={event => table.updateScene(scene, { allow_player_moves: !event.target.checked })} />
-                Só o mestre move os tokens
-              </label>}
+              {workspace && tool !== "move" && <button type="button" className="vt-tool-exit" onClick={()=>setTool("move")}>{({ruler:"Régua",spawn:"Entrada",room:"Sala",fog:"Névoa"})[tool]} ×</button>}
+              {onExitWorkspace && <button type="button" onClick={onExitWorkspace} aria-label={exitLabel} title={exitLabel}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7"/></svg></button>}
+              {workspace && <button type="button" onClick={() => setOptionsOpen(true)} aria-haspopup="dialog" aria-expanded={optionsOpen} aria-label="Opções do mapa" title="Opções do mapa"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M2 7h4m6 0h10M2 17h10m6 0h4"/><circle cx="9" cy="7" r="3"/><circle cx="15" cy="17" r="3"/></svg></button>}
+              {!workspace && movementLock}
               {combat && <button className="vt-combat-launch" type="button" aria-label="Abrir combate" aria-haspopup="dialog" aria-expanded={combatOpen} onClick={() => setCombatOpen(true)}>
-                Abrir combate <small>{combatControls.combatTurnsEnabled === false ? "Por voz" :
+                <span>{workspace ? "Combate" : "Abrir combate"}</span> <small>{combatControls.combatTurnsEnabled === false ? "Por voz" :
                   combatHasEnded(combat.state) ? "Encerrado" : `Rodada ${combat.state?.rodada || round}`}</small>
               </button>}
               {manager && !preview && contentPack === "asa_tower_2077" && <button type="button" aria-haspopup="dialog"
@@ -475,7 +561,11 @@ export function TabletopView({
                 onInspect={inspectToken}
                 onMove={(token, pos) => {
                   const current = tokens.find(row => row.id === token.id);
-                  if (current && canMoveToken(current, scene, userId, manager, preview)) return table.updateToken(token, pos);
+                  if (current && canMoveToken(current, scene, userId, manager, preview)) {
+                    const save = () => table.updateToken(token, pos);
+                    return character?.turn && current.character_id === character.id && current.owner_id === userId
+                      ? character.turn.move(current, pos, save) : save();
+                  }
                 }}
                 onFog={(rect) =>
                   table.updateScene(scene, {
@@ -504,88 +594,7 @@ export function TabletopView({
               target={target} picking={aiming} pick={picking => setAim({ key: turnKey, picking })}
               canMove={!!activeToken && canMoveToken(activeToken, scene, userId, manager, preview)}
               move={() => { setTool("move"); focusToken(activeToken); }} />}
-              <div className="vt-tools vt-map-tools" role="toolbar" aria-label="Ferramentas do mapa">
-                <button
-                  type="button"
-                  aria-pressed={tool === "move"}
-                  onClick={() => setTool("move")}
-                >
-                  Mover
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={tool === "ruler"}
-                  onClick={() => setTool("ruler")}
-                >
-                  Régua
-                </button>
-                {manager && !preview && (
-                  <button
-                    type="button"
-                    aria-pressed={tool === "spawn"}
-                    onClick={() => setTool("spawn")}
-                  >
-                    Marcar entrada
-                  </button>
-                )}
-                {manager && !preview && (
-                  <button
-                    type="button"
-                    aria-pressed={tool === "room"}
-                    onClick={() => setTool("room")}
-                  >
-                    Marcar sala
-                  </button>
-                )}
-                {manager && !preview && (
-                  <button
-                    type="button"
-                    aria-pressed={tool === "fog"}
-                    onClick={() => setTool("fog")}
-                  >
-                    Cobrir área
-                  </button>
-                )}
-                <label className="vt-zoom">
-                  Zoom
-                  <select
-                    aria-label="Zoom do mapa"
-                    value={zoom}
-                    onChange={(e) => setZoom(Number(e.target.value))}
-                  >
-                    {[50, 75, 100, 125, 150, 200, 300, 400, zoom]
-                      .filter((n, i, all) => all.indexOf(n) === i)
-                      .sort((a, b) => a - b)
-                      .map((n) => (
-                        <option key={n} value={n}>
-                          {n}%
-                        </option>
-                      ))}
-                  </select>
-                </label>
-                <label className="vt-zoom vt-miniature-scale">
-                  Miniaturas
-                  <select
-                    aria-label="Escala visual das miniaturas"
-                    value={tokenArtScale}
-                    onChange={(event) => setTokenArtScale(Number(event.target.value))}
-                    title="Ajusta a arte; os pés e o espaço ocupado continuam na mesma célula."
-                  >
-                    {[1, 1.5, 2, 2.5, 3, 4].map((scale) => (
-                      <option key={scale} value={scale}>{scale.toLocaleString("pt-BR")}×</option>
-                    ))}
-                  </select>
-                </label>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setZoom(100);
-                    setPan({ x: 0, y: 0 });
-                  }}
-                >
-                  Centralizar
-                </button>
-              </div>
+              {!workspace && tools}
             <div className="vt-map-footer">
               <span>▦ 1 quadrado = 1,5 m</span>
               <span>
@@ -610,6 +619,13 @@ export function TabletopView({
           </div>
           <MapOptionsPanel {...(workspace ? { open: optionsOpen, onClose: () => setOptionsOpen(false), title: "Opções do mapa" } : {})}>
           <section className="vt-map-options" aria-label="Opções do mapa">
+            {workspace && <div className="vt-card vt-toolbox">
+              {heading}
+              <strong>{scene?.name}</strong>
+              {tools}
+              <small>Use dois dedos ou a roda do mouse para ajustar o zoom. Cada quadrado mede 1,5 m.</small>
+              {movementLock}
+            </div>}
             {master && (
               <div className="vt-card">
                 <h3>Direção da cena</h3>
