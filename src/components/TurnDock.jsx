@@ -29,25 +29,42 @@ export function InitiativeRail({ view, scene, tokens, manager, round, done, focu
   </div>;
 }
 
-function Damage({ weapons, target }) {
+function Damage({ weapons, target, combat, character, ritual }) {
+  const [message, notify] = useState("");
   const [id, choose] = useState("");
   const [roll, enter] = useState("");
   const [manual, adjust] = useState("");
   const weapon = weapons.find(w => w.id === id);
-  const bonus = weapon?.extras.reduce((sum, [, n]) => sum + n, 0) || 0;
+  const bonus = weapon?.extras?.reduce((sum, [, n]) => sum + n, 0) || 0;
+  const fixed = Number(weapon?.formula?.match(/^\s*\d+d\d+\s*([+-]\s*\d+)\s*$/i)?.[1]?.replace(/\s/g,"") || 0);
+  const total = Math.max(0, Number(roll) + bonus + fixed + Number(manual));
   const valid = /^\d{1,5}$/.test(roll) && (!manual || /^-?\d{1,4}$/.test(manual));
-  return <fieldset className="turn-damage">
+  async function apply() {
+    if (!valid || !target || !total || combat.busy) return;
+    notify("");
+    const ok = await combat.action("DAMAGE", {tokenId:target.value.slice(6), characterId:character.id,
+      amount:total, source:ritual ? "Ritual" : weapon?.name || "Outro ataque"});
+    if (ok) {
+      enter(""); adjust("");
+      notify(total + " de dano aplicado. Você pode encerrar o turno.");
+    }
+  }
+  return <fieldset className="turn-damage" disabled={combat.busy} onChange={()=>notify("")}>
     <legend>Dano bruto · {target?.label || "Sem alvo"}</legend>
-    <label>Ataque <select value={id} onChange={event => { choose(event.target.value); enter(""); adjust(""); }}>
+    {!ritual && <label>Ataque <select value={id} onChange={event => { choose(event.target.value); enter(""); adjust(""); }}>
       <option value="">Outro ataque</option>
       {weapons.map(w => <option key={w.id} value={w.id}>{w.name} · {w.formula}</option>)}
-    </select></label>
+    </select></label>}
     {weapon?.extraDie && <strong>Golpe Pesado · role mais um dado do mesmo tipo.</strong>}
     <label>Soma dos dados físicos <input type="number" min="0" value={roll} onChange={event => enter(event.target.value)} /></label>
-    <label>Outros bônus e ajustes da fórmula <input type="number" placeholder="0" value={manual} onChange={event => adjust(event.target.value)} /></label>
-    {weapon?.extras.map(([source, value]) => <span key={source}>{source} +{value}</span>)}
-    <output>{valid ? Math.max(0, Number(roll) + bonus + Number(manual)) + " de dano bruto" : "Informe os dados"}</output>
-    <small>Inclua nos ajustes os valores fixos da arma e os bônus que não aparecem acima. O mestre aplica as resistências e altera os PV na ficha da ameaça.</small>
+    <label>Ajuste (+ bônus ou − resistência) <input type="number" placeholder="0" value={manual} onChange={event => adjust(event.target.value)} /></label>
+    {!!fixed && <span>Arma {fixed>0?"+":""}{fixed}</span>}
+    {weapon?.extras?.map(([source, value]) => <span key={source}>{source} +{value}</span>)}
+    <output>{valid ? total + " de dano" : "Informe os dados"}</output>
+    <button type="button" disabled={!target || !valid || !total || combat.logBusy} onClick={apply}>Aplicar dano</button>
+    <small>{ritual ? "Conjure primeiro. Use este campo só para dano, sem gastar PE outra vez. A cura fica no ritual." : "Se errou, encerre o turno sem aplicar dano."} Role os dados extras na mesa. Inclua no ajuste somente valores que não aparecem acima.</small>
+    {message && <strong role="status">{message}</strong>}
+    {combat.error && <span role="alert">{combat.error}</span>}
   </fieldset>;
 }
 
@@ -84,7 +101,7 @@ export default function TurnDock({ combat, view, manager, character, userId, act
           <button type="button" onClick={() => pick(true)}>{target?.label || "Escolher alvo no mapa"}</button>}
         <button type="button" onClick={close}>Voltar ao mapa</button>
       </div>
-      {tab === "armas" && <Damage key={target?.value} weapons={character.weapons || []} target={target} />}
+      {own && (tab === "armas" || (tab === "rituais" && target)) && <Damage key={tab} ritual={tab==="rituais"} combat={combat} character={character} weapons={tab==="armas" ? character.weapons || [] : []} target={target} />}
       <Target.Provider value={target}>
         {controls.turnEffortControls}
         <div className="vt-action-content">{renderPanel?.(tab)}</div>

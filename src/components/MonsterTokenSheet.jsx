@@ -25,13 +25,16 @@ export default function MonsterTokenSheet({ token, entries, combat, onLogAction,
     supabase.from(tableName).select("*").eq("token_id", token.id).maybeSingle()
       .then(({ data, error: readError }) => {
         if (!active) return;
-        setLink(data);
+        setLink(previous => {
+          if (previous && data && previous.revision > data.revision && previous.token_id === data.token_id) return previous;
+          return data;
+        });
         setReadFailed(Boolean(readError));
         setError(readError ? "Não foi possível abrir a ficha vinculada. Feche a ficha e tente novamente." : "");
         setBusy(false);
       });
     return () => { active = false; };
-  }, [token.id]);
+  }, [token.id, combat?.state?.version]);
 
   async function save(values) {
     setBusy(true);
