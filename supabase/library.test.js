@@ -452,4 +452,14 @@ it('starts a scene with hidden enemies, skips bystanders and keeps enemy initiat
   expect(view.turn_order).toEqual([a,'master']);
   expect(JSON.stringify(view)).not.toContain(enemy);
   expect(await as(a,'select * from asa_combat_state where mission_id=$1',[mission])).toEqual([]);
+  await as(gm,"insert into asa_tabletop_monsters(token_id,sheet,hp) values($1,$2,20)",[enemy,{id:'spy',name:'Spy'}]);
+  const damage=(v)=>as(a,'select * from asa_apply_turn_damage($1,$2,$3)',[mission,v,{characterId:hero,tokenId:enemy,amount:12,source:'Teste'}]);
+  await expect(damage(view.version)).rejects.toThrow(/invalid turn/);
+  const next=await act(gm,'TURN_DONE',{userId:monster,round:1},view.version);
+  await expect(damage(next.version)).rejects.toThrow(/invalid target/);
+  await as(gm,'update asa_tabletop_tokens set visible=true where id=$1',[enemy]);
+  const [hit]=await damage(next.version);
+  expect(hit.turn_order).toEqual([a]);
+  await expect(damage(next.version)).rejects.toThrow(/combat changed/);
+  expect(await as(gm,'select hp from asa_tabletop_monsters where token_id=$1',[enemy])).toEqual([{hp:8}]);
 });

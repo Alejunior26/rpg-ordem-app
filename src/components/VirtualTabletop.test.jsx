@@ -262,7 +262,8 @@ it("uses the master-only movement flag for the displayed scene while keeping the
   expect(within(screen.getByRole("application")).queryByRole("button", { name: /Portador oculto/ })).toBeNull();
 });
 
-it("opens turn commands only for the active sheet and targets visible enemies without inspecting them", () => {
+it("opens turn commands only for the active sheet and targets visible enemies without inspecting them", async () => {
+  const action = vi.fn().mockResolvedValue(true);
   const finish = vi.fn();
   const state = { rodada: 2, turn_index: 0, turn_order: ["p","monster:m"], turn_done_by: [],
     participants: [{kind:"player",userId:"p", characterId:"c", nome:"Isa"},
@@ -270,13 +271,20 @@ it("opens turn commands only for the active sheet and targets visible enemies wi
   const table = fixture({tokens: [{ ...secret, scene_id:live.id, size:1 },
     {...secret, id:"m", name:"Nome secreto", scene_id:live.id, size:1, visible:true, x:5}]});
   const show = (index, id = "c") => <TabletopView workspace userId="p" missionId="mission" table={table}
-    character={{ id, name:"Isa", weapons:[{id:"a",name:"Teste",formula:"1d8",extras:[["Mão Pesada",2]]}] }} combat={{state:{...state, turn_index:index},logs:[]}}
+    character={{ id, name:"Isa", weapons:[{id:"a",name:"Teste",formula:"1d8+1",extras:[["Mão Pesada",2]]}] }} combat={{action,state:{...state, turn_index:index},logs:[]}}
     renderCharacterPanel={tab => <div>Menu de {tab}</div>} onFinishOwnTurn={finish} />;
   const {rerender} = render(show(0));
   fireEvent.click(screen.getByRole("button",{name:"Atacar"}));
   fireEvent.change(screen.getByLabelText("Ataque"),{target:{value:"a"}});
   fireEvent.change(screen.getByLabelText("Soma dos dados físicos"),{target:{value:"11"}});
-  expect(screen.getByText("13 de dano bruto")).toBeTruthy();
+  expect(screen.getByText("14 de dano")).toBeTruthy();
+  expect(screen.getByRole("button",{name:"Aplicar dano"}).disabled).toBe(true);
+  fireEvent.click(screen.getByRole("button",{name:"Escolher alvo no mapa"}));
+  fireEvent.click(screen.getByRole("button",{name:/Mirar em/}));
+  fireEvent.click(screen.getByRole("button",{name:"Aplicar dano"}));
+  await screen.findByText(/14 de dano aplicado/);
+  expect(action).toHaveBeenCalledWith("DAMAGE",{characterId:"c",tokenId:"m",amount:14,source:"Teste"});
+  expect(finish).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button",{name:"Rituais"}));
   fireEvent.click(screen.getByRole("button",{name:"Escolher alvo no mapa"}));
   const targets = screen.getAllByRole("button",{name:/Mirar em/});

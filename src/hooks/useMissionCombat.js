@@ -71,13 +71,16 @@ export function useMissionCombat(missionId) {
       const scopeParams = { p_mission_id: missionId, p_expected_version: scope.state.version };
       const { data, error } = event === 'END'
         ? await supabase.rpc('asa_end_combat', scopeParams)
+        : event === 'DAMAGE'
+        ? await supabase.rpc('asa_apply_turn_damage', { ...scopeParams, p_payload: payload })
         : await supabase.rpc('asa_combat_action', { ...scopeParams, p_event: event, p_payload: payload });
       if (!live()) return false;
       if (error) {
         await refresh();
         const missingEnd = event === 'END' && error.code === 'PGRST202';
         const missingLeave = event === 'LEAVE' && error.message?.includes('unsupported combat event');
-        patch({ error: error.message?.includes('start scene first') ? 'Abra o combate na mesa e clique em Iniciar combate para reunir os tokens da cena.'
+        patch({ error: event === 'DAMAGE' && error.code !== '40001' ? 'Dano não aplicado. Confira seu turno e peça ao mestre para verificar se o alvo está no combate com ficha e PV.'
+          : error.message?.includes('start scene first') ? 'Abra o combate na mesa e clique em Iniciar combate para reunir os tokens da cena.'
           : error.message?.includes('duplicate scene owner') ? 'Há duas fichas da mesma conta. Marque uma como não combatente.'
           : error.message?.includes('empty scene') ? 'Coloque pelo menos um token participante na cena.'
           : error.message?.includes('scene token required') ? 'Selecione uma ficha com token na cena ativa.'
