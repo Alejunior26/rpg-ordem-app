@@ -280,7 +280,14 @@ it("opens turn commands only for the active sheet and targets visible enemies wi
   expect(screen.getByText("14 de dano")).toBeTruthy();
   expect(screen.getByRole("button",{name:"Aplicar dano"}).disabled).toBe(true);
   fireEvent.click(screen.getByRole("button",{name:"Escolher alvo no mapa"}));
-  fireEvent.click(screen.getByRole("button",{name:/Mirar em/}));
+  const aim = screen.getByRole("button",{name:/Mirar em/});
+  const stage = aim.closest(".vt-stage");
+  stage.setPointerCapture = vi.fn();
+  const mouseDown = () => new MouseEvent("pointerdown",{bubbles:true,cancelable:true,button:0});
+  fireEvent(aim, mouseDown());
+  expect(stage.setPointerCapture).not.toHaveBeenCalled();
+  fireEvent(aim, new MouseEvent("pointerup",{bubbles:true,button:0}));
+  fireEvent.click(aim);
   fireEvent.click(screen.getByRole("button",{name:"Aplicar dano"}));
   await screen.findByText(/14 de dano aplicado/);
   expect(action).toHaveBeenCalledWith("DAMAGE",{characterId:"c",tokenId:"m",amount:14,source:"Teste"});
