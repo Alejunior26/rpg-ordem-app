@@ -92,10 +92,10 @@ export default function TabletopViewport({
       ref={stageRef}
       onPointerDownCapture={(event) => {
         if (!scene || gesture.current || event.isPrimary === false) return;
-        const token = event.target.closest?.(".vt-token");
+        const interactive = event.target.closest?.(".vt-token, .turn-aim");
         if (
           event.button !== 1 &&
-          (event.button !== 0 || tool !== "move" || token)
+          (event.button !== 0 || tool !== "move" || interactive)
         )
           return;
         event.preventDefault();
@@ -121,7 +121,7 @@ export default function TabletopViewport({
       }}
       onPointerUp={(event) => {
         const g = gesture.current;
-        if (g?.id !== event.pointerId) return;
+        if (!g || g.id !== event.pointerId) return;
         cancel(event);
         event.currentTarget.releasePointerCapture?.(event.pointerId);
         if (
