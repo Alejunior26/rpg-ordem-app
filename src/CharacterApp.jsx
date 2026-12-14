@@ -13,6 +13,8 @@ import {
   classPowerRequirement, maxTrainingRank, paranormalSlotRequirement, powerAcquisitionNex,
   powersFromOtherClasses, rankSteps, resolvePowerTraining, skillEntitlements, skillProgress, trainingGrades, validParanormalChoices,
 } from "./domain/powerChoices";
+import { useTurnActions } from "./hooks/useTurnActions";
+import { abilityActions } from "./domain/turnActions";
 import { categoryLabels, isExclusiveTrailRitual, requisitionError, ritualCanReact, ritualCastingRules, ritualChoosesElement, ritualLearningError, ritualLearningSlots, sealRitualCircle, trailRitualGrants, turnEffortError } from "./domain/sheetLimits";
 import { ritualParameters, ritualResistance } from "./data/ritualResistance";
 import { effectPool, effectiveRituals, physicalDamageTypes, ritualBonuses, ritualEffect } from "./domain/ritualEffects";
@@ -2268,6 +2270,29 @@ export default function AppContent() {
     ...(versatilityAbility ? [{ ...versatilityAbility, nex: 50, tipo: "versatilidade" }] : []),
     ...habilidadesTrilhaAtuais.map((h) => ({ ...h, tipo: "trilha" })),
   ].sort((a, b) => a.nex - b.nex);
+  const turn = useTurnActions({
+    scene: combatScene || selectedMission, id: selectedCharacterId, round: rodadaAtual,
+    own: tracksTurnEffort && effortTurn === "own", pending: ritualCastPending || missionCombat.busy,
+    abilities: habilidadesAtuais.map(h => h.nome), effects: activeRitualEffects, speed: effectiveMovement,
+  });
+  function extraActions() {
+    const options = [];
+    if (origin === "Mercenário" && rodadaAtual === 1 && !turn.state.position)
+      options.push(["Posição de Combate", 2, "movimento", {position:true, moveBonus:(turn.state.moveBonus || 0)+1}]);
+    if (activeParanormalNames.includes("Surto Temporal") && (!turn.state.temporalRound ||
+      (affinityUpgraded("Surto Temporal") && turn.state.temporalRound !== rodadaAtual)))
+      options.push(["Surto Temporal", 3, "padrão", {temporalRound:rodadaAtual, standardBonus:(turn.state.standardBonus || 0)+1}]);
+    if (habilidadesAtuais.some(h=>h.nome === "Conjuração Marcial") && !turn.state.martial &&
+      turn.state.casts?.some(c=>c.kind === "padrão") && !turn.state.extra)
+      options.push(["Conjuração Marcial", 2, "ataque corpo a corpo", {martial:true,extra:true,meleeOnly:true}]);
+    return options.map(([name,cost,label,patch]) => ({
+      name, cost, label, error:combatEffortError(cost,{minimum:true}),
+      use:()=>turn.run(async()=>{
+        if (await spendCombatEffort(cost, "Usou " + name + ".", {minimum:true}))
+          turn.commit(patch, name + " · " + cost + " PE gastos · +1 " + label);
+      }),
+    }));
+  }
   function turnWeapons() {
     const powers = new Set([...validClassEntries.map(entry => entry.name), ...habilidadesAtuais.map(h => h.nome)]);
     return effectiveInventory.filter(item => item.dano && favoriteWeaponNames.has(item.nome)).map(item => {
@@ -2281,7 +2306,7 @@ export default function AppContent() {
       if (melee && origin === "Lutador") extras.push(["Mão Pesada", 2]);
       if (melee && ritualBuffs.melee) extras.push(["Rituais ativos", ritualBuffs.melee]);
       if ((melee || item.grupo === "Armas de Disparo") && powers.has("Ninja Urbano")) extras.push(["Ninja Urbano", 2]);
-      return { id: String(item.id), name: item.nome, formula: item.dano, extras,
+      return { id: String(item.id), name: item.nome, formula: item.dano, melee, gun, extras,
         extraDie: melee && powers.has("Golpe Pesado") };
     });
   }
@@ -4095,9 +4120,37 @@ export default function AppContent() {
   }
 
   async function useGuidedAbility(name, cost, effect, minimum = cost === 2, reaction = false) {
-    if (guidedAbilityError(cost, minimum, reaction) || castingRitual.current) return false;
+    if (turn.locked() || guidedAbilityError(cost, minimum, reaction) || castingRitual.current) return false;
+    const plan = turn.check(abilityActions[name] || "livre");
+    const extra = name === "Ataque Extra";
+    const surge = name === "Surto de Adrenalina";
+    const special = name === "Ataque Especial";
+    const followUp = name === "Segurar o Gatilho";
+    const blocked = plan.error || (followUp && (!turn.state.lastGun || turn.state.extra || cost !== 2 * turn.state.attacks) &&
+      "Confira a arma, o ataque anterior e o número de ataques do turno.")
+      || (extra && (!turn.state.attacked || turn.state.boughtAttack || turn.state.extra) && "Ataque Extra exige um ataque anterior e só pode ser usado uma vez na rodada.")
+      || (surge && turn.state.surge && "Surto de Adrenalina já usado nesta rodada.")
+      || (special && turn.state.paid && "Já existe um Ataque Especial pago para aplicar.")
+      || (special && !turn.state.extra && turn.check("padrão").error);
+    if (turn.own && blocked) { setEffortError(blocked); turn.commit({}, blocked); return false; }
+    function confirm() {
+      const patch = {used:plan.used};
+      if (followUp) Object.assign(patch, {extra:true, repeatGun:true});
+      if (extra) Object.assign(patch, {extra:true, boughtAttack:true});
+      if (surge) {
+        patch.surge = true;
+        const key = effect.includes("Movimento") ? "moveBonus" : "standardBonus";
+        patch[key] = (turn.state[key] || 0) + 1;
+      }
+      if (special) patch.paid = {cost, bonus:Number(effect.match(/\+(\d+) no dano/)?.[1] || 0)};
+      turn.commit(patch, name + " · " + cost + " PE gastos" + (abilityActions[name] ? " · " + abilityActions[name] : ""));
+    }
     const action = `Usou ${name}. ${effect.replace(/[\[\]]/g, "")}.`;
-    if (tracksTurnEffort && effortTurn !== "waiting" && cost > 0) return spendCombatEffort(cost, action, { minimum, reaction });
+    if (tracksTurnEffort && effortTurn !== "waiting" && cost > 0) {
+      const ok = await spendCombatEffort(cost, action, { minimum, reaction });
+      if (ok) confirm();
+      return ok;
+    }
 
     const identity = actionIdentity.current;
     setEffortError("");
@@ -4114,6 +4167,7 @@ export default function AppContent() {
         }
       }
       setPeAtual(previous => Math.max(0, previous - cost));
+      confirm();
       return true;
     } finally {
       castingRitual.current = false;
@@ -4153,6 +4207,8 @@ export default function AppContent() {
       return kind === "weapon" || kind === "melee"
         ? [{ value: "unarmed", label: "Ataque desarmado" }, ...inventoryOptions(kind)] : inventoryOptions(kind);
     };
+    const minimumCost = cost => typeof rule.cost === "number" || (name === "Paramédico" && cost === 2) ||
+      (name === "Discurso Motivador" && cost === 4) || (["Estrategista","Eloquência"].includes(name) && cost === 1);
     let actionRule = item && hasParanormalTools && ["Itens Paranormais", CURSED_ITEM_GROUP].includes(itemsByName.get(item.nome)?.grupo)
       ? { ...rule, cost: 0 } : rule;
     if (name === "Criar Selo") actionRule = { ...rule, validate: choices => {
@@ -4167,7 +4223,7 @@ export default function AppContent() {
     return <ActionChoices key={`${selectedCharacterId}:${combatScene}:${item?.id ?? name}`}
       name={name} initial={item?.actionChoices} rule={actionRule}
       context={{ nex, intellect: effectiveAttrs.INT, rituals: nativeRituals.map(ritualName => ritualsByName.get(ritualName)).filter(Boolean) }} optionsFor={optionsFor}
-      errorFor={(cost, reaction) => craftingError || guidedAbilityError(cost, false, reaction)}
+      errorFor={(cost, reaction) => craftingError || (turn.own && turn.check(abilityActions[name] || "livre").error) || guidedAbilityError(cost, minimumCost(cost), reaction)}
       onUse={async (action, cost, effect, reaction, choices) => {
         if (rule.binding && item) {
           setInventario(previous => previous.map(entry => entry.id === item.id
@@ -4177,7 +4233,7 @@ export default function AppContent() {
         const sealRitual = name === "Criar Selo" ? ritualsByName.get(choices["Ritual para gravar no selo"]?.[0]) : null;
         const sealElement = sealRitual && ritualChoosesElement(sealRitual) ? ritualElements[sealRitual.nome] : "";
         const identity = actionIdentity.current;
-        if (craftingError || !await useGuidedAbility(action, cost, effect, false, reaction) || actionIdentity.current !== identity) return false;
+        if (craftingError || !await useGuidedAbility(action, cost, effect, minimumCost(cost), reaction) || actionIdentity.current !== identity) return false;
         if (sealRitual) {
           const seal = itemsByName.get(`Selos Paranormais · ${sealRitual.circulo}º círculo`);
           setRest(previous => ({ ...previous, other: previous.other + 1 }));
@@ -4591,7 +4647,8 @@ export default function AppContent() {
     const context = itemRitualContext(ritual, item);
     const { block, element, cost, reaction } = itemRitualAvailability(item, ritual, form, context, roll);
     const selection = ritualSelection(ritual, form, target, weapon, enemies, draft);
-    if (block || selection.error || buff?.error || (healing && !healing.valid)) return;
+    const actionPlan = turn.cast(ritual, form, context, buff?.choice);
+    if (turn.locked() || actionPlan.error || block || selection.error || buff?.error || (healing && !healing.valid)) return;
     const seal = context.source.kind === "seal";
     const identity = actionIdentity.current;
     const characterId = selectedCharacterId;
@@ -4621,6 +4678,7 @@ export default function AppContent() {
       setCharacterSheets(previous => ({ ...previous, [characterId]: committed.sheet_json }));
       if (actionIdentity.current !== identity) return;
       setPeAtual(previous => Math.max(0, previous - cost));
+      actionPlan.confirm(cost, target, draft);
       if (seal) {
         setInventario(removeUsedSeal);
         if (editingItemId === item.id) resetInventoryDraft();
@@ -4660,10 +4718,12 @@ export default function AppContent() {
       .map(([form, label]) => ({ form, label, ...ritualCastingRules(ritual, form, context) }));
     const current = forms.find(option => option.form === draft.form && !option.reason) || forms[0];
     const roll = draft.roll === undefined || draft.roll === "" ? null : Number(draft.roll);
-    const { block, check } = itemRitualAvailability(item, ritual, current.form, context, roll);
+    const availability = itemRitualAvailability(item, ritual, current.form, context, roll);
+    const check = availability.check;
     const selection = ritualSelection(ritual, current.form, draft.target, draft.weapon, enemies, draft);
     const healing = ritualHealing(ritual, current.form, selection, draft.healing);
     const buff = buffForCast(ritual, current.form, selection.target, { ...draft, targets: selection.extraTargets }, context.chosenElement);
+    const block = availability.block || turn.cast(ritual, current.form, context, buff?.choice).error;
     return (
       <section className="sheet-rule-panel" aria-label={`Uso de ${ritual.nome} no inventário`}>
         <h4>{ritual.nome}{context.chosenElement && ` · ${context.chosenElement}`}</h4>
@@ -4717,7 +4777,8 @@ export default function AppContent() {
     if (context.item) return castItemRitual(context.item, ritual, form, target, null, weapon, enemies, healing, clearHealingRoll, buff, draft);
     const { element, cost, reason } = ritualCastingRules(ritual, form, context);
     const selection = ritualSelection(ritual, form, target, weapon, enemies, draft);
-    if (reason || ritualComponentError(element, context) || selection.error || buff?.error || (healing && !healing.valid) ||
+    const actionPlan = turn.cast(ritual, form, context, buff?.choice);
+    if (turn.locked() || actionPlan.error || reason || ritualComponentError(element, context) || selection.error || buff?.error || (healing && !healing.valid) ||
       castingRitual.current || ritualTurnBlock || !knownRituals.includes(ritual.nome)) return;
     if (availablePE < cost) {
       alert(`Você precisa de ${cost} PE para conjurar essa forma de ${ritual.nome}.`);
@@ -4736,6 +4797,7 @@ export default function AppContent() {
       const spent = await spendCombatEffort(cost, reaction ? `${action} Como reação.` : action,
         { ritual: true, minimum: form === "basico" && !context.camouflaged && !context.enlarged && !context.quickened, reaction });
       if (!spent) return;
+      actionPlan.confirm(cost, target, draft);
       if (context.quickened) setQuickenedRitualRound(`${selectedCharacterId}:${combatScene}:${rodadaAtual}`);
       registerParanormalCost(ritual, form, element, cost);
       completeBuffCast(ritual, form, buff);
@@ -4757,6 +4819,7 @@ export default function AppContent() {
         if (result.error || actionIdentity.current !== identity) return;
       }
       setPeAtual(previous => previous - cost);
+      actionPlan.confirm(cost, target, draft);
       registerParanormalCost(ritual, form, element, cost || ritual.custoBase);
       completeBuffCast(ritual, form, buff);
       if (context.borrowed) void remoteRituals.refresh();
@@ -6421,7 +6484,7 @@ export default function AppContent() {
                     ({ ...previous, [castChoicesKey]: { ...previous[castChoicesKey], ...fields } }));
                   const canEnlarge = !heldAccessory && habilidadesAtuais.some(ability => ability.nome === "Ampliar Ritual");
                   const canQuicken = !heldAccessory && habilidadesAtuais.some(ability => ability.nome === "Acelerar Ritual");
-                  const usedQuicken = tracksTurnEffort && quickenedRitualRound === `${selectedCharacterId}:${combatScene}:${rodadaAtual}`;
+                  const usedQuicken = tracksTurnEffort && (turn.state.quickened || quickenedRitualRound === `${selectedCharacterId}:${combatScene}:${rodadaAtual}`);
                   const castContext = { maxCircle: grant || borrowed ? Math.max(ritualLimit, ritual.circulo) : ritualLimit, activeAffinity, chosenElement, borrowed,
                     peLimit: combatTurnsEnabled ? limitePERitual : Infinity,
                     discount: ritualBuffs.ritualDiscount + (heldAccessory ? 0 :
@@ -6461,7 +6524,7 @@ export default function AppContent() {
                       ritual: true, minimum: versaoSelecionada === "basico" && !castContext.camouflaged && !castContext.enlarged && !castContext.quickened,
                       reaction: ritualCanReact(ritual, versaoSelecionada) && (ritual.nome !== "Tela de Ruído" || buff?.choice === "reaction"),
                     }) : "");
-                  const castError = castBlock || selection.error || buff?.error;
+                  const castError = castBlock || turn.cast(ritual, versaoSelecionada, castContext, buff?.choice).error || selection.error || buff?.error;
                   const corRitual = ({ Conhecimento: "#ffd166", Sangue: "#ff1744", Energia: "#00e5ff",
                     Medo: "#ffffff", Morte: "#9e9e9e" })[ritualElement] || colors.pe;
 
@@ -8576,7 +8639,12 @@ export default function AppContent() {
       >
         {syncIndicator}
         {/* ABA 1: STATUS (BIO-MONITOR) */}
-        {activeTab==='mesa' && <React.Suspense fallback={<p role="status">Abrindo a mesa virtual…</p>}><VirtualTabletop key={selectedMission} missionId={isUuid(selectedMission)?selectedMission:null} missionName={missions.find(m=>m.id===selectedMission)?.name} contentPack={contentPack} userId={user.id} manager={isDM} playerView={playerView} bestiaryEntries={bestiaryEntries} onLogMonsterAction={isDM ? sendMonsterActionToLog : undefined} character={characterInMission ? {id:selectedCharacterId,name:nomePersonagem,portrait,weapons:turnWeapons(),stats:{bars:[["PV",pvAtual + chromeTemporaryPV,maxPVCalculado],["PE",availablePE,maxPECalculado],["SAN",sanAtual,maxSANCalculado]],move:effectiveMovement,spent:spentPE,limit:limitePE},tokenImage:hydratedCharacterId===selectedCharacterId ? tokenImage : ""} : null} combat={missionCombat} combatTurnsEnabled={combatTurnsEnabled} turnEffortControls={renderTurnEffortControls()} healthStatus={healthStatus} onJoinCombat={joinCombat} onFinishOwnTurn={finishOwnTurn} onFinishCurrentTurn={finishCurrentTurn} onAdvanceRound={avancarRodada} onEndCombat={endCombat} renderCharacterPanel={(tab, enemies) => renderCharacterPanel(tab, false, "session", enemies)} renderCombatDirection={renderCombatDirection} workspace onExitWorkspace={() => {
+        {activeTab==='mesa' && <React.Suspense fallback={<p role="status">Abrindo a mesa virtual…</p>}><VirtualTabletop key={selectedMission} missionId={isUuid(selectedMission)?selectedMission:null} missionName={missions.find(m=>m.id===selectedMission)?.name} contentPack={contentPack} userId={user.id} manager={isDM} playerView={playerView} bestiaryEntries={bestiaryEntries} onLogMonsterAction={isDM ? sendMonsterActionToLog : undefined} character={characterInMission ? {id:selectedCharacterId,name:nomePersonagem,portrait,weapons:turnWeapons(),turn:turn.own ? {
+          ...turn, options:extraActions(), special: classe === "Combatente" ? (nex >= 85 ? 5 : nex >= 55 ? 4 : nex >= 25 ? 3 : 2) : 0,
+          double: trilha === "Guerreiro" && nex >= 99,
+          errorFor: cost => combatEffortError(cost, {minimum:cost === 2}),
+          pay: cost => spendCombatEffort(cost, "Usou Ataque Especial no dano.", {minimum:cost === 2}),
+        } : null,stats:{bars:[["PV",pvAtual + chromeTemporaryPV,maxPVCalculado],["PE",availablePE,maxPECalculado],["SAN",sanAtual,maxSANCalculado]],move:effectiveMovement,spent:spentPE,limit:limitePE},tokenImage:hydratedCharacterId===selectedCharacterId ? tokenImage : ""} : null} combat={missionCombat} combatTurnsEnabled={combatTurnsEnabled} turnEffortControls={renderTurnEffortControls()} healthStatus={healthStatus} onJoinCombat={joinCombat} onFinishOwnTurn={finishOwnTurn} onFinishCurrentTurn={finishCurrentTurn} onAdvanceRound={avancarRodada} onEndCombat={endCombat} renderCharacterPanel={(tab, enemies) => renderCharacterPanel(tab, false, "session", enemies)} renderCombatDirection={renderCombatDirection} workspace onExitWorkspace={() => {
           setTabletopPanel("");
           if (!setupComplete || !selectedCharacterId) setPreMissionReady(false);
           setActiveTab(tabletopReturnTab.current);

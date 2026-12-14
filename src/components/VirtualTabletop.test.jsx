@@ -96,6 +96,34 @@ it("can apply sheet artwork to a token already on the map without adding it agai
   expect(table.addToken).not.toHaveBeenCalled();
 });
 
+it("zooms around the midpoint of two touches without moving tokens and keeps tools in options", async () => {
+  const table = fixture();
+  const {container} = render(<TabletopView workspace missionId="mission" userId="player" table={table}/>);
+  expect(screen.queryByRole("combobox",{name:"Zoom do mapa"})).toBeNull();
+  const stage = container.querySelector(".vt-stage");
+  stage.getBoundingClientRect = () => ({width:800,height:400,left:0,top:0});
+  stage.setPointerCapture = vi.fn();
+  function touch(type,id,x){
+    const e = new MouseEvent(type,{bubbles:true,cancelable:true,clientX:x,clientY:200});
+    Object.assign(e,{pointerType:"touch",pointerId:id,isPrimary:id===1});
+    fireEvent(stage,e);
+  }
+  touch("pointerdown",1,400);
+  touch("pointerdown",2,500);
+  touch("pointermove",2,600);
+  expect(stage.querySelector(".vt-map-size").style.width).toBe("200%");
+  touch("pointermove",1,350);
+  touch("pointermove",2,550);
+  expect(stage.querySelector(".vt-map-size").style.transform).toContain("-50px");
+  touch("pointerup",2,550);
+  touch("pointerup",1,350);
+  expect(table.updateToken).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button",{name:"Opções do mapa"}));
+  expect((await screen.findByLabelText("Zoom do mapa")).value).toBe("200");
+  fireEvent.click(screen.getByRole("button",{name:"Centralizar"}));
+  expect(screen.getByLabelText("Zoom do mapa").value).toBe("100");
+});
+
 describe("player preview round trip", () => {
   it("restores the GM scene, token, tool, zoom, scroll and open preparation forms", () => {
     const table = fixture();

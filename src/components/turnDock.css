@@ -72,3 +72,96 @@
  .turn-bars{flex-wrap:wrap}
  .turn-tray{max-height:54dvh;z-index:5}
 }
+
+/* The map owns the viewport. Only the controls themselves intercept gestures. */
+.vt-map-workspace .vt-map-panel {
+  --edge: 10px;
+  --glass: #09131ff2;
+  --rim: 1px solid #496476a6;
+  --elev: 0 4px 16px #0006;
+  isolation:isolate;
+}
+.vt-map-workspace .vt-map-panel > .vt-stage {position:absolute;inset:0;height:100%;width:100%;z-index:0}
+.vt-map-workspace .vt-map-footer,.vt-map-workspace .vt-scene-title,.vt-map-workspace .vt-combat-launch small {display:none}
+.vt-map-workspace .vt-toolbar {
+  position:absolute;top:var(--edge);right:max(var(--edge),env(safe-area-inset-right));z-index:5;
+  background:none;border:0;padding:0;width:auto;max-width:calc(100% - 20px);box-shadow:none;
+}
+.vt-map-workspace .vt-workspace-actions {
+  margin-left:auto;justify-content:flex-end;gap:4px;
+}
+.vt-map-workspace .vt-workspace-actions > button,.vt-map-workspace .vt-workspace-menu summary {
+  display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;
+  width:auto;min-width:38px;min-height:38px;padding:0 10px;border:var(--rim);
+  background:var(--glass);box-shadow:var(--elev);border-radius:9px;color:#effaff;font-size:13px;cursor:pointer;
+}
+.vt-map-workspace .vt-workspace-menu summary::after {content:"⌄";margin-left:5px}
+.vt-map-workspace .vt-workspace-menu-items {inset-inline:auto 0;max-height:60dvh;overflow:auto}
+.vt-map-workspace .vt-workspace-actions .vt-combat-launch {background:#c6a4fa;color:#160e25;border-color:#d8c4ff}
+.vt-map-workspace .vt-workspace-actions .vt-tool-exit {color:#7ae7eb;border-color:currentColor}
+.vt-map-options .vt-toolbox {display:grid;gap:12px}
+.vt-map-options .vt-toolbox .vt-map-tools {padding:0;flex-wrap:wrap;overflow:visible}
+.vt-map-options .vt-toolbox small {color:#b4c7d7;line-height:1.45}
+.vt-map-workspace .turn-rail,.vt-map-workspace .turn-invite {
+  position:absolute;left:max(var(--edge),env(safe-area-inset-left));top:var(--edge);z-index:2;
+  max-width:calc(100% - 435px);box-sizing:border-box;background:var(--glass);
+  border:var(--rim);box-shadow:var(--elev);border-radius:10px;padding:4px 7px;
+}
+.vt-map-workspace .turn-invite {top:60px;max-width:calc(100% - 24px);padding:10px}
+.vt-map-workspace .turn-rail b {font-size:11px}
+.vt-map-workspace .turn-line,.vt-map-workspace .turn-commands,.vt-map-workspace .turn-tray {
+  background:var(--glass);border:var(--rim);box-shadow:var(--elev);border-radius:12px;
+}
+.vt-map-workspace .turn-commands button {min-width:0;font-size:13px;line-height:1.2}
+.vt-map-workspace .turn-commands button[aria-pressed=true] {background:#164753;color:#9affff}
+.vt-map-workspace .turn-line strong {color:#ffca88}
+.vt-map-workspace .turn-line {gap:6px;padding:8px}
+.vt-map-workspace .turn-bars {margin:0;gap:9px;flex-wrap:wrap}
+.vt-map-workspace .turn-bars meter {height:8px}
+.vt-map-workspace .turn-tray {overscroll-behavior:contain;box-sizing:border-box}
+.vt-map-workspace .turn-tray-title {gap:6px}
+.vt-map-workspace .turn-damage {margin:8px 0;border-radius:8px}
+@media (max-width:760px) {
+  .vt-map-workspace .vt-map-panel {--edge:6px}
+  .vt-map-workspace .vt-workspace-actions > button,.vt-map-workspace .vt-workspace-menu summary {padding:0 8px;font-size:12px;min-width:36px;min-height:36px}
+  .vt-map-workspace .turn-rail {max-width:calc(100% - 364px)}
+}
+@media (max-width:560px) {
+  .vt-map-workspace .turn-rail {top:51px;max-width:calc(100% - 12px)}
+  .vt-map-workspace .turn-invite {top:94px}
+}
+@media (orientation:portrait) and (max-width:999px) {
+  .vt-map-workspace .turn-dock {
+    position:absolute;bottom:max(6px,env(safe-area-inset-bottom));left:6px;right:6px;
+    background:none;border:0;display:grid;gap:4px;z-index:3;pointer-events:none;
+  }
+  .vt-map-workspace .turn-dock>* {pointer-events:auto}
+  .vt-map-workspace .turn-tray:not([hidden])~.turn-line {display:none}
+  .vt-map-workspace .turn-tray {max-height:calc(100dvh - 265px);bottom:calc(100% + 4px);width:100%;left:0}
+  .vt-map-workspace .turn-line button {padding:6px;font-size:11px}
+}
+@media (orientation:landscape) {
+  .vt-map-workspace .turn-line {width:min(410px,calc(100% - 235px))}
+  .vt-map-workspace .turn-commands {max-height:calc(100% - 78px);gap:4px}
+  .vt-map-workspace .turn-tray {max-height:calc(100% - 78px)}
+  .vt-map-workspace .turn-commands button {min-height:36px;padding:6px}
+}
+@media (orientation:landscape) and (max-height:570px) {
+  .vt-map-workspace .turn-line {max-height:42dvh}
+  .vt-map-workspace .turn-line img {display:none}
+  .vt-map-workspace .turn-line button {min-height:28px;padding:4px 6px}
+  .vt-map-workspace .turn-commands button {font-size:12px}
+  .vt-map-workspace .turn-tray-title {padding:5px}
+}
+@media (orientation:landscape) and (max-height:275px) {
+  .vt-map-workspace .turn-commands {width:min(46vw,290px);grid-template-columns:repeat(3,minmax(0,1fr));padding:4px;max-height:calc(100% - 63px)}
+  .vt-map-workspace .turn-commands button {min-height:32px;padding:2px;font-size:11px}
+  .vt-map-workspace .turn-line,.vt-map-workspace .turn-tray {width:calc(100% - min(46vw,290px) - 26px);max-height:calc(100% - 63px)}
+  .vt-map-workspace .turn-line {gap:4px;padding:6px}
+  .vt-map-workspace .turn-bars {font-size:11px;gap:6px}
+  .vt-map-workspace .turn-line button {font-size:10px;padding:3px}
+}
+@media (max-width:460px) {
+  .vt-map-workspace .turn-rail {padding-block:2px;overflow-y:hidden}
+  .vt-map-workspace .turn-line button {font-size:10px;padding:4px}
+}

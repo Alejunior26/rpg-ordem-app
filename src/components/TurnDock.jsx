@@ -1,7 +1,6 @@
 import React, { createContext, useContext, useState } from "react";
 import { participantToken } from "../domain/tabletopCombat";
 import { safePortrait } from "./CampaignIntroductions";
-import "./turnDock.css";
 
 const Target = createContext(null);
 
@@ -37,31 +36,67 @@ function Damage({ weapons, target, combat, character, ritual }) {
   const weapon = weapons.find(w => w.id === id);
   const bonus = weapon?.extras?.reduce((sum, [, n]) => sum + n, 0) || 0;
   const fixed = Number(weapon?.formula?.match(/^\s*\d+d\d+\s*([+-]\s*\d+)\s*$/i)?.[1]?.replace(/\s/g,"") || 0);
-  const total = Math.max(0, Number(roll) + bonus + fixed + Number(manual));
+  const [selected, setCost] = useState(0);
+  const turn = character.turn;
+  const state = turn?.state || {};
+  const paid = !ritual && state.paid;
+  const cost = ritual || paid ? 0 : selected;
+  const special = paid ? paid.bonus : cost ? (cost-1)*(weapon?.melee && turn.double ? 10 : 5) : 0;
+  const total = Math.max(0, Number(roll) + bonus + fixed + Number(manual) + special);
+  const attack = turn?.check(state.extra ? "livre" : "padrão");
+  const casts = state.casts || [];
+  const cast = casts.findLast(c => c.damage && !c.hit.includes(target?.value) && (!c.targets.length || c.targets.includes(target?.value)));
+  const block = turn && (ritual ? (!cast && "Conjure um ritual para este alvo antes de aplicar o dano.")
+    : attack.error || (state.repeatGun && (state.lastGun !== id || state.lastTarget !== target?.value) &&
+      "Segurar o Gatilho exige a mesma arma e o mesmo alvo.") || (state.meleeOnly && !weapon?.melee && "Escolha uma arma corpo a corpo para Conjuração Marcial.") || (cost ? turn.errorFor(cost) : ""));
   const valid = /^\d{1,5}$/.test(roll) && (!manual || /^-?\d{1,4}$/.test(manual));
   async function apply() {
-    if (!valid || !target || !total || combat.busy) return;
+    if (!valid || !target || !total || combat.busy || block) return;
     notify("");
+    if (turn) return turn.run(resolve);
+    return resolve();
+  }
+  async function resolve() {
+    if (cost) {
+      if (!await turn.pay(cost)) { notify("Gasto não confirmado. Confira o saldo e o turno."); return; }
+      turn.commit({paid:{cost,bonus:special}}, cost + " PE gastos · dano pendente");
+      setCost(0);
+    }
     const ok = await combat.action("DAMAGE", {tokenId:target.value.slice(6), characterId:character.id,
-      amount:total, source:ritual ? "Ritual" : weapon?.name || "Outro ataque"});
+      amount:total, source:ritual ? cast?.name || "Ritual" : weapon?.name || "Outro ataque"});
     if (ok) {
       enter(""); adjust("");
-      notify(total + " de dano aplicado. Você pode encerrar o turno.");
+      const receipt = total + " de dano aplicado · " + (ritual ? "0 PE adicionais" : (paid?.cost || cost) + " PE gastos");
+      turn?.commit(ritual ? {casts:casts.map(c => c === cast ? {...c,hit:[...c.hit,target.value]} : c)}
+        : {used:attack?.used, paid:null, attacked:true, extra:false, meleeOnly:false, repeatGun:false,
+          attacks:(state.attacks || 0)+1, lastGun:weapon?.gun ? id : null, lastTarget:target.value}, receipt);
+      notify(receipt + ". Você pode encerrar o turno.");
+    } else if (cost || paid) {
+      notify("PE já debitados. Reaplique o dano sem pagar novamente.");
     }
   }
-  return <fieldset className="turn-damage" disabled={combat.busy} onChange={()=>notify("")}>
+  return <fieldset className="turn-damage" disabled={combat.busy || turn?.busy} onChange={()=>notify("")}>
     <legend>Dano bruto · {target?.label || "Sem alvo"}</legend>
     {!ritual && <label>Ataque <select value={id} onChange={event => { choose(event.target.value); enter(""); adjust(""); }}>
       <option value="">Outro ataque</option>
       {weapons.map(w => <option key={w.id} value={w.id}>{w.name} · {w.formula}</option>)}
     </select></label>}
+    {turn && !ritual && <span>{state.extra ? "Ataque adicional" : "Ação padrão"} · {paid ? paid.cost + " PE já pagos" : cost + " PE"}</span>}
+    {!ritual && !!turn?.special && !paid && <label>Ataque Especial
+      <select value={cost} onChange={e=>setCost(Number(e.target.value))}>
+        <option value="0">Comum · 0 PE</option>
+        {Array.from({length:turn.special-1},(_,i)=><option key={i} value={i+2}>{i+2} PE · +{(i+1)*(weapon?.melee && turn.double ? 10 : 5)} no dano</option>)}
+      </select></label>}
+    {!!special && <span>Ataque Especial +{special}</span>}
+    {ritual && cast && <span>{cast.name} · {cast.cost} PE já pagos</span>}
+    {block && <strong role="alert">{block}</strong>}
     {weapon?.extraDie && <strong>Golpe Pesado · role mais um dado do mesmo tipo.</strong>}
     <label>Soma dos dados físicos <input type="number" min="0" value={roll} onChange={event => enter(event.target.value)} /></label>
     <label>Ajuste (+ bônus ou − resistência) <input type="number" placeholder="0" value={manual} onChange={event => adjust(event.target.value)} /></label>
     {!!fixed && <span>Arma {fixed>0?"+":""}{fixed}</span>}
     {weapon?.extras?.map(([source, value]) => <span key={source}>{source} +{value}</span>)}
     <output>{valid ? total + " de dano" : "Informe os dados"}</output>
-    <button type="button" disabled={!target || !valid || !total || combat.logBusy} onClick={apply}>Aplicar dano</button>
+    <button type="button" disabled={!!block || !target || !valid || !total || combat.logBusy} onClick={apply}>Aplicar dano</button>
     <small>{ritual ? "Conjure primeiro. Use este campo só para dano, sem gastar PE outra vez. A cura fica no ritual." : "Se errou, encerre o turno sem aplicar dano."} Role os dados extras na mesa. Inclua no ajuste somente valores que não aparecem acima.</small>
     {message && <strong role="status">{message}</strong>}
     {combat.error && <span role="alert">{combat.error}</span>}
@@ -101,6 +136,14 @@ export default function TurnDock({ combat, view, manager, character, userId, act
           <button type="button" onClick={() => pick(true)}>{target?.label || "Escolher alvo no mapa"}</button>}
         <button type="button" onClick={close}>Voltar ao mapa</button>
       </div>
+      {own && character.turn?.state.message && <strong role="status">{character.turn.state.message}</strong>}
+      {own && character.turn && ["classe","armas","rituais"].includes(tab) && character.turn.options.map(option =>
+        <div key={option.name}>
+          <button type="button" disabled={character.turn.busy || !!option.error} onClick={option.use}>
+            {option.name} · +1 {option.label} · {option.cost} PE
+          </button>
+          {option.error && <small>{option.error}</small>}
+        </div>)}
       {own && (tab === "armas" || (tab === "rituais" && target)) && <Damage key={tab} ritual={tab==="rituais"} combat={combat} character={character} weapons={tab==="armas" ? character.weapons || [] : []} target={target} />}
       <Target.Provider value={target}>
         {controls.turnEffortControls}
@@ -115,7 +158,18 @@ export default function TurnDock({ combat, view, manager, character, userId, act
         <span key={label}>{label} {value}/{max}<meter min="0" max={max || 1} value={value} /></span>)}
         <span>{c.move} m · PE gastos {c.spent}/{c.limit}</span></div>}
       {!own && joined && !directing && <button type="button" onClick={() => { collapse(false); toggle("status"); }}>Reações</button>}
-      {expanded && !ended && !picking && (own || monster) && ["Padrão","Movimento","Defesa especial"].map(name =>
+      {own && character.turn && expanded && !picking && <>
+        {["Padrão","Movimento"].map((label,i) => {
+          const {available,check,commit,busy} = character.turn;
+          const action = check(label.toLowerCase());
+          const count = i ? available.move : available.standard;
+          return <button key={label} type="button" disabled={busy || !count}
+            title="Gastar ação resolvida verbalmente na mesa"
+            onClick={()=>commit({used:action.used},label + " usado na mesa")}>{label} {count}</button>;
+        })}
+        {!tab && character.turn.state.message && <small role="status">{character.turn.state.message}</small>}
+      </>}
+      {expanded && !ended && !picking && (own || monster) && (own && character.turn ? ["Defesa especial"] : ["Padrão","Movimento","Defesa especial"]).map(name =>
         <button type="button" key={name} aria-pressed={!!spent[name]} title="Marcar ou desmarcar ação utilizada"
           onClick={() => mark({ ...spent, [name]: !spent[name] })}>{spent[name] ? "✓ " : "○ "}{name}</button>)}
       {(own || directing) && <button type="button" className="turn-fold" onClick={() => { close(); collapse(!collapsed); }}>

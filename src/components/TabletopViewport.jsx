@@ -17,6 +17,9 @@ export default function TabletopViewport({
 }) {
   const [size, setSize] = useState({ width: 0, height: 0 });
   const [dragging, setDragging] = useState(false);
+  const fingers = useRef(new Map());
+  const pinch = useRef(null);
+  const suppressTap = useRef(false);
   const gesture = useRef(null),
     latest = useRef(null);
   latest.current = { zoom, onZoom, pan, onPan, scene };
@@ -75,8 +78,25 @@ export default function TabletopViewport({
   }, [stageRef]);
   useEffect(() => {
     gesture.current = null;
+    fingers.current.clear();
+    pinch.current = null;
     setDragging(false);
   }, [scene?.id, tool, preview]);
+  function touchPair(stage) {
+    const [a,b] = fingers.current.values();
+    const bounds = stage.getBoundingClientRect();
+    return {
+      x: (a.x+b.x-bounds.width)/2-bounds.left,
+      y: (a.y+b.y-bounds.height)/2-bounds.top,
+      distance: Math.max(1, Math.hypot(a.x-b.x,a.y-b.y)),
+    };
+  }
+  function endTouch(event) {
+    if (!fingers.current.delete(event.pointerId) || !pinch.current) return;
+    event.stopPropagation();
+    if (fingers.current.size < 2) pinch.current = null;
+    else pinch.current = { ...touchPair(event.currentTarget), zoom, pan };
+  }
   function cancel(event) {
     if (gesture.current?.id !== event.pointerId) return;
     gesture.current = null;
@@ -90,7 +110,28 @@ export default function TabletopViewport({
     <div
       className={`vt-stage ${dragging ? "vt-panning" : ""}`}
       ref={stageRef}
+      onClickCapture={event => {
+        if (suppressTap.current && event.detail) event.stopPropagation();
+      }}
+      onPointerUpCapture={endTouch}
+      onPointerCancelCapture={endTouch}
       onPointerDownCapture={(event) => {
+        if (!fingers.current.size) suppressTap.current = false;
+        if (scene && event.pointerType === "touch") {
+          fingers.current.set(event.pointerId, { x:event.clientX, y:event.clientY });
+          if (fingers.current.size >= 2) {
+            event.preventDefault();
+            event.stopPropagation();
+            suppressTap.current = true;
+            gesture.current = null;
+            setDragging(false);
+            const stage = event.currentTarget;
+            // Transfer a possible token drag to the stage before moving either finger.
+            for (const id of fingers.current.keys()) stage.setPointerCapture?.(id);
+            pinch.current = { ...touchPair(stage), zoom, pan };
+            return;
+          }
+        }
         if (!scene || gesture.current || event.isPrimary === false) return;
         const interactive = event.target.closest?.(".vt-token, .turn-aim");
         if (
@@ -109,6 +150,20 @@ export default function TabletopViewport({
         };
         event.currentTarget.setPointerCapture?.(event.pointerId);
         setDragging(true);
+      }}
+      onPointerMoveCapture={event => {
+        if (!fingers.current.has(event.pointerId)) return;
+        fingers.current.set(event.pointerId, { x:event.clientX, y:event.clientY });
+        const start = pinch.current;
+        if (!start) return;
+        event.stopPropagation();
+        const point = touchPair(event.currentTarget);
+        const next = clampZoom(start.zoom * point.distance / start.distance);
+        onZoom(next);
+        onPan({
+          x:point.x - (start.x-start.pan.x)*next/start.zoom,
+          y:point.y - (start.y-start.pan.y)*next/start.zoom,
+        });
       }}
       onPointerMove={(event) => {
         const g = gesture.current;
