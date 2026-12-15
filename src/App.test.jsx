@@ -14,7 +14,7 @@ vi.mock('./components/CharacterProfile', async importOriginal => ({
   ...await importOriginal(),
   preparePortrait: vi.fn().mockImplementation(async () => 'data:image/webp;base64,AAAA'),
 }));
-vi.mock('./components/VirtualTabletop',()=>({default:({missionId,onExitWorkspace,exitLabel})=><div data-testid="virtual-tabletop">
+vi.mock('./components/VirtualTabletop',()=>({default:({missionId,onExitWorkspace,exitLabel,manager,playerView})=><div data-testid="virtual-tabletop" data-mode={manager?'master':playerView?'player':'default'}>
   Mesa: {missionId}<button onClick={onExitWorkspace}>{exitLabel || 'Voltar ao site'}</button>
 </div>}));
 vi.mock('./auth/AuthProvider',()=>({useAuth:()=>({user:fake.user,role:fake.role,loading:false,signOut:vi.fn()})}));
@@ -217,6 +217,12 @@ describe('character switching in the real application',()=>{
     await screen.findByRole('navigation',{name:'Navegação da ficha'});
     expect(screen.queryByTitle('Admin')).toBeNull();
   });
+  it('opens a personal sheet as player even for the campaign administrator',async()=>{
+    render(<App/>);
+    fireEvent.click((await screen.findAllByRole('button',{name:'Abrir ficha'}))[0]);
+    fireEvent.click(await screen.findByRole('button',{name:'Mesa virtual'}));
+    expect((await screen.findByTestId('virtual-tabletop')).dataset.mode).toBe('player');
+  });
   it('lets a master open the selected mission tabletop without creating a personal character',async()=>{
     fake.noCharacters=true;
     render(<App/>);
@@ -226,6 +232,7 @@ describe('character switching in the real application',()=>{
     fireEvent.click(open);
     fireEvent.click(within(screen.getByRole('navigation',{name:'Abas do mestre'})).getByRole('button',{name:'Mesa virtual'}));
     expect((await screen.findByTestId('virtual-tabletop')).textContent).toContain('00000000-0000-4000-8000-000000000010');
+    expect(screen.getByTestId('virtual-tabletop').dataset.mode).toBe('master');
     expect(fake.rpc.mock.calls.some(([name])=>name==='asa_save_character')).toBe(false);
   });
   it('shows saved character changes in the master area and returns to the campaign instead of the personal sheet',async()=>{

@@ -69,3 +69,22 @@ it("resolves a cast once on the same enemy without another standard action or pa
   expect(action).toHaveBeenCalledTimes(1);
   expect(pay).not.toHaveBeenCalled();
 });
+
+it("keeps the agent portrait and resources visible in action menus and while waiting",()=>{
+  const character={id:"test",name:"Delegado",portrait:"data:image/png;base64,AAAA",stats:{
+    bars:[["PV",17,23],["PE",5,10],["SAN",16,20]],defense:11,dodge:16,block:null,move:9,spent:1,limit:2,
+  }};
+  const dock=currentId=><TurnDock key={currentId} combat={{state:{turn_order:["me","other"]}}}
+    userId="me" view={{currentId,participants:[{userId:"me",characterId:"test"}]}} character={character}
+    controls={{}} pick={()=>{}} renderPanel={tab=><span>Conteúdo de {tab}</span>}/>;
+  const ui=render(dock("me"));
+  fireEvent.click(screen.getByText("Rituais"));
+  expect(screen.getByText("Conteúdo de rituais")).toBeTruthy();
+  expect(screen.getByText("17/23")).toBeTruthy();
+  expect(screen.getByRole("button",{name:"Ajustar recursos de Delegado"}).querySelector("img")).toBeTruthy();
+  ui.rerender(dock("other"));
+  expect(screen.getByText("5/10")).toBeTruthy();
+  expect(screen.queryByText("Atacar")).toBeNull();
+  fireEvent.click(screen.getByRole("button",{name:"Ajustar recursos de Delegado"}));
+  expect(screen.getByText("Conteúdo de status")).toBeTruthy();
+});

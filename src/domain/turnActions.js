@@ -7,6 +7,7 @@ export function execution(ritual, form, context, choice) {
 }
 
 export const abilityActions = {
+  "Emissor de Pulsos Paranormais": "completa",
   "Paramédico": "padrão", "Equipe de Trauma": "padrão", Estrategista: "padrão",
   "Reanimação": "completa", "Eloquência": "completa", "Discurso Motivador": "padrão",
   "Remendão": "completa", Improvisar: "completa", "Preparado para Tudo": "movimento",

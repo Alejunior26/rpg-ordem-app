@@ -2343,7 +2343,7 @@ export const itemsCatalog = [
     cat: 2,
     espacos: 1,
     grupo: "Itens Paranormais",
-    desc: "Esta pequena caixa coberta de sigilos foi desenvolvida para servir como uma “isca” de criaturas paranormais. Ativar a caixa gasta uma ação completa e 1 PE. Emite um pulso que atrai criaturas do mesmo elemento e afasta as do elemento oposto. Vontade (DT Pre) evita.",
+    desc: "A cada ativação, escolha o elemento do pulso. Gaste uma ação completa e 1 PE para atrair criaturas desse elemento e afastar as do elemento oposto. Vontade (DT Pre) evita o efeito.",
   },
   {
     nome: "Escuta de Ruídos Paranormais",

@@ -1,3 +1,5 @@
+import { AFFINITY_ELEMENTS } from "./characterPlay";
+
 const ally = { label: "Aliado", kind: "ally" };
 const person = { label: "Pessoa ou criatura", kind: "person" };
 const enemy = { label: "Oponente", kind: "enemy" };
@@ -86,6 +88,7 @@ export const abilityChoices = {
 };
 
 export const inventoryActionChoices = {
+  "Emissor de Pulsos Paranormais": { cost: 1, fields: [pick("Elemento do pulso", AFFINITY_ELEMENTS)] },
   Algemas: { fields: [person] },
   Arpéu: { fields: [area] },
   Cicatrizante: { fields: [rename({ ...ally, kind: "selfOrAlly" }, "Quem recebe o cicatrizante")] },
@@ -121,5 +124,5 @@ export const inventoryActionChoices = {
 };
 
 export const elementalInventoryItems = new Set([
-  "Componentes Ritualísticos", "Amarras Paranormais", "Emissor de Pulsos Paranormais", "Scanner de Manifestação",
+  "Componentes Ritualísticos", "Amarras Paranormais", "Scanner de Manifestação",
 ]);
