@@ -267,13 +267,13 @@
   font-size: 12px;
   margin: 12px 0;
 }
-.vt-shell input:not([type="checkbox"]):not([type="color"]),
+.vt-shell input:not([type="checkbox"], [type="radio"], [type="color"]),
 .vt-shell select {
   width: 100%;
   min-width: 0;
-  background: #0b0e18;
-  border: 1px solid #3c4058;
-  color: #f1edf8;
+  background: var(--field-bg);
+  border: 1px solid var(--field-border);
+  color: var(--field-text);
   border-radius: 6px;
   padding: 10px;
   margin-top: 6px;
@@ -735,8 +735,8 @@
   gap: 8px; font-size: 13px; color: #b5c9dc;
 }
 .vt-session > label select {
-  font: inherit; color: #edfafd; background: #101c28; padding: 8px;
-  border: 1px solid #466077; border-radius: 6px; flex: 1; max-width: 22rem; min-width: 0;
+  font: inherit; padding: 8px;
+  flex: 1; max-width: 22rem; min-width: 0;
 }
 .vt-session-summary { display: grid; gap: 10px; margin: 12px 0; overflow-wrap: anywhere; }
 .vt-session-summary > header strong { color: #81ebf5; font-size: 17px; }

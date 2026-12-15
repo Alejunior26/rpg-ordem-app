@@ -27,7 +27,7 @@
 @media(max-width:760px){.turn-line,.turn-rail,.turn-commands{padding:5px 7px;gap:5px}.turn-commands button{padding:8px 10px}.turn-line img{display:none}.turn-bars meter{width:54px}.turn-bars{gap:6px;margin:0}.turn-tray{max-height:44dvh;left:1%;width:98%;box-sizing:border-box}.turn-line .turn-fold,.turn-commands .turn-end{position:sticky;right:0}}
 .turn-damage{display:flex;align-items:center;flex-wrap:wrap;gap:10px;border:1px solid #395362;padding:12px;min-width:0}
 .turn-damage label{display:grid;gap:4px;max-width:100%}
-.turn-damage input,.turn-damage select{background:#111b28;border:1px solid #415665;padding:7px;color:#fff;border-radius:5px;min-width:0}
+.turn-damage input,.turn-damage select{padding:7px;min-width:0}
 .turn-damage output{font-weight:bold;color:#82eee7}
 .turn-damage small{color:#b8cbd8;line-height:1.45}
 .turn-tray .vt-session-summary:has(> header) {font-size:13px}
@@ -50,7 +50,7 @@
  .turn-commands{right:max(8px,env(safe-area-inset-right));bottom:8px;display:grid;grid-template-columns:1fr;padding:7px;width:164px;max-height:calc(100% - 110px);overflow:auto;box-sizing:border-box}
  .turn-commands button{padding:8px;white-space:normal}
  .turn-tray{bottom:8px;left:8px;width:min(690px,calc(100% - 202px));max-height:calc(100% - 110px);box-sizing:border-box;z-index:4}
- .turn-tray:not([hidden])~.turn-line{display:none}
+ .turn-dock:not(.with-agent) .turn-tray:not([hidden])~.turn-line{display:none}
  .vt-map-panel:has(.turn-dock) .vt-map-footer{display:none}
 }
 @media(orientation:landscape) and (max-height:570px){
@@ -136,7 +136,7 @@
     background:none;border:0;display:grid;gap:4px;z-index:3;pointer-events:none;
   }
   .vt-map-workspace .turn-dock>* {pointer-events:auto}
-  .vt-map-workspace .turn-tray:not([hidden])~.turn-line {display:none}
+  .vt-map-workspace .turn-dock:not(.with-agent) .turn-tray:not([hidden])~.turn-line {display:none}
   .vt-map-workspace .turn-tray {max-height:calc(100dvh - 265px);bottom:calc(100% + 4px);width:100%;left:0}
   .vt-map-workspace .turn-line button {padding:6px;font-size:11px}
 }
@@ -148,7 +148,7 @@
 }
 @media (orientation:landscape) and (max-height:570px) {
   .vt-map-workspace .turn-line {max-height:42dvh}
-  .vt-map-workspace .turn-line img {display:none}
+  .vt-map-workspace .turn-line>img {display:none}
   .vt-map-workspace .turn-line button {min-height:28px;padding:4px 6px}
   .vt-map-workspace .turn-commands button {font-size:12px}
   .vt-map-workspace .turn-tray-title {padding:5px}
@@ -164,4 +164,94 @@
 @media (max-width:460px) {
   .vt-map-workspace .turn-rail {padding-block:2px;overflow-y:hidden}
   .vt-map-workspace .turn-line button {font-size:10px;padding:4px}
+}
+
+/* Ficha compacta independente da bandeja de ações. */
+.vt-map-workspace .with-agent .turn-line {
+  display:flex; width:min(330px,100%); max-height:calc(100% - 65px);
+  gap:5px; padding:7px; align-content:flex-start;
+}
+.vt-map-workspace .turn-line button.agent-hud {
+  width:100%; display:grid; grid-template-columns:54px minmax(0,1fr);
+  gap:6px 10px; padding:0; background:transparent; border:0; color:#dbe9f2;
+  font-size:11px; font-variant-numeric:tabular-nums; text-align:left;
+}
+.agent-hud>b,.vt-map-workspace .agent-hud img {
+  display:grid;place-items:center;width:54px;height:64px;object-fit:cover;object-position:top;
+  border-radius:8px;background:#193142;color:#9eeaf0;font-size:20px;
+}
+.agent-vitals {display:grid;gap:3px}
+.agent-vitals>span {display:flex;align-items:center;justify-content:space-between;gap:5px}
+.agent-vitals strong {overflow:hidden;text-overflow:ellipsis;max-width:55%;white-space:nowrap}
+.agent-vitals small {font-size:10px;color:#afc7d8}
+.agent-vitals [data-resource] {display:grid;grid-template-columns:26px 1fr 54px;color:#fe657c}
+.agent-vitals [data-resource=PE] {color:#ffda58}
+.agent-vitals [data-resource=SAN] {color:#da8cff}
+.agent-vitals b {text-align:right;color:#fff}
+.agent-vitals i {display:block;background:#263141;height:6px;border-radius:3px}
+.agent-vitals i i {background:currentColor}
+.agent-details {grid-column:1/-1;display:flex;justify-content:space-between;text-align:center;color:#b5cbd8;border-block:1px solid #314452;padding:4px 0}
+.agent-details b {display:block;color:#86edef;font-size:12px}
+.vt-map-workspace .with-agent .turn-line>strong {font-size:10px}
+.vt-map-workspace .with-agent .turn-line>button:not(.agent-hud) {padding:4px 6px;font-size:11px}
+@media (min-width:1000px), (orientation:landscape) {
+  .vt-map-workspace .with-agent .turn-tray {left:auto;right:182px;width:min(660px,calc(100% - 535px));bottom:8px}
+}
+@media (orientation:landscape) and (max-width:940px), (orientation:landscape) and (max-height:570px) {
+  .vt-map-workspace .with-agent .turn-line {width:min(294px,39vw);max-height:calc(100% - 58px)}
+  .vt-map-workspace .with-agent.action-open .turn-commands {display:none}
+  .vt-map-workspace .with-agent .turn-tray {right:6px;width:calc(100% - min(294px,39vw) - 22px);max-height:calc(100% - 60px)}
+  .vt-map-workspace .with-agent .turn-line button.agent-hud {grid-template-columns:40px 1fr;gap:3px 6px}
+  .vt-map-workspace .agent-hud img,.agent-hud>b {width:40px;height:50px}
+  .agent-vitals small {display:none}
+  .agent-vitals {gap:1px}
+  .agent-details {font-size:10px;padding:2px 0}
+  .vt-map-workspace .with-agent .turn-line {gap:3px;padding:5px}
+}
+@media (orientation:portrait) and (max-width:999px) {
+  .vt-map-workspace .with-agent .turn-line {width:100%;max-height:32dvh}
+  .vt-map-workspace .with-agent.action-open .turn-commands {display:none}
+  .vt-map-workspace .with-agent .turn-tray {max-height:calc(68dvh - 110px)}
+  .vt-map-workspace .with-agent .turn-commands {grid-template-columns:repeat(4,minmax(0,1fr));display:grid}
+  .vt-map-workspace .with-agent .turn-commands button {font-size:11px;overflow-wrap:anywhere}
+}
+
+@media (min-width:1100px) and (min-height:650px) and (pointer:fine) {
+  .vt-map-workspace .with-agent .turn-line {width:400px;padding:11px;gap:7px}
+  .vt-map-workspace .with-agent .turn-tray {width:min(660px,calc(100% - 605px))}
+  .vt-map-workspace .turn-line button.agent-hud {grid-template-columns:68px minmax(0,1fr);font-size:13px;gap:9px 12px}
+  .vt-map-workspace .agent-hud img,.agent-hud>b {width:68px;height:82px}
+  .agent-vitals {gap:5px}
+  .agent-vitals [data-resource] {grid-template-columns:32px 1fr 66px}
+  .agent-vitals i {height:8px}
+  .agent-vitals small,.vt-map-workspace .with-agent .turn-line>strong {font-size:12px}
+  .agent-details b,.turn-line .agent-vitals strong {font-size:15px}
+  .vt-map-workspace .with-agent .turn-line>button:not(.agent-hud) {font-size:13px;padding:6px 8px}
+}
+
+@media (max-width:560px), (orientation:landscape) and (max-height:570px) {
+  .vt-map-workspace .with-agent .turn-line {padding:3px;gap:2px;white-space:normal}
+  .vt-map-workspace .with-agent .turn-line .agent-hud {grid-template-columns:34px minmax(0,1fr);gap:2px 6px}
+  .vt-map-workspace .agent-hud img,.agent-hud>b {width:34px;height:44px;font-size:15px}
+  .agent-vitals {gap:0;line-height:12px}
+  .agent-vitals i {height:5px}
+  .agent-details {padding:2px 0;font-size:0;line-height:13px;flex-wrap:wrap;gap:2px}
+  .agent-details>span::before {content:attr(data-abbr);font-size:10px}
+  .agent-details b {display:inline;margin-left:3px;font-size:11px}
+  .with-agent .turn-agent-name {display:none}
+  .vt-map-workspace .with-agent .turn-line>strong {letter-spacing:0;white-space:nowrap}
+  .vt-map-workspace .with-agent .turn-line>button[data-short] {
+    font-size:0;gap:0;padding:2px 4px;min-height:27px;min-width:27px;justify-content:center
+  }
+  .with-agent .turn-line [data-short]::after {content:attr(data-short);font-size:11px}
+  .with-agent .turn-line [aria-pressed=true]::after {text-decoration:line-through}
+  .with-agent .turn-line .turn-fold::after {font-size:14px}
+  .with-agent .turn-line small[role=status] {order:2;flex-basis:100%;font-size:11px;line-height:1.15}
+  .vt-map-workspace .with-agent .turn-commands {padding:2px;gap:2px}
+  .vt-map-workspace .with-agent .turn-commands button {font-size:11px;padding:3px 2px;min-height:32px;justify-content:center}
+}
+@media (orientation:landscape) and (min-width:650px) and (max-height:570px) {
+  .vt-map-workspace .with-agent .turn-line {width:268px}
+  .vt-map-workspace .with-agent .turn-commands {width:188px}
+  .vt-map-workspace .with-agent .turn-tray {width:calc(100% - 290px)}
 }

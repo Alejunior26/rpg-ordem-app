@@ -2,10 +2,42 @@
 html, body, #root { margin: 0; min-height: 100%; background: #050507; }
 body { color: #eee; }
 button, input, select, textarea { font: inherit; }
+:root {
+  --field-bg: #0c1720;
+  --field-text: #ecf8fa;
+  --field-border: #446674;
+}
+input, select, textarea, option, optgroup { color-scheme: dark; }
+:where(select, textarea, input:not([type]), input:is([type="text"], [type="search"], [type="number"], [type="url"], [type="email"], [type="password"])) {
+  min-width: 0;
+  max-width: 100%;
+  padding: 7px 10px;
+  background-color: var(--field-bg);
+  border: 1px solid var(--field-border);
+  border-radius: 6px;
+  color: var(--field-text);
+}
+select, select option, select optgroup {
+  background-color: var(--field-bg);
+  color: var(--field-text);
+}
+select { text-overflow: ellipsis; }
+select:disabled, select option:disabled { color: #99acb6; }
+input:is([type="checkbox"], [type="radio"]) {
+  accent-color: #00e5ff;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+input:disabled, select:disabled, textarea:disabled { cursor: not-allowed; }
+input::placeholder, textarea::placeholder { color: #98abb8; opacity: 1; }
 button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, a:focus-visible {
   outline: 3px solid #00e5ff !important; outline-offset: 3px;
 }
 button:disabled { opacity: .55; cursor: not-allowed; }
+select:focus-visible, textarea:focus-visible, input:focus-visible {
+  outline: 2px solid #00e5ff !important;
+  outline-offset: 1px;
+}
 .field-label { display: block; margin: 8px 0; font-size: 13px; color: #d7e4e8; }
 .auth-feedback { padding: 12px; line-height: 1.5; color: #fff; border: 1px solid #659aa5; border-radius: 8px; }
 .sync-status { position: static; width: 100%; flex-shrink: 0; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; background: #111923; border: 1px solid #456; padding: 8px 12px; margin-bottom: 14px; font: 12px sans-serif; border-radius: 8px; }
@@ -16,7 +48,8 @@ button:disabled { opacity: .55; cursor: not-allowed; }
 .chrome-panel summary { cursor: pointer; font-weight: bold; }
 .chrome-module { padding: 10px 0; border-bottom: 1px solid #333; }
 .chrome-panel small { display: block; margin: 6px 0; line-height: 1.5; }
-.chrome-panel button,.chrome-panel select { color: inherit; background: #25262d; border: 1px solid #666; padding: 7px 10px; border-radius: 5px; margin: 3px; }
+.chrome-panel button { color: inherit; background: #25262d; border: 1px solid #666; padding: 7px 10px; border-radius: 5px; margin: 3px; }
+.chrome-panel select { margin-block: 3px; }
 .chrome-panel button:disabled { opacity: .45; }
 
 .auth-background,
@@ -107,14 +140,10 @@ button:disabled { opacity: .55; cursor: not-allowed; }
   gap: 8px;
 }
 .sheet-rule-fields label { max-width: 100%; display: grid; gap: 4px; }
-.sheet-rule-fields :is(input, select, textarea) {
+.sheet-rule-fields :is(input:not([type="checkbox"], [type="radio"]), select, textarea) {
   width: 100%;
   min-width: 0;
   padding: 6px 8px;
-  color: #d7e4e8;
-  background: #050507;
-  border: 1px solid #304652;
-  border-radius: 6px;
 }
 .sheet-rule-fields textarea { font: inherit; resize: vertical; }
 .sheet-action-choices .sheet-rule-fields { margin-block: 8px; }
@@ -294,7 +323,7 @@ button:disabled { opacity: .55; cursor: not-allowed; }
 .choice-library-options { overflow: auto; min-height: 0; display: grid; gap: 10px; padding: 3px; }
 .choice-library article { padding: 12px; border: 1px solid #304652; border-radius: 8px; background: #11141d; }
 .choice-library article p { margin: 7px 0; font-size: 13px; line-height: 1.55; white-space: pre-line; }
-.choice-library button, .choice-library input {
+.choice-library button {
   padding: 7px 10px;
   border: 1px solid #446674;
   border-radius: 6px;
@@ -302,7 +331,17 @@ button:disabled { opacity: .55; cursor: not-allowed; }
   color: #ecf8fa;
 }
 .choice-library button { cursor: pointer; }
-.choice-library-search input { min-width: 0; }
+.choice-library-search input { min-width: 0; width: 100%; box-sizing: border-box; }
+.ritual-cast > label { min-width: 0; max-width: 100%; }
+.ritual-cast label:has(select) { display: grid; gap: 5px; }
+.ritual-cast label:has(input[type="checkbox"]), .ritual-cast .ritual-result {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.ritual-cast .ritual-result input { width: 5.5rem; box-sizing: border-box; }
+.ritual-result small { color: #85e4d4; }
 .choice-library-filters {
   display: flex;
   flex: none;

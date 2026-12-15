@@ -47,7 +47,7 @@ function Damage({ weapons, target, combat, character, ritual }) {
   const casts = state.casts || [];
   const cast = casts.findLast(c => c.damage && !c.hit.includes(target?.value) && (!c.targets.length || c.targets.includes(target?.value)));
   const block = turn && (ritual ? (!cast && "Conjure um ritual para este alvo antes de aplicar o dano.")
-    : attack.error || (state.repeatGun && (state.lastGun !== id || state.lastTarget !== target?.value) &&
+    : weapon?.handError || attack.error || (state.repeatGun && (state.lastGun !== id || state.lastTarget !== target?.value) &&
       "Segurar o Gatilho exige a mesma arma e o mesmo alvo.") || (state.meleeOnly && !weapon?.melee && "Escolha uma arma corpo a corpo para Conjuração Marcial.") || (cost ? turn.errorFor(cost) : ""));
   const valid = /^\d{1,5}$/.test(roll) && (!manual || /^-?\d{1,4}$/.test(manual));
   async function apply() {
@@ -108,7 +108,26 @@ const menu = [
   ["inventario", "Inventário"], ["status", "Defesa"], ["pericias", "Perícias"],
 ];
 
-export default function TurnDock({ combat, view, manager, character, userId, activeToken, inspect,
+function AgentHud({character, open}) {
+  const c = character.stats;
+  const portrait = safePortrait(character.portrait || character.tokenImage);
+  return <button type="button" className="agent-hud" onClick={open} aria-label={"Ajustar recursos de " + character.name}>
+    {portrait ? <img src={portrait} alt=""/> : <b>{character.name.slice(0,2).toUpperCase()}</b>}
+    <span className="agent-vitals">
+      <span><strong>{character.name}</strong><small>{c.role}</small></span>
+      {c.bars.map(([name,value,max])=><span key={name} data-resource={name}>
+        {name}<i><i style={{width:Math.min(100,100*value/(max||1))+"%"}}/></i>
+        <b>{value}/{max}</b>
+      </span>)}
+    </span>
+    <span className="agent-details">
+      {[["Defesa",c.defense],["Esquiva",c.dodge],["Bloqueio",c.block],["Desloc.",c.move+" m"],["PE usados",c.spent+"/"+c.limit]].map(([name,value])=>
+        <span key={name} title={name} data-abbr={({Defesa:"Def",Esquiva:"Esq",Bloqueio:"Bloq","Desloc.":"Mov","PE usados":"PE"})[name]}>{name}<b>{value ?? "—"}</b></span>)}
+    </span>
+  </button>;
+}
+
+export default function TurnDock({ commandRequest, combat, view, manager, character, userId, activeToken, inspect,
   controls, renderPanel, target, picking, pick, move, canMove }) {
   const [tab, setTab] = useState("");
   const [collapsed, collapse] = useState(false);
@@ -121,12 +140,13 @@ export default function TurnDock({ combat, view, manager, character, userId, act
   const directing = manager && !own;
   const monster = directing && activeToken?.kind === "enemy";
   const busy = combat.busy || combat.logBusy;
+  React.useEffect(()=>{ if (commandRequest && own) { collapse(false); setTab(""); } },[commandRequest,own]);
   if (!manager && !joined) return null;
   const c = character?.stats;
   const expanded = !collapsed && (own || directing || tab);
   const close = () => { setTab(""); pick(false); };
   const toggle = key => { pick(false); setTab(tab === key ? "" : key); };
-  return <section className="turn-dock" aria-label="Comandos de turno" onKeyDown={event => {
+  return <section className={"turn-dock"+(joined && c ? " with-agent" : "")+(tab && !picking ? " action-open" : "")} aria-label="Comandos de turno" onKeyDown={event => {
     if (event.key === "Escape") { if (picking) pick(false); else close(); }
   }}>
     {expanded && tab && <div hidden={picking} className="turn-tray vt-session" key={tab}>
@@ -146,17 +166,15 @@ export default function TurnDock({ combat, view, manager, character, userId, act
         </div>)}
       {own && (tab === "armas" || (tab === "rituais" && target)) && <Damage key={tab} ritual={tab==="rituais"} combat={combat} character={character} weapons={tab==="armas" ? character.weapons || [] : []} target={target} />}
       <Target.Provider value={target}>
-        {controls.turnEffortControls}
+        {tab === "classe" && controls.turnEffortControls}
         <div className="vt-action-content">{renderPanel?.(tab)}</div>
       </Target.Provider>
     </div>}
     <div className="turn-line">
-      {own && character.portrait && <img src={character.portrait} alt="" />}
-      <strong aria-live="polite">{ended ? "Rodada concluída" : own ? "Seu turno · " + character.name :
+      {joined && c && <AgentHud character={character} open={()=>{collapse(false);toggle("status");}}/>}
+      <strong aria-live="polite">{ended ? "Rodada concluída" : own ? <>Seu turno<span className="turn-agent-name"> · {character.name}</span></> :
         directing ? "Turno · " + (view.current?.nome || "Mestre") : "Aguardando sua vez"}</strong>
-      {own && c && <div className="turn-bars">{c.bars.map(([label, value, max]) =>
-        <span key={label}>{label} {value}/{max}<meter min="0" max={max || 1} value={value} /></span>)}
-        <span>{c.move} m · PE gastos {c.spent}/{c.limit}</span></div>}
+
       {!own && joined && !directing && <button type="button" onClick={() => { collapse(false); toggle("status"); }}>Reações</button>}
       {own && character.turn && expanded && !picking && <>
         {["Padrão","Movimento"].map((label,i) => {
@@ -165,14 +183,16 @@ export default function TurnDock({ combat, view, manager, character, userId, act
           const count = i ? available.move : available.standard;
           return <button key={label} type="button" disabled={busy || !count}
             title="Gastar ação resolvida verbalmente na mesa"
+            aria-label={label+" "+count} data-short={i ? "Mov. "+count : "Padrão "+count}
             onClick={()=>commit({used:action.used},label + " usado na mesa")}>{label} {count}</button>;
         })}
         {!tab && character.turn.state.message && <small role="status">{character.turn.state.message}</small>}
       </>}
       {expanded && !ended && !picking && (own || monster) && (own && character.turn ? ["Defesa especial"] : ["Padrão","Movimento","Defesa especial"]).map(name =>
         <button type="button" key={name} aria-pressed={!!spent[name]} title="Marcar ou desmarcar ação utilizada"
+          aria-label={name} data-short={name==="Defesa especial" ? "Def. esp." : name}
           onClick={() => mark({ ...spent, [name]: !spent[name] })}>{spent[name] ? "✓ " : "○ "}{name}</button>)}
-      {(own || directing) && <button type="button" className="turn-fold" onClick={() => { close(); collapse(!collapsed); }}>
+      {(own || directing) && <button type="button" className="turn-fold" aria-label={collapsed ? "Mostrar comandos" : "Recolher"} data-short={collapsed ? "Mostrar" : "−"} onClick={() => { close(); collapse(!collapsed); }}>
         {collapsed ? "Mostrar comandos" : "Recolher"}</button>}
     </div>
     {expanded && <div className="turn-commands">

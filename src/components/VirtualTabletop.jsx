@@ -161,6 +161,7 @@ export function TabletopView({
     turnState.participants.some(p => p.userId === userId && p.characterId === character?.id && p.initiative == null);
   const [excluded, setExcluded] = useState([]);
   useEffect(() => setExcluded([]), [scene?.id]);
+  const [commandRequest,setCommandRequest] = useState(0);
   const showDock = workspace && !preview && combatControls.combatTurnsEnabled !== false && !!turnState?.turn_order?.length;
   const turnKey = [missionId, scene?.id, character?.id, combatEncounterTime(turnState), turnState?.rodada, combatView?.currentId, master, preview].join("/");
   const aiming = showDock && aim.key === turnKey && aim.picking && combatView.currentId === userId && !turnState.turn_done_by?.includes(userId);
@@ -557,7 +558,10 @@ export function TabletopView({
                 onAim={value => setAim({ key: turnKey, value })}
                 selectedId={selectedId}
                 tool={tool}
-                onSelect={setSelectedId}
+                onSelect={id => {
+                  setSelectedId(id);
+                  if (id && id === activeToken?.id && showDock && !aiming) setCommandRequest(n=>n+1);
+                }}
                 onInspect={inspectToken}
                 onMove={(token, pos) => {
                   const current = tokens.find(row => row.id === token.id);
@@ -588,9 +592,9 @@ export function TabletopView({
                 </div>
               )}
             </TabletopViewport>
-            {showDock && <TurnDock key={turnKey} combat={combat} view={combatView} manager={master}
+            {showDock && <TurnDock commandRequest={commandRequest} key={turnKey} combat={combat} view={combatView} manager={master}
               userId={userId} character={character} activeToken={activeToken} inspect={inspectToken}
-              controls={{...combatControls, manage: () => setCombatOpen(true)}} renderPanel={renderSession}
+              controls={{...combatControls, manage: () => setCombatOpen(true)}} renderPanel={renderSession && (tab => combatControls.renderCharacterPanel(tab, ritualTargets, "turn"))}
               target={target} picking={aiming} pick={picking => setAim({ key: turnKey, picking })}
               canMove={!!activeToken && canMoveToken(activeToken, scene, userId, manager, preview)}
               move={() => { setTool("move"); focusToken(activeToken); }} />}

@@ -34,7 +34,7 @@ import MonsterSheet, { monsterAttributes } from "./components/MonsterSheet";
 import { resolveCombatMonster } from "./lib/combatBestiary";
 import { CURSED_ITEM_GROUP } from "./data/cursedItems";
 import {
-  AFFINITY_ELEMENTS, equipmentSkillFields, equipmentSlot, passiveSkillBonuses, STARTING_AFFINITY, STARTING_HEALTH, STARTING_REST,
+  AFFINITY_ELEMENTS, KIT_SKILLS, equipmentSkillFields, equipmentSlot, handsUsed, passiveSkillBonuses, STARTING_AFFINITY, STARTING_HEALTH, STARTING_REST,
   applyParanormalSanityLoss, characterResourceCaps, gearBonuses, firstAidDT, observeDyingTurn, recordDyingTurn, resetHealthScene, stabilize, recoverResource, restRecovery, trainingProgress,
 } from "./domain/characterPlay";
 
@@ -268,13 +268,6 @@ const itemLibraryOptions = itemsCatalog.map(item => ({
 const styles = {
   selectField: {
     width: "100%",
-    background: "#000",
-    color: colors.brand,
-    padding: "10px",
-    border: `1px solid ${colors.brand}33`,
-    outline: "none",
-    borderRadius: "8px",
-    fontFamily: "inherit",
   },
   popupOverlay: {
     position: "fixed",
@@ -398,6 +391,7 @@ const styles = {
     borderRadius: "6px",
   },
   inputField: {
+    padding: 0,
     background: "none",
     border: "none",
     color: colors.brand,
@@ -409,6 +403,7 @@ const styles = {
     outline: "none",
   },
   inputSmall: {
+    padding: 0,
     background: "none",
     border: "none",
     color: "#d5d5d5",
@@ -720,7 +715,10 @@ export default function AppContent() {
     return Boolean(mission && (isAdmin || mission.created_by === user.id || ownCampaignRoles[mission.id] === "dm"));
   }
   const canManageSelectedCampaign = canManageCampaign(selectedCampaign);
-  const playerView = Boolean(playerViewCampaigns[selectedMission]);
+  const [preMissionReady, setPreMissionReady] = useState(false);
+  // Opening a personal sheet never grants the master console, even for admins.
+  const personalSheet = preMissionReady && !masterWorkspace;
+  const playerView = Boolean(playerViewCampaigns[selectedMission]) || (personalSheet && canManageSelectedCampaign);
   const isDM = canManageSelectedCampaign && !playerView;
   const canUseAdminPanel = !playerView && (isAdmin || isDM);
   const inMasterWorkspace = masterWorkspace && isDM;
@@ -743,7 +741,6 @@ export default function AppContent() {
   const [missionMembers, setMissionMembers] = useState([]);
   const [playerCharacters, setPlayerCharacters] = useState([]);
   const [selectedCharacterId, setSelectedCharacterId] = useState("");
-  const [preMissionReady, setPreMissionReady] = useState(false);
   const [characterSheets, setCharacterSheets] = useState({});
   const [adminProfiles, setAdminProfiles] = useState([]);
   const [adminCharacters, setAdminCharacters] = useState([]);
@@ -1357,7 +1354,7 @@ export default function AppContent() {
   }
 
   function canUnlockCharacterPowers(missionId) {
-    return !playerViewCampaigns[missionId] && (isAdmin || canManageCampaign(missions.find(mission => mission.id === missionId)));
+    return !personalSheet && !playerViewCampaigns[missionId] && (isAdmin || canManageCampaign(missions.find(mission => mission.id === missionId)));
   }
 
   async function unlockCharacterPower(characterId, missionId, slot, revision) {
@@ -1901,6 +1898,8 @@ export default function AppContent() {
   } else if (elementalInventoryItems.has(previewItem?.nome) && !AFFINITY_ELEMENTS.includes(componentElementDraft) &&
       (!editingItem || isRitualComponent(previewItem))) {
     itemLimitError = isRitualComponent(previewItem) ? "Escolha o elemento do componente ritualístico." : "Escolha o elemento do item.";
+  } else if (draftSkillFields.some(choice => choice.allowed && !choice.allowed.includes(draftItemSkills[choice.field]))) {
+    itemLimitError = "Escolha a perícia do kit antes de salvar.";
   } else if (previewItem && maldicoesSelecionadas.includes("Conjuração") && !itemRitual) {
     itemLimitError = "Escolha o ritual de 1º círculo do acessório.";
   } else if (previewItem?.curseRitual && ritualChoosesElement(ritualsByName.get(previewItem.curseRitual)) && !itemRitualElement) {
@@ -2171,16 +2170,18 @@ export default function AppContent() {
     setPvAtual(Math.max(0, next - chromeTemporaryPV + absorbed));
   }
 
-  const hasRitualProtection = activeRitualEffects.some(({ rule, row }) =>
+  const hasDamageOptions = equipment.physicalResistance > 0 || equipment.generalResistance > 0 ||
+    Boolean(equipment.resistances["químico"]) || activeRitualEffects.some(({ rule, row }) =>
     rule.temporaryPV || row.ritual === "Consumir Manancial" || rule.halfPhysical || rule.physicalFloor ||
     Object.values(rule.resistance || {}).some(Boolean));
 
   async function applyReportedDamage(amount) {
     if (applyingRitualDamage || !Number.isSafeInteger(amount) || amount < 1) return;
     setApplyingRitualDamage(true);
-    const physical = physicalDamageTypes.includes(ritualDamageType);
-    const rd = (ritualBuffs.resistance[ritualDamageType] || 0) + Math.max(equipment.generalResistance,
-      physical ? equipment.physicalResistance : 0, physical && chromePlateActive ? 2 : 0);
+    const damageType = hasDamageOptions ? ritualDamageType : "balístico";
+    const physical = physicalDamageTypes.includes(damageType);
+    const rd = (ritualBuffs.resistance[damageType] || 0) + Math.max(equipment.generalResistance,
+      equipment.resistances[damageType] || 0, physical ? equipment.physicalResistance : 0, physical && chromePlateActive ? 2 : 0);
     let damage = Math.max(0, amount - rd);
     if (physical && ritualBuffs.halfPhysical) damage = Math.floor(damage / 2);
     const shields = activeRitualEffects.filter(({ rule, row }) =>
@@ -2306,7 +2307,9 @@ export default function AppContent() {
       if (melee && origin === "Lutador") extras.push(["Mão Pesada", 2]);
       if (melee && ritualBuffs.melee) extras.push(["Rituais ativos", ritualBuffs.melee]);
       if ((melee || item.grupo === "Armas de Disparo") && powers.has("Ninja Urbano")) extras.push(["Ninja Urbano", 2]);
-      return { id: String(item.id), name: item.nome, formula: item.dano, melee, gun, extras,
+      const hands = itemsByName.get(item.nome)?.espacos === 2 ? 2 : 1;
+      const handError = handsUsed(inventario) + hands > 2 ? `Libere espaço para empunhar este item (${hands} mão(s)).` : "";
+      return { id: String(item.id), name: item.nome, formula: item.dano, melee, gun, extras, handError,
         extraDie: melee && powers.has("Golpe Pesado") };
     });
   }
@@ -2478,6 +2481,7 @@ export default function AppContent() {
 
   function equipmentSlotFull(item) {
     const config = equipmentSlot(item);
+    if (["shield", "tool"].includes(config?.slot) && !item.ritualHeld && handsUsed(inventario) >= 2) return true;
     return config && inventario.filter(gear =>
       gear.equipped && equipmentSlot(gear)?.slot === config.slot
     ).length >= config.limit;
@@ -2486,9 +2490,11 @@ export default function AppContent() {
   function renderEquipmentSkillChoice(choice, values, onChange) {
     const { field, label, excluded } = choice;
     return <label key={field}>{label}
-      <select value={values[field] || ""} onChange={event => onChange(field, event.target.value)}>
-        <option value="">Selecione a perícia</option>
-        {skillsCatalog.filter(skill => skill.nome !== excluded && !["Luta", "Pontaria"].includes(skill.nome)).map(skill =>
+      <select value={choice.allowed && !choice.allowed.includes(values[field]) ? "" : values[field] || ""}
+        required={Boolean(choice.allowed)} onChange={event => onChange(field, event.target.value)}>
+        <option value="" disabled={Boolean(choice.allowed)}>Selecione a perícia</option>
+        {skillsCatalog.filter(skill => skill.nome !== excluded &&
+          (choice.allowed ? choice.allowed.includes(skill.nome) : !["Luta", "Pontaria"].includes(skill.nome))).map(skill =>
           <option key={skill.nome} value={skill.nome}>{skill.nome}</option>)}
       </select>
     </label>;
@@ -2732,7 +2738,8 @@ export default function AppContent() {
           {item.equipped ? "Desequipar" : "Equipar"}
         </button>
         )}
-        {slotFull && <small>Limite em uso atingido. Desequipe outro item desse tipo.</small>}
+        {slotFull && <small>Limite em uso atingido. Guarde ou desequipe outro item.</small>}
+        {["tool", "shield"].includes(config?.slot) && <small>Mãos ocupadas · {handsUsed(inventario)}/2</small>}
       </div>
     );
   }
@@ -3820,7 +3827,7 @@ export default function AppContent() {
   }
 
   async function finishCurrentTurn() {
-    if (!isDM || !combatTurnsEnabled) return;
+    if (!inMasterWorkspace || !combatTurnsEnabled) return;
     const currentId = turnOrder[turnIndex];
     if (!currentId || turnDoneBy.includes(currentId)) return;
     if (!(await emitCombatFlow("TURN_DONE", { userId: currentId, round: rodadaAtual }))) return;
@@ -4376,7 +4383,7 @@ export default function AppContent() {
   }
 
   function renderRitualHealing(healing, value, onChange) {
-    return healing && <label>{healing.label}
+    return healing && <label className="ritual-result">{healing.label}
       <input type="number" step="1" min={healing.min} max={healing.max}
         value={value ?? ""} onChange={event => onChange(event.target.value)} />
       {healing.valid && <small>Recupera {healing.amount} PV</small>}
@@ -4564,7 +4571,7 @@ export default function AppContent() {
     if (!buff) return null;
     const { rules, conditional } = buff;
     return <>
-      {rules.roll && <label>{rules.roll.label}
+      {rules.roll && <label className="ritual-result">{rules.roll.label}
         <input type="number" min={rules.roll.min} max={rules.roll.max} step="1"
           value={draft.choice || ""} onChange={event => update({ choice: event.target.value })} />
       </label>}
@@ -4730,7 +4737,8 @@ export default function AppContent() {
         <div className="sheet-rule-actions">
           <button type="button" style={styles.btnStep} disabled={ritualCastPending} onClick={() => editItemUpgrades(item.id)}>{editLabel}</button>
           {!seal && (
-            <button type="button" style={styles.btnStep} disabled={ritualCastPending}
+            <button type="button" style={styles.btnStep} disabled={ritualCastPending ||
+              (!item.ritualHeld && !(item.equipped && equipmentSlot(item)?.slot === "tool") && handsUsed(inventario) >= 2)}
               onClick={() => setInventario(previous => previous.map(entry => entry.id === item.id ? { ...entry, ritualHeld: !entry.ritualHeld } : entry))}>
               {item.ritualHeld ? "Guardar acessório" : "Empunhar acessório"}
             </button>
@@ -4845,14 +4853,14 @@ export default function AppContent() {
                 color={colors.pv}
               />
               {chromeTemporaryPV > 0 && <small>Coração reforçado · {chromeTemporaryPV} PV temporários</small>}
-              {(chromePlateActive || hasRitualProtection) && <form onSubmit={event => {
+              {(chromePlateActive || hasDamageOptions) && <form onSubmit={event => {
                 event.preventDefault();
                 void applyReportedDamage(Number(physicalDamage));
               }}>
-                {hasRitualProtection && <label>Tipo de dano <select value={ritualDamageType} onChange={event => setRitualDamageType(event.target.value)}>
-                  {[...physicalDamageTypes, "paranormal", "outro"].map(type => <option key={type}>{type}</option>)}
+                {hasDamageOptions && <label>Tipo de dano <select value={ritualDamageType} onChange={event => setRitualDamageType(event.target.value)}>
+                  {[...physicalDamageTypes, "químico", "paranormal", "outro"].map(type => <option key={type}>{type}</option>)}
                 </select></label>}
-                <label> {hasRitualProtection ? "Dano da mesa" : "Dano físico (RD 2)"} <input type="number" min="1" step="1" required value={physicalDamage}
+                <label> {hasDamageOptions ? "Dano da mesa" : "Dano físico (RD 2)"} <input type="number" min="1" step="1" required value={physicalDamage}
                   onChange={event => setPhysicalDamage(event.target.value)} style={{ width: "5ch" }} /></label>
                 <button type="submit" style={styles.btnStep} disabled={applyingRitualDamage}>Aplicar dano</button>
                 {effortError && <small role="status">{effortError}</small>}
@@ -4941,6 +4949,9 @@ export default function AppContent() {
                 {canCounter && <p>No contra-ataque, ajuste a rolagem conforme a arma e os efeitos da cena.</p>}
                 {equipment.physicalResistance > 0 && <p>Proteção pesada · RD {equipment.physicalResistance} a balístico, corte, impacto e perfuração.</p>}
                 {equipment.generalResistance > 0 && <p>Cinética · RD {equipment.generalResistance}.</p>}
+                {equipment.resistances["químico"] && <p>Hazmat · some +5 na mesa contra efeitos ambientais.</p>}
+                {inventario.some(item => item.equipped && item.modificacoes?.includes("Antibombas")) &&
+                  <p>Antibombas · some +5 na mesa em testes de resistência contra efeitos de área.</p>}
                 {Object.entries(equipment.resistances).map(([type, value]) => <p key={type}>RD {value} · {type}</p>)}
                 {withoutProtectionProficiency && <p>Proteção sem proficiência · −2d20 em testes de Força e Agilidade.</p>}
               </section>
@@ -4958,7 +4969,7 @@ export default function AppContent() {
                 }}>{renderChromeCheck()}</ChromePanel>}
       </>;
     }
-    const session = section === "session";
+    const session = section === "session" || section === "turn";
     const displayedItems = actionTab === "armas"
       ? effectiveInventory.filter(item => item.grupo?.startsWith("Armas ") || favoriteWeaponNames.has(item.nome) || item.dano)
       : effectiveInventory;
@@ -4980,7 +4991,7 @@ export default function AppContent() {
     const attrRadius = compact ? mandalaSize * 200 / 520 : isSmallMobile ? 120 : isMobile ? 150 : 200;
     const offsetScale = compact ? mandalaSize / 520 : 1;
     return <fieldset disabled={missionCombat.busy || missionCombat.logBusy} style={{border: 0, padding: 0, margin: 0, minWidth: 0}}>
-        {session && <div className="vt-session-summary">
+        {session && (section !== "turn" || actionTab === "status") && <div className="vt-session-summary">
           <header><strong>{nomePersonagem}</strong><span>{classe} · NEX {nex}%</span></header>
           {renderResources()}
           <dl>
@@ -6659,6 +6670,7 @@ export default function AppContent() {
                       </div>
 
                       <div
+                        className="ritual-cast"
                         style={{
                           display: "flex",
                           gap: "8px",
@@ -7620,7 +7632,7 @@ export default function AppContent() {
                         }}
                       >
                         {item.nome.toUpperCase()}
-                        {item.nome === "Kit de Perícia" && item.kitSkill && ` · ${item.kitSkill.toUpperCase()}`}
+                        {item.nome === "Kit de Perícia" && KIT_SKILLS.includes(item.kitSkill) && ` · ${item.kitSkill.toUpperCase()}`}
                         {favoriteDiscount > 0 && String(item.id) === favoriteWeaponId && favoriteWeaponNames.has(item.nome) && (
                           <small className="sheet-favorite-tag">A Favorita</small>
                         )}
@@ -7631,7 +7643,7 @@ export default function AppContent() {
                         {item.workWeapon && <small className="sheet-favorite-tag">Ferramenta de Trabalho · Ataque +1</small>}
                         {origin === "Criminoso" && String(item.id) === crimeCompensaItemId &&
                           <small className="sheet-favorite-tag">O Crime Compensa</small>}
-                        {item.elemento && <small style={{ display: "block", color: "#aaa" }}>{item.elemento}</small>}
+                        {item.elemento && item.nome !== "Emissor de Pulsos Paranormais" && <small style={{ display: "block", color: "#aaa" }}>{item.elemento}</small>}
                         {item.acquisition === "campo" && <small style={{ display: "block", color: "#aaa" }}>Achado ou autorizado pelo mestre</small>}
                       </strong>
                       <div
@@ -8644,7 +8656,7 @@ export default function AppContent() {
           double: trilha === "Guerreiro" && nex >= 99,
           errorFor: cost => combatEffortError(cost, {minimum:cost === 2}),
           pay: cost => spendCombatEffort(cost, "Usou Ataque Especial no dano.", {minimum:cost === 2}),
-        } : null,stats:{bars:[["PV",pvAtual + chromeTemporaryPV,maxPVCalculado],["PE",availablePE,maxPECalculado],["SAN",sanAtual,maxSANCalculado]],move:effectiveMovement,spent:spentPE,limit:limitePE},tokenImage:hydratedCharacterId===selectedCharacterId ? tokenImage : ""} : null} combat={missionCombat} combatTurnsEnabled={combatTurnsEnabled} turnEffortControls={renderTurnEffortControls()} healthStatus={healthStatus} onJoinCombat={joinCombat} onFinishOwnTurn={finishOwnTurn} onFinishCurrentTurn={finishCurrentTurn} onAdvanceRound={avancarRodada} onEndCombat={endCombat} renderCharacterPanel={(tab, enemies) => renderCharacterPanel(tab, false, "session", enemies)} renderCombatDirection={renderCombatDirection} workspace onExitWorkspace={() => {
+        } : null,stats:{defense:defesaTotal,dodge:defesaEsquiva,block:rdBloqueio,role:classe+" · NEX "+nex+"%",bars:[["PV",pvAtual + chromeTemporaryPV,maxPVCalculado],["PE",availablePE,maxPECalculado],["SAN",sanAtual,maxSANCalculado]],move:effectiveMovement,spent:spentPE,limit:limitePE},tokenImage:hydratedCharacterId===selectedCharacterId ? tokenImage : ""} : null} combat={missionCombat} combatTurnsEnabled={combatTurnsEnabled} turnEffortControls={renderTurnEffortControls()} healthStatus={healthStatus} onJoinCombat={joinCombat} onFinishOwnTurn={finishOwnTurn} onFinishCurrentTurn={finishCurrentTurn} onAdvanceRound={avancarRodada} onEndCombat={endCombat} renderCharacterPanel={(tab, enemies, mode = "session") => renderCharacterPanel(tab, false, mode, enemies)} renderCombatDirection={renderCombatDirection} workspace onExitWorkspace={() => {
           setTabletopPanel("");
           if (!setupComplete || !selectedCharacterId) setPreMissionReady(false);
           setActiveTab(tabletopReturnTab.current);

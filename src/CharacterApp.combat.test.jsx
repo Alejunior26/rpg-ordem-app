@@ -1111,6 +1111,10 @@ it('creates and edits custom inventory items and saves the chosen skill of a cat
   fireEvent.change(library.getByRole('searchbox'), { target: { value: 'Kit de Perícia' } });
   fireEvent.click(library.getByRole('button', { name: 'Escolher Kit de Perícia' }));
   const kitPreview = within(screen.getByRole('region', { name: 'Item selecionado' }));
+  expect(screen.getByRole('button', { name: /Adicionar à mochila/i }).disabled).toBe(true);
+  expect(screen.getByText('Escolha a perícia do kit antes de salvar.')).toBeTruthy();
+  expect(Array.from(kitPreview.getByLabelText('Perícia do kit').options, o => o.value).sort())
+    .toEqual(['', 'Crime', 'Enganação', 'Medicina', 'Tecnologia']);
   fireEvent.change(kitPreview.getByLabelText('Perícia do kit'), { target: { value: 'Tecnologia' } });
   fireEvent.click(screen.getByRole('button', { name: /Adicionar à mochila/i }));
   expect(within(screen.getByRole('article', { name: 'Kit de Perícia' })).getByLabelText('Perícia do kit').value).toBe('Tecnologia');
@@ -1132,6 +1136,7 @@ it('allows assigning Tecnologia to a kit previously saved without a skill', asyn
 
   const kit = within(screen.getByRole('article', { name: kitName }));
   const skill = kit.getByLabelText('Perícia do kit');
+  expect(Array.from(skill.options, o => o.value).sort()).toEqual(['', 'Crime', 'Enganação', 'Medicina', 'Tecnologia']);
   expect(skill.value).toBe('');
   fireEvent.change(skill, { target: { value: 'Tecnologia' } });
   expect(kit.getByText('KIT DE PERÍCIA · TECNOLOGIA')).toBeTruthy();

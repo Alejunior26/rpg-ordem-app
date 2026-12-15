@@ -63,6 +63,7 @@ export const EQUIPMENT = {
   "Proteção Leve": { slot: "armor", limit: 1, defense: 5 },
   "Proteção Pesada": { slot: "armor", limit: 1, defense: 10 },
   Escudo: { slot: "shield", limit: 1, defense: 2 },
+  "Traje Hazmat": { slot: "hazmat", limit: 1 },
   Vestimenta: { slot: "clothing", limit: 2, skillBonus: 2 },
   Utensílio: { slot: "tool", limit: 2, skillBonus: 2 },
 };
@@ -72,6 +73,8 @@ export function equipmentSlot(item) {
   return EQUIPMENT[item.nome] || (item.nome === "Kit de Perícia" && item.modificacoes?.includes("Função Adicional") ? EQUIPMENT.Utensílio : null);
 }
 
+export const KIT_SKILLS = ["Crime", "Enganação", "Medicina", "Tecnologia"];
+
 export function equipmentSkillFields(item) {
   return [
     equipmentSlot(item)?.skillBonus && item.nome !== "Kit de Perícia" &&
@@ -79,8 +82,14 @@ export function equipmentSkillFields(item) {
     item.modificacoes?.includes("Função Adicional") &&
       { field: "extraSkill", label: "Perícia da Função Adicional", excluded: item.skillBonusSkill, requiredForEquip: true },
     (item.nome === "Kit de Perícia" || item.modificacoes?.includes("Instrumental")) &&
-      { field: "kitSkill", label: item.nome === "Kit de Perícia" ? "Perícia do kit" : "Perícia do kit instrumental" },
+      { field: "kitSkill", label: item.nome === "Kit de Perícia" ? "Perícia do kit" : "Perícia do kit instrumental",
+        allowed: KIT_SKILLS },
   ].filter(Boolean);
+}
+
+export function handsUsed(inventory) {
+  return inventory.filter(item => item.ritualHeld ||
+    (item.equipped && ["shield", "tool"].includes(equipmentSlot(item)?.slot))).length;
 }
 
 export function gearBonuses(inventory) {
@@ -101,6 +110,7 @@ export function gearBonuses(inventory) {
     const mods = item.modificacoes || [];
     const effects = item.maldicoes || [];
     const heavy = item.nome === "Proteção Pesada";
+    if (item.nome === "Traje Hazmat") resistances["químico"] = 10;
     heavyArmor ||= heavy;
     defense += (gear.defense || 0) + (mods.includes("Reforçada") ? 2 : 0);
     if (heavy) physicalResistance = mods.includes("Blindada") ? 5 : 2;
