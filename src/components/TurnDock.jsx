@@ -34,7 +34,17 @@ function Damage({ weapons, target, combat, character, ritual }) {
   const [roll, enter] = useState("");
   const [manual, adjust] = useState("");
   const weapon = weapons.find(w => w.id === id);
-  const bonus = weapon?.extras?.reduce((sum, [, n]) => sum + n, 0) || 0;
+  const [agile, setAgile] = useState(false);
+  const [brass, setBrass] = useState(false);
+  const [lethal, setLethal] = useState(false);
+  const strike = weapon?.unarmed;
+  const withBrass = strike?.knuckles && brass;
+  const useAgility = strike?.martial && agile;
+  const extras = [...(weapon?.extras || [])];
+  if (strike) extras.push(useAgility ? ["AGI",strike.agility] : ["FOR",strike.strength]);
+  if (withBrass) extras.push(["Soqueira",1]);
+  const bonus = extras.reduce((sum, [, n]) => sum + n, 0);
+  const damageType = withBrass || lethal ? "letal" : "não letal";
   const fixed = Number(weapon?.formula?.match(/^\s*\d+d\d+\s*([+-]\s*\d+)\s*$/i)?.[1]?.replace(/\s/g,"") || 0);
   const [selected, setCost] = useState(0);
   const turn = character.turn;
@@ -63,7 +73,7 @@ function Damage({ weapons, target, combat, character, ritual }) {
       setCost(0);
     }
     const ok = await combat.action("DAMAGE", {tokenId:target.value.slice(6), characterId:character.id,
-      amount:total, source:ritual ? cast?.name || "Ritual" : weapon?.name || "Outro ataque"});
+      amount:total, source:ritual ? cast?.name || "Ritual" : (strike ? weapon.name + " · " + damageType : weapon?.name || "Outro ataque")});
     if (ok) {
       enter(""); adjust("");
       const receipt = total + " de dano aplicado · " + (ritual ? "0 PE adicionais" : (paid?.cost || cost) + " PE gastos");
@@ -77,10 +87,23 @@ function Damage({ weapons, target, combat, character, ritual }) {
   }
   return <fieldset className="turn-damage" disabled={combat.busy || turn?.busy} onChange={()=>notify("")}>
     <legend>Dano bruto · {target?.label || "Sem alvo"}</legend>
-    {!ritual && <label>Ataque <select value={id} onChange={event => { choose(event.target.value); enter(""); adjust(""); }}>
+    {!ritual && <label>Ataque <select value={id} onChange={event => { choose(event.target.value); setAgile(false); setBrass(false); setLethal(false); enter(""); adjust(""); }}>
       <option value="">Outro ataque</option>
       {weapons.map(w => <option key={w.id} value={w.id}>{w.name} · {w.formula}</option>)}
     </select></label>}
+    {strike && <>
+      <span>Luta · adjacente · {damageType}</span>
+      {strike.martial && <label><input type="checkbox" checked={agile} onChange={e=>setAgile(e.target.checked)}/> Artista Marcial · usar AGI</label>}
+      {strike.knuckles && <label><input type="checkbox" checked={brass} onChange={e=>setBrass(e.target.checked)}/> Usar soqueira (+1, letal)</label>}
+      {!withBrass && <label><input type="checkbox" checked={lethal} onChange={e=>setLethal(e.target.checked)}/> Dano letal{!strike.martial && " (−5 no teste de ataque)"}</label>}
+    </>}
+    {turn && !ritual && weapon?.handError && <div>
+      <strong>Mãos ocupadas</strong>
+      {turn.held?.map(item => <button type="button" key={item.id}
+        disabled={!!turn.check("movimento").error}
+        onClick={() => turn.stowItem(item)}>Guardar {item.nome} · 1 movimento</button>)}
+      {turn.check("movimento").error && <small>{turn.check("movimento").error}</small>}
+    </div>}
     {turn && !ritual && <span>{state.extra ? "Ataque adicional" : "Ação padrão"} · {paid ? paid.cost + " PE já pagos" : cost + " PE"}</span>}
     {!ritual && !!turn?.special && !paid && <label>Ataque Especial
       <select value={cost} onChange={e=>setCost(Number(e.target.value))}>
@@ -94,7 +117,7 @@ function Damage({ weapons, target, combat, character, ritual }) {
     <label>Soma dos dados físicos <input type="number" min="0" value={roll} onChange={event => enter(event.target.value)} /></label>
     <label>Ajuste (+ bônus ou − resistência) <input type="number" placeholder="0" value={manual} onChange={event => adjust(event.target.value)} /></label>
     {!!fixed && <span>Arma {fixed>0?"+":""}{fixed}</span>}
-    {weapon?.extras?.map(([source, value]) => <span key={source}>{source} +{value}</span>)}
+    {extras.map(([source, value]) => <span key={source}>{source} +{value}</span>)}
     <output>{valid ? total + " de dano" : "Informe os dados"}</output>
     <button type="button" disabled={!!block || !target || !valid || !total || combat.logBusy} onClick={apply}>Aplicar dano</button>
     <small>{ritual ? "Conjure primeiro. Use este campo só para dano, sem gastar PE outra vez. A cura fica no ritual." : "Se errou, encerre o turno sem aplicar dano."} Role os dados extras na mesa. Inclua no ajuste somente valores que não aparecem acima.</small>
@@ -139,7 +162,7 @@ export default function TurnDock({ commandRequest, combat, view, manager, charac
   const ended = order.every(id => done.includes(id));
   const directing = manager && !own;
   const monster = directing && activeToken?.kind === "enemy";
-  const busy = combat.busy || combat.logBusy;
+  const busy = combat.busy || combat.logBusy || character?.turn?.busy;
   React.useEffect(()=>{ if (commandRequest && own) { collapse(false); setTab(""); } },[commandRequest,own]);
   if (!manager && !joined) return null;
   const c = character?.stats;

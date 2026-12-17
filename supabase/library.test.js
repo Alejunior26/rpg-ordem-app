@@ -368,6 +368,24 @@ it('applies a physical Cicatrização roll to the chosen sheet once', async () =
   const [healed] = await apply(0);
   expect(healed).toMatchObject({pv:'20',revision:1});
   expect(await apply(1)).toEqual([{pv:null,revision:null}]);
+  const log = text => as(a,"insert into asa_combat_log(mission_id,personagem,acao,rodada) values ($1,'Caster',$2,1)",[campaign,text]);
+  await db.query(`update characters set sheet_json='{"pvAtual":0,"health":{"condition":"dying","stabilizations":1}}' where id=$1`,[target]);
+  const aid=(n,test)=>log(`Usou Primeiros Socorros. [aid:${id(n)}:${caster}:${target}:${test}]`);
+  await aid(914,24);
+  expect((await apply(1))[0].pv).toBe('0');
+  await aid(915,25);
+  expect((await apply(2))[0].pv).toBe('1');
+  const spray=`Usou Cicatrizante. [aid:${id(916)}:${caster}:${target}:5]`;
+  await log(spray); await log(spray);
+  expect((await apply(3))[0].pv).toBe('6');
+  await log(`Conjurou Transfusão Vital (BASICO) em Target. [aid:${id(917)}:${caster}:${target}:2]`);
+  await log(`Usou Paramédico. [aid:${id(918)}:${caster}:${target}:3]`);
+  await log(`Conjurou Cicatrização (BASICO) em Target. [group:${id(919)}:${caster}:7:${target}]`);
+  expect((await apply(4))[0].pv).toBe('18');
+  await as(b,'select asa_set_character_introduction($1,$2,false)',[campaign,target]);
+  await log(`Usou Cicatrizante. [aid:${id(920)}:${caster}:${target}:6]`);
+  expect((await apply(5))[0].pv).toBe('20');
+  await expect(log(`Usou Cicatrizante. [aid:${id(921)}:${target}:${caster}:5]`)).rejects.toThrow(/invalid recovery source/);
 });
 
 it('registers a buff with the cast, commissions the target to choose the attribute, and ends scene effects only as master', async () => {
@@ -443,6 +461,8 @@ it('starts a scene with hidden enemies, skips bystanders and keeps enemy initiat
   const version=(await act(gm,'READ')).version;
   await expect(act(gm,'JOIN',{userId:'npc:fake',nome:'Fake'},version)).rejects.toThrow(/scene token/);
   const start=await act(gm,'START_SCENE',{sceneId:scene,excluded:[other]},version);
+  const move = (user,x) => as(user,'update asa_tabletop_tokens set x=$2 where character_id=$1 returning x',[hero,x]);
+  await expect(move(a,1)).rejects.toThrow(/Aguarde seu turno/);
   expect(start.participants).toHaveLength(2);
   const roll=await act(a,'ROLL_INITIATIVE',{characterId:hero,total:9},start.version);
   expect(roll.participants).toMatchObject([{nome:'Hero',initiative:9}]);
@@ -455,7 +475,20 @@ it('starts a scene with hidden enemies, skips bystanders and keeps enemy initiat
   await as(gm,"insert into asa_tabletop_monsters(token_id,sheet,hp) values($1,$2,20)",[enemy,{id:'spy',name:'Spy'}]);
   const damage=(v)=>as(a,'select * from asa_apply_turn_damage($1,$2,$3)',[mission,v,{characterId:hero,tokenId:enemy,amount:12,source:'Teste'}]);
   await expect(damage(view.version)).rejects.toThrow(/invalid turn/);
+  await expect(move(a,1)).rejects.toThrow(/Aguarde seu turno/);
+  expect(await move(gm,2)).toEqual([{x:2}]);
   const next=await act(gm,'TURN_DONE',{userId:monster,round:1},view.version);
+  const budget=async(op,ticket=null,state=null)=> (await as(a,
+    'select asa_turn_budget($1,$2,1,$6,$3,0,$4,$5) result',
+    [mission,hero,op,ticket,state,next.reset_at]))[0].result;
+  const reservation=await budget('acquire');
+  expect(reservation.ticket).toBeTruthy();
+  expect((await budget('acquire')).ticket).toBeNull();
+  await expect(budget('finish',hero,{})).rejects.toThrow(/invalid reservation/);
+  await budget('finish',reservation.ticket,{used:{standard:1}});
+  expect((await budget('finish',reservation.ticket,{used:{standard:1}})).revision).toBe(1);
+  expect(await budget('acquire')).toEqual({revision:1,state:{used:{standard:1}},ticket:null});
+  expect(await move(a,3)).toEqual([{x:3}]);
   await expect(damage(next.version)).rejects.toThrow(/invalid target/);
   await as(gm,'update asa_tabletop_tokens set visible=true where id=$1',[enemy]);
   const [hit]=await damage(next.version);

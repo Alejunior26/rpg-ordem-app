@@ -87,9 +87,23 @@ export function equipmentSkillFields(item) {
   ].filter(Boolean);
 }
 
+const twoHanded = new Set([
+  "Cajado", "Acha", "Gadanho", "Katana", "Marreta", "Montante", "Motosserra",
+  "Arco", "Besta", "Arco Composto", "Balestra", "Bazuca", "Lança-Chamas",
+]);
+
+export function requiredHands(item, training) {
+  if (item.nome === "Katana" && ["veterano", "expert"].includes(training)) return 1;
+  return item.firearmHands ?? (twoHanded.has(item.nome) ? 2 : 1);
+}
+
 export function handsUsed(inventory) {
+  return heldItems(inventory).length;
+}
+
+export function heldItems(inventory) {
   return inventory.filter(item => item.ritualHeld ||
-    (item.equipped && ["shield", "tool"].includes(equipmentSlot(item)?.slot))).length;
+    (item.equipped && ["shield", "tool"].includes(equipmentSlot(item)?.slot)));
 }
 
 export function gearBonuses(inventory) {
@@ -186,4 +200,15 @@ export function restRecovery(peLimit, rest) {
 
 export function recoverResource(current, max, amount) {
   return current + Math.max(0, Math.min(amount, max - current));
+}
+
+// A scene can activate Sangue Vivo only once, even after healing above half.
+export function livingBlood(previous, scene, round, hp, max, affinity) {
+  const cap = Math.floor(max/2);
+  const state = previous?.scene === scene ? previous : {scene,round:0};
+  if (state.ended || !scene) return {state,amount:0};
+  if (hp > cap) return {state:state.active ? {...state,ended:true} : state,amount:0};
+  const current = state.active ? state : {...state,active:true,round};
+  if (!round || current.round >= round) return {state:current,amount:0};
+  return {state:{...current,round},amount:Math.min(cap-hp,affinity ? 5 : 2)};
 }

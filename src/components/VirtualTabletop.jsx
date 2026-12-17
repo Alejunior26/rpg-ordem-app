@@ -155,6 +155,12 @@ export function TabletopView({
   const combatView = combat ? tabletopCombatView(combat.state, combat.logs, manager && !preview) : null;
   const activeToken = participantToken(combat?.state?.turn_done_by?.includes(combatView?.currentId) ? null : combatView?.current, scene, tokens, manager && !preview);
   const turnState = combat?.state;
+  const restrictMoves = !master && combatControls.combatTurnsEnabled !== false &&
+    Boolean(turnState?.initiative_session || turnState?.turn_order?.length);
+  const moveTokenId = !restrictMoves ? undefined :
+    combatView?.currentId === userId && character?.id && activeToken?.character_id === character.id &&
+    (!turnState.combat_scene || turnState.combat_scene === scene?.id) ? activeToken.id : null;
+  const canMove = token => canMoveToken(token, scene, userId, manager, preview, moveTokenId);
   const [initiativeRoll, setInitiativeRoll] = useState("");
   useEffect(() => setInitiativeRoll(""), [turnState?.initiative_session, character?.id]);
   const invited = !preview && turnState?.initiative_session && !turnState.turn_order.length &&
@@ -553,6 +559,7 @@ export function TabletopView({
                 busy={disabled}
                 tokenArtScale={tokenArtScale}
                 activeTokenId={activeToken?.id}
+                moveTokenId={moveTokenId}
                 enemyMarkers={enemyMarkers}
                 aimTargets={aiming ? ritualTargets : null}
                 onAim={value => setAim({ key: turnKey, value })}
@@ -565,7 +572,7 @@ export function TabletopView({
                 onInspect={inspectToken}
                 onMove={(token, pos) => {
                   const current = tokens.find(row => row.id === token.id);
-                  if (current && canMoveToken(current, scene, userId, manager, preview)) {
+                  if (current && canMove(current)) {
                     const save = () => table.updateToken(token, pos);
                     return character?.turn && current.character_id === character.id && current.owner_id === userId
                       ? character.turn.move(current, pos, save) : save();
@@ -596,7 +603,7 @@ export function TabletopView({
               userId={userId} character={character} activeToken={activeToken} inspect={inspectToken}
               controls={{...combatControls, manage: () => setCombatOpen(true)}} renderPanel={renderSession && (tab => combatControls.renderCharacterPanel(tab, ritualTargets, "turn"))}
               target={target} picking={aiming} pick={picking => setAim({ key: turnKey, picking })}
-              canMove={!!activeToken && canMoveToken(activeToken, scene, userId, manager, preview)}
+              canMove={!!activeToken && canMove(activeToken)}
               move={() => { setTool("move"); focusToken(activeToken); }} />}
               {!workspace && tools}
             <div className="vt-map-footer">
@@ -612,6 +619,7 @@ export function TabletopView({
                         ? "Arraste entre dois pontos para medir."
                         : !master && scene?.allow_player_moves === false
                           ? "Movimentação dos tokens reservada ao mestre."
+                          : moveTokenId === null ? "Aguarde seu turno para mover o token."
                           : "Roda: zoom · Arraste o fundo para mover o mapa. Arraste um token permitido para movê-lo."}
               </span>
               <span>

@@ -73,11 +73,11 @@ export function canSelectToken(token, userId, manager, preview = false) {
   return !preview && !token.deleted && (manager ||
     (Boolean(userId) && token.kind === "player" && token.owner_id === userId));
 }
-export function canMoveToken(token, scene, userId, manager, preview = false) {
+export function canMoveToken(token, scene, userId, manager, preview = false, moveTokenId) {
   return (
     canSelectToken(token, userId, manager, preview) &&
     (manager ||
-      (scene.allow_player_moves &&
+      ((moveTokenId === undefined || token.id === moveTokenId) && scene.allow_player_moves &&
         token.visible &&
         !tokenInFog(token, scene.fog)))
   );

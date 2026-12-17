@@ -12,7 +12,7 @@ const component = (elemento, id = 72) => ({ id, nome: 'Componentes Ritualístico
 vi.mock('./auth/AuthProvider', () => ({useAuth: () => ({user: fake.user, role: fake.role, loading: false, signOut: vi.fn()})}));
 vi.mock('./hooks/useTabletop', () => ({ useTabletop: () => ({ scenes: [scene], tokens: fake.tokens, images: {}, assets: [], room: {active_scene_id:'scene'}, loading: false, busy: false }) }));
 vi.mock('./lib/supabase', () => ({supabase: {
-  rpc: (...args) => fake.rpc(...args),
+  rpc: (...args) => args[0] === "asa_turn_budget" ? {data:{ticket:"test",revision:args[1].p_op==="finish"?1:0,state:args[1].p_state || {}}} : fake.rpc(...args),
   channel: (name) => { const ch = {name, handlers: [], on(event, config, handler) {this.handlers.push({event, config, handler}); return this;}, subscribe() {return this;} }; fake.channels.push(ch); return ch; },
   removeChannel: vi.fn(),
   from: (table) => {
@@ -459,9 +459,14 @@ it('shows revised monster actions and their conditions for an old saved encounte
   const legacy = { id: 'maestro', actions: [{ name: 'Fechar o Palco', type: 'Completa', text: 'Texto antigo: convoca 1 Portador em 1d3 rodadas.' }] };
   fake.state.participants = [{ userId: 'monster:maestro:legacy', nome: 'Maestro em cena', kind: 'monster', monsterId: 'maestro', monster: legacy }];
   const before = JSON.stringify(fake.state.participants);
-  await openTable();
-  await waitFor(()=>expect(screen.queryByText(/Texto antigo:/)).toBeNull());
-  const button = screen.getByRole('button', { name: 'Usar Fechar o Palco de Maestro em cena' });
+  render(<App/>);
+  fireEvent.click(screen.getByRole('button',{name:'Campanhas'}));
+  fireEvent.click(await screen.findByRole('button',{name:'Acessar Missão de teste'}));
+  fireEvent.click(await screen.findByRole('button',{name:'Abrir mesa como mestre'}));
+  fireEvent.click(within(screen.getByRole('navigation',{name:'Abas do mestre'})).getByRole('button',{name:'Mesa virtual'}));
+  fireEvent.click(await screen.findByRole('button',{name:'Abrir combate'}));
+  const button = await screen.findByRole('button', { name: 'Usar Fechar o Palco de Maestro em cena' });
+  expect(screen.queryByText(/Texto antigo:/)).toBeNull();
   const card = button.closest('.combat-monster-action');
   expect(card.textContent).toContain('Não causa dano, não atordoa e não convoca Portadores');
   expect(card.textContent).toContain('Tecnologia DT 20');
@@ -2244,4 +2249,84 @@ it('restores 1 PV after successful first aid and increases DT on the next fall',
   expect(screen.queryByText(/Inconsciente a 0 PV/)).toBeNull();
   fireEvent.click(screen.getByRole('button', {name: 'Reduzir 1 de PV'}));
   await screen.findByText(/Primeiros Socorros · Medicina DT 25/);
+});
+
+it('transfers only available PV to another sheet after a successful cast',async()=>{
+  const target='00000000-0000-4000-8000-000000000097';
+  const rpc=fake.rpc.getMockImplementation();
+  fake.rpc.mockImplementation((name,args)=>name==='asa_campaign_spell_targets'?Promise.resolve({data:[{id:target,name:'Dani'}]}):rpc(name,args));
+  fake.combatTurns=false;
+  fake.sheet={nex:30,classe:'Ocultista',pvAtual:7,peAtual:10,rituaisSelecionados:['Transfusão Vital'],inventario:[component('Sangue')]};
+  render(<App/>);
+  await screen.findByRole('heading',{name:'Agent A'});
+  fireEvent.click(screen.getByText('Abrir ficha'));
+  fireEvent.click(await screen.findByRole('button',{name:'Habilidades, Poderes e Rituais'}));
+  await screen.findByRole('option',{name:'Dani'});
+  fireEvent.change(screen.getByLabelText('Alvo do ritual'),{target:{value:target}});
+  const cast=screen.getByRole('button',{name:'Conjurar Transfusão Vital'});
+  const input=screen.getByLabelText(/PV a transferir/);
+  fireEvent.change(input,{target:{value:'7'}});
+  expect(cast.disabled).toBe(true);
+  fireEvent.change(input,{target:{value:'6'}});
+  expect(cast.disabled).toBe(false);
+  fireEvent.click(cast);
+  await waitFor(()=>expect(fake.logs[0]?.acao).toContain(':'+target+':6]'));
+  await waitFor(()=>expect(fake.rpc.mock.calls.some(([name,args])=>name==='asa_save_character'&&args.p_sheet.pvAtual===1)).toBe(true),{timeout:3000});
+});
+it('consumes a spray once and adds the fixed two PV',async()=>{
+  fake.combatTurns=false;
+  fake.sheet={nex:30,classe:'Combatente',pvAtual:2,inventario:[{nome:'Cicatrizante',id:88,grupo:'Equipamento Geral',espacos:1,cat:1}]};
+  render(<App/>);
+  await screen.findByRole('heading',{name:'Agent A'});
+  fireEvent.click(screen.getByText('Abrir ficha'));
+  fireEvent.click(await screen.findByRole('button',{name:'Inventário'}));
+  fireEvent.click(await screen.findByText('Usar Cicatrizante'));
+  fireEvent.change(screen.getByLabelText('Quem recebe o cicatrizante'),{target:{value:'self'}});
+  fireEvent.change(screen.getByLabelText('Resultado de 2d8'),{target:{value:'7'}});
+  fireEvent.click(screen.getByText('Registrar Cicatrizante'));
+  await waitFor(()=>expect(fake.rpc.mock.calls.some(([name,args])=>name==='asa_save_character'&&args.p_sheet.pvAtual===11&&!args.p_sheet.inventario.length)).toBe(true),{timeout:3000});
+});
+
+it.each([true,false])('sends first aid with the correct Medicine kit modifier (kit %s)',async kit=>{
+  const target='00000000-0000-4000-8000-000000000097';
+  const rpc=fake.rpc.getMockImplementation();
+  fake.rpc.mockImplementation((name,args)=>name==='asa_campaign_spell_targets'?Promise.resolve({data:[{id:target,name:'Dani'}]}):rpc(name,args));
+  fake.combatTurns=false;
+  fake.sheet={nex:30,classe:'Combatente',inventario:kit?[{id:92,nome:'Kit de Perícia',kitSkill:'Medicina',cat:0,espacos:1}]:[]};
+  render(<App/>);
+  await screen.findByRole('heading',{name:'Agent A'});
+  fireEvent.click(screen.getByText('Abrir ficha'));
+  await screen.findByTitle('Inventário');
+  const skills=screen.queryByTitle('Perícias');
+  fireEvent.click(skills || screen.getByRole('button',{name:'Ver detalhado'}));
+  const panel=await screen.findByText('Usar Primeiros Socorros');
+  fireEvent.click(panel);
+  const form=within(panel.parentElement);
+  await form.findByRole('option',{name:'Dani'});
+  fireEvent.change(form.getByLabelText('Aliado'),{target:{value:target}});
+  fireEvent.change(form.getByLabelText('Total de Medicina'),{target:{value:'24'}});
+  fireEvent.click(form.getByText('Registrar Primeiros Socorros'));
+  await waitFor(()=>expect(fake.logs[0]?.acao).toContain(':'+target+':'+(kit?24:19)+']'));
+});
+
+it('Paramédico queues a 3d10 ally heal for 3 PE without consuming the kit',async()=>{
+  const target='00000000-0000-4000-8000-000000000097';
+  const rpc=fake.rpc.getMockImplementation();
+  fake.rpc.mockImplementation((name,args)=>name==='asa_campaign_spell_targets'?Promise.resolve({data:[{id:target,name:'Dani'}]}):rpc(name,args));
+  fake.combatTurns=false;
+  fake.sheet={nex:40,classe:'Especialista',trilha:'Médico de Campo',peAtual:10,inventario:[{id:92,nome:'Kit de Perícia',kitSkill:'Medicina',cat:0,espacos:1}]};
+  render(<App/>);
+  await screen.findByRole('heading',{name:'Agent A'});
+  fireEvent.click(screen.getByText('Abrir ficha'));
+  fireEvent.click(await screen.findByRole('button',{name:'Habilidades, Poderes e Rituais'}));
+  const panel=await screen.findByText('Usar Paramédico');
+  fireEvent.click(panel);
+  const form=within(panel.parentElement);
+  await form.findByRole('option',{name:'Dani'});
+  fireEvent.change(form.getByLabelText('Quem recebe a cura'),{target:{value:target}});
+  fireEvent.change(form.getByLabelText('Dados de cura (d10)'),{target:{value:'3'}});
+  fireEvent.change(form.getByLabelText('Resultado de cura rolado na mesa'),{target:{value:'17'}});
+  fireEvent.click(form.getByText('Registrar Paramédico · 3 PE'));
+  await waitFor(()=>expect(fake.logs[0]?.acao).toContain(':'+target+':17]'));
+  await waitFor(()=>expect(fake.rpc.mock.calls.some(([name,args])=>name==='asa_save_character'&&args.p_sheet.peAtual===7&&args.p_sheet.inventario[0]?.kitSkill==='Medicina')).toBe(true),{timeout:3000});
 });

@@ -1,6 +1,9 @@
 import React from "react";
 import {it, expect, vi, afterEach} from "vitest";
-import {fireEvent, screen, render, waitFor, cleanup} from "@testing-library/react";
+import {itemsCatalog} from "../data/gameData";
+import {heldItems, requiredHands, livingBlood} from "../domain/characterPlay";
+import {ritualDealsDamage} from "../domain/ritualDamage";
+import {renderHook, act, fireEvent, screen, render, waitFor, cleanup} from "@testing-library/react";
 import {useTurnActions} from "../hooks/useTurnActions";
 import {budget, plan, walk, execution} from "../domain/turnActions";
 import TurnDock from "./TurnDock";
@@ -29,13 +32,13 @@ it("keeps haste out of spells and honors opening bonuses and execution changes",
   expect(execution({execucao:"padrão"},"basico",{quickened:true})).toBe("livre");
 });
 
-function Fixture({action,pay,round=1,error=""}) {
+function Fixture({action,pay,round=1,error="",weapons=[],held=[],stowItem}) {
   const turn = useTurnActions({scene:"test",id:"test",round,own:true,abilities:[],effects:[],speed:9});
   return <TurnDock combat={{state:{turn_order:["me"]},action}} userId="me"
     view={{currentId:"me",participants:[{userId:"me",characterId:"test"}]}}
-    character={{id:"test",name:"Teste",turn:{...turn,options:[],pay,special:2,errorFor:()=>error}}}
+    character={{id:"test",name:"Teste",weapons,turn:{...turn,held,stowItem,options:[],pay,special:2,errorFor:()=>error}}}
     target={{value:"enemy:abc",label:"Alvo"}} controls={{}} pick={()=>{}}
-    renderPanel={()=> <button onClick={()=>turn.cast({nome:"Teste",desc:"causa dano"},"basico",{}).confirm(3,"enemy:abc")}>Conjurar</button>}/>;
+    renderPanel={()=> <button onClick={()=>turn.cast({nome:"Eletrocussão",desc:"causa dano"},"basico",{}).confirm(3,"enemy:abc")}>Conjurar</button>}/>;
 }
 
 it("checks PE before attack and keeps the paid bonus through a failed damage request",async()=>{
@@ -87,4 +90,86 @@ it("keeps the agent portrait and resources visible in action menus and while wai
   expect(screen.queryByText("Atacar")).toBeNull();
   fireEvent.click(screen.getByRole("button",{name:"Ajustar recursos de Delegado"}));
   expect(screen.getByText("Conteúdo de status")).toBeTruthy();
+});
+
+it("uses explicit hand requirements and lists each held object only once",()=>{
+  expect(requiredHands({nome:"Katana",espacos:1},"treinado")).toBe(2);
+  expect(requiredHands({nome:"Katana",espacos:2},"veterano")).toBe(1);
+  expect(requiredHands({...itemsCatalog.find(x=>x.nome==="Fuzil de Assalto"),espacos:1})).toBe(2);
+  expect(requiredHands(itemsCatalog.find(x=>x.nome==="Arcabuz dos Moretti"))).toBe(1);
+  expect(requiredHands({nome:"Faca",espacos:2})).toBe(1);
+  const held = [{nome:"Escudo",equipped:true},{nome:"Utensílio",ritualHeld:true,equipped:true}];
+  expect(heldItems([...held,{nome:"Escudo"},{nome:"Proteção Leve",equipped:true}])).toEqual(held);
+});
+
+it("only enables ritual damage for the selected effect",()=>{
+  for (const name of ["Tela de Ruído","Amaldiçoar Arma","Forma Monstruosa","Ódio Incontrolável","Dissipar Ritual","Proteção contra Rituais"])
+    expect(ritualDealsDamage(name,"verdadeiro")).toBe(false);
+  expect(ritualDealsDamage("Invadir Mente","basico","Ligação Telepática")).toBe(false);
+  expect(ritualDealsDamage("Invadir Mente","basico","Rajada Mental")).toBe(true);
+  expect(ritualDealsDamage("Perturbação","basico","Sofra")).toBe(false);
+  expect(ritualDealsDamage("Perturbação","discente","Sofra")).toBe(true);
+  expect(ritualDealsDamage("Tecer Ilusão","discente")).toBe(false);
+  expect(ritualDealsDamage("Tecer Ilusão","verdadeiro")).toBe(true);
+});
+
+it("refuses stale actions before side effects and restores remaining movement",async()=>{
+  let state={}, revision=0;
+  const client={rpc:async(_,p)=>{
+    if(p.p_op==="finish"){state=p.p_state;revision++;}
+    return {data:{revision,state,ticket:p.p_op==="acquire" && p.p_revision===revision ? "ok":null}};
+  }};
+  const open=()=>renderHook(()=>useTurnActions({client,missionId:"m",resetAt:"t",scene:"m:t",id:"test",round:1,own:true,abilities:[],effects:[],speed:9})).result;
+  const a=open(), b=open();
+  await waitFor(()=>expect(b.current.state.remote).toBe(true));
+  const save=vi.fn().mockResolvedValue(true);
+  const move=tab=>tab.current.move({x:0,y:0},{x:2,y:0},save);
+  await act(async()=>{await move(a);});
+  await act(async()=>{await move(b);});
+  expect(save).toHaveBeenCalledTimes(1);
+  expect(b.current.state.remaining).toBe(6);
+  await act(async()=>{await b.current.commit({used:b.current.check("padrão").used},"ok");});
+  const hit=vi.fn();
+  await act(async()=>{await a.current.run(hit);});
+  expect(hit).not.toHaveBeenCalled();
+  expect(a.current.available.standard).toBe(0);
+});
+
+it("identifies a blocking item and offers to stow it in the attack panel",()=>{
+  const item = {id:2,nome:"Escudo"};
+  const stow = vi.fn();
+  render(<Fixture held={[item]} stowItem={stow} weapons={[{id:"1",name:"Cajado",handError:"Mãos insuficientes"}]}/>);
+  fireEvent.click(screen.getByText("Atacar"));
+  fireEvent.change(screen.getByLabelText("Ataque"),{target:{value:"1"}});
+  fireEvent.change(screen.getByLabelText("Soma dos dados físicos"),{target:{value:"7"}});
+  expect(screen.getByText("Aplicar dano").disabled).toBe(true);
+  fireEvent.click(screen.getByText("Guardar Escudo · 1 movimento"));
+  expect(stow).toHaveBeenCalledWith(item);
+});
+
+it("applies unarmed attribute and knuckles once, without subtracting the attack penalty from damage",async()=>{
+  const action=vi.fn().mockResolvedValue(true);
+  render(<Fixture action={action} weapons={[{id:"unarmed",name:"Ataque desarmado",melee:true,formula:"1d6",
+    unarmed:{strength:1,agility:3,martial:true,knuckles:true},extras:[["Mão Pesada",2]]}]}/>);
+  fireEvent.click(screen.getByText("Atacar"));
+  fireEvent.change(screen.getByLabelText("Ataque"),{target:{value:"unarmed"}});
+  fireEvent.change(screen.getByLabelText("Soma dos dados físicos"),{target:{value:"4"}});
+  expect(screen.getByText("7 de dano")).toBeTruthy();
+  fireEvent.click(screen.getByLabelText(/usar AGI/));
+  fireEvent.click(screen.getByLabelText(/Usar soqueira/));
+  fireEvent.click(screen.getByText("Aplicar dano"));
+  await waitFor(()=>expect(action).toHaveBeenCalledWith("DAMAGE",expect.objectContaining({amount:10,source:"Ataque desarmado · letal"})));
+});
+
+it("Sangue Vivo heals only at turn start, stops above half and resets in a new scene",()=>{
+  const first=livingBlood(null,"a",1,3,21,false);
+  expect(first.amount).toBe(0);
+  const second=livingBlood(first.state,"a",2,3,21,false);
+  expect(second.amount).toBe(2);
+  expect(livingBlood(second.state,"a",2,3,21,false).amount).toBe(0);
+  expect(livingBlood(second.state,"a",3,8,21,true).amount).toBe(2);
+  const end=livingBlood(second.state,"a",2,12,21,true);
+  expect(livingBlood(end.state,"a",3,4,21,true).amount).toBe(0);
+  const next=livingBlood(end.state,"b",0,4,21,true);
+  expect(livingBlood(next.state,"b",1,4,21,true).amount).toBe(5);
 });

@@ -8,6 +8,7 @@ export function execution(ritual, form, context, choice) {
 
 export const abilityActions = {
   "Emissor de Pulsos Paranormais": "completa",
+  "Frasco de Vitalidade":"padrão", "Primeiros Socorros":"padrão", Cicatrizante:"padrão", "Frasco de Lodo":"padrão", Regenerativa:"movimento", "Toque de Hemofagia":"padrão",
   "Paramédico": "padrão", "Equipe de Trauma": "padrão", Estrategista: "padrão",
   "Reanimação": "completa", "Eloquência": "completa", "Discurso Motivador": "padrão",
   "Remendão": "completa", Improvisar: "completa", "Preparado para Tudo": "movimento",
