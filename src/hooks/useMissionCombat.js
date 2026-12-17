@@ -4,7 +4,7 @@ import { supabase } from '../lib/supabase';
 const PAGE = 100;
 const mergeLogs = (rows) => [...new Map(rows.map((row) => [row.id, row])).values()]
   .map(row => row.acao?.includes("[") ? {
-    ...row, acao: row.acao.replace(/ \[(?:cura|buff|borrow):[^\]]+\]/g, ""),
+    ...row, acao: row.acao.replace(/ \[(?:cura|aid|group|buff|borrow):[^\]]+\]/g, ""),
   } : row)
   .sort((a, b) => Number(b.id) - Number(a.id));
 const empty = { state: null, logs: [], error: '', busy: false, logBusy: false, historyBusy: false, hasMoreLogs: false };

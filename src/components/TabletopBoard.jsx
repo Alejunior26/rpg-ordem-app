@@ -24,6 +24,7 @@ function BoardContent({
   busy = false,
   selectedId,
   activeTokenId,
+  moveTokenId,
   enemyMarkers = {},
   aimTargets, onAim,
   tokenArtScale = 2.5,
@@ -134,7 +135,7 @@ function BoardContent({
       if (!end) return;
       if (g.type === "token") {
         const current = tokens.find(token => token.id === g.token.id);
-        if (!current || !canMoveToken(current, scene, userId, manager, preview)) return;
+        if (!current || !canMoveToken(current, scene, userId, manager, preview, moveTokenId)) return;
         const next = snapPosition(
           end.x - g.offset.x + 0.5,
           end.y - g.offset.y + 0.5,
@@ -174,7 +175,7 @@ function BoardContent({
       !direction ||
       busy ||
       tool !== "move" ||
-      !canMoveToken(token, scene, userId, manager, preview)
+      !canMoveToken(token, scene, userId, manager, preview, moveTokenId)
     )
       return;
     event.preventDefault();
@@ -316,7 +317,7 @@ function BoardContent({
       {shown.map((token) => {
         const p = draft?.id === token.id ? draft : token,
           selectable = canSelectToken(token, userId, manager, preview),
-          movable = canMoveToken(token, scene, userId, manager, preview),
+          movable = canMoveToken(token, scene, userId, manager, preview, moveTokenId),
           image = (token.kind === "player" && safePortrait(token.asa_tabletop_player_art?.portrait)) ||
             images[token.image_path] || token.image_url;
         const selected = selectable && selectedId === token.id;

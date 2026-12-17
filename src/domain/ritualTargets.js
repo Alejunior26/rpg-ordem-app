@@ -103,11 +103,11 @@ export function configuredRitualTarget(ritual, form, mode) {
     case "Transfigurar Terra":
       return scene("Área ou material a transfigurar");
     case "Transfusão Vital":
-      return { ...creature, buffAllies: true };
+      return { ...creature, buffAllies: true, personOnly:"ally" };
     case "Controle Mental":
       return { ...creature, max: trueForm ? 10 : advanced ? 5 : 1 };
     case "Cicatrização":
-      return { ...creature, max: trueForm ? 8 : 1, defaultSelf: true };
+      return { ...creature, buffAllies:true, max: trueForm ? 8 : 1, defaultSelf: true };
     case "Desacelerar Impacto":
       return { ...ritualItemTarget(ritual, form), max: trueForm ? 100 : 10, itemSpaces: trueForm ? 100 : 10,
         onlyItemsTogether: !trueForm };

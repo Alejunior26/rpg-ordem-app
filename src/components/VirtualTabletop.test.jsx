@@ -290,6 +290,24 @@ it("uses the master-only movement flag for the displayed scene while keeping the
   expect(within(screen.getByRole("application")).queryByRole("button", { name: /Portador oculto/ })).toBeNull();
 });
 
+it("locks movement during initiative, other turns and after finishing, then releases exploration", () => {
+  const token = {...secret, scene_id:live.id, name:"Agente", kind:"player", owner_id:"p", character_id:"c", visible:true};
+  const table = fixture({tokens:[token]});
+  const state = {rodada:1,turn_index:0,turn_order:["p","master"],turn_done_by:[],
+    participants:[{kind:"player",userId:"p",characterId:"c",nome:"Agente"}]};
+  const show = patch => <TabletopView userId="p" missionId="mission" table={table} character={{id:"c"}}
+    combat={{state:{...state,...patch},logs:[]}} />;
+  const {rerender} = render(show({turn_index:1}));
+  const move = () => fireEvent.keyDown(within(screen.getByRole("application")).getByRole("button",{name:/^Agente/}),{key:"ArrowRight"});
+  move();
+  rerender(show({turn_order:[],initiative_session:"new"})); move();
+  rerender(show({turn_done_by:["p"]})); move();
+  expect(table.updateToken).not.toHaveBeenCalled();
+  rerender(show({})); move();
+  rerender(show({turn_order:[],participants:[]})); move();
+  expect(table.updateToken).toHaveBeenCalledTimes(2);
+});
+
 it("opens turn commands only for the active sheet and targets visible enemies without inspecting them", async () => {
   const action = vi.fn().mockResolvedValue(true);
   const finish = vi.fn();

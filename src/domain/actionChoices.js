@@ -33,8 +33,11 @@ export const abilityChoices = {
   "Ataque Extra": { cost: 2, fields: [weapon, enemy] },
   "Ataque Furtivo": { cost: 1, fields: [weapon, enemy] },
   Assassinar: { cost: 3, fields: [enemy, pick("Efeito em caso de falha na resistência", ["Inconsciente", "Morrendo"])] },
+  "Primeiros Socorros": { note:"Aliado adjacente morrendo. Informe o total de Medicina antes da penalidade por falta de kit. DT 20, +5 por estabilização na cena.",
+    fields:[ally,{label:"Total de Medicina",kind:"number",minimum:0,maximum:150}] },
+  Regenerativa: {cost:1,fields:[{label:"Resultado de 1d12",kind:"number",minimum:1,maximum:12}]},
   Paramédico: {
-    note: "Informe o resultado dos dados da mesa. Para outro personagem, confirme os PV com quem controla a ficha.",
+    note: "Informe o resultado dos dados da mesa. Escolha você ou um aliado adjacente. Requer kit de Medicina.",
     cost: ({ choices }) => Number(choices[1][0] || 2),
     fields: ({ nex, draft }) => {
       const dice = Number(draft["Dados de cura (d10)"]?.[0] || 2);
@@ -91,7 +94,7 @@ export const inventoryActionChoices = {
   "Emissor de Pulsos Paranormais": { cost: 1, fields: [pick("Elemento do pulso", AFFINITY_ELEMENTS)] },
   Algemas: { fields: [person] },
   Arpéu: { fields: [area] },
-  Cicatrizante: { fields: [rename({ ...ally, kind: "selfOrAlly" }, "Quem recebe o cicatrizante")] },
+  Cicatrizante: { fields: [rename({ ...ally, kind: "selfOrAlly" }, "Quem recebe o cicatrizante"), {label:"Resultado de 2d8",kind:"number",minimum:2,maximum:16}] },
   "Granada de Atordoamento": { fields: [area] },
   "Granada de Fragmentação": { fields: [area] },
   "Granada de Fumaça": { fields: [area] },
@@ -111,7 +114,13 @@ export const inventoryActionChoices = {
   "Amarras Mortais": { cost: 2, fields: [person] },
   "Anéis do Elo Mental": { binding: true, fields: [rename(person, "Pessoa com o outro anel")] },
   Coletora: { fields: [rename(person, "Alvo morrendo")] },
-  "Frasco de Lodo": { fields: [rename({ ...ally, kind: "selfOrAlly" }, "Quem recebe o conteúdo")] },
+  "Frasco de Vitalidade": {fields:[]},
+  "Frasco de Lodo": { fields: ({draft})=>{
+    const recent = draft["Ferimento"]?.[0] === "Até uma rodada";
+    return [rename({...ally,kind:"selfOrAlly"},"Quem recebe o conteúdo"),
+      pick("Ferimento",["Até uma rodada","Antigo · par","Antigo · ímpar"]),
+      {label:recent?"Resultado de 6d8":"Resultado de 3d8",kind:"number",minimum:recent?6:3,maximum:recent?48:24}];
+  } },
   "Jaqueta de Veríssimo": { cost: 2, reaction: true, fields: [rename(ally, "Aliado protegido")] },
   "Máscara das Pessoas nas Sombras": { cost: 2, fields: [rename(area, "Sombra de destino")] },
   "Munição Jurada": { binding: true, fields: [rename(person, "Alvo da munição")] },

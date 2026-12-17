@@ -35,14 +35,15 @@ export default function ActionChoices({ name, rule, context, optionsFor, onUse, 
       const effect = entries.filter(({ names }) => names.length)
         .map(({ field, names }) => `${field.label}: ${names.join(", ")}`).join(" · ");
       if (await onUse(name, cost, effect, rule.reaction, Object.fromEntries(entries.map(({ field, selected }) => [field.label, selected])))) {
-        setMessage(rule.binding ? "Escolha salva." : "Uso registrado.");
+        if (rule.sheetOnly) setDraft({});
+        setMessage(rule.binding ? "Escolha salva." : name === "Primeiros Socorros" ? "Teste enviado. A ficha do aliado verifica a DT da cena ao sincronizar." : "Uso registrado.");
       }
     }}>
       <div className="sheet-rule-fields">
         {entries.map(({ field, options, selected }) => {
           const { label, kind, max } = field;
           const external = selected.find(value => value.startsWith("scene:"));
-          const canNameTarget = ["ally", "selfOrAlly", "enemy", "person", "personOrItem", "item", "melee", "firearm", "weapon", "explosive", "anyRitual"].includes(kind);
+          const canNameTarget = !rule.sheetOnly && ["ally", "selfOrAlly", "enemy", "person", "personOrItem", "item", "melee", "firearm", "weapon", "explosive", "anyRitual"].includes(kind);
           if (field.fixed) return <small key={label}>{label} · {options[0]?.label || "Escolha a arma favorita no inventário"}</small>;
           if (kind === "text") return <label key={label}>{label}
             <input value={selected[0] || ""} maxLength={80} onChange={event => update(label, [event.target.value])} />
