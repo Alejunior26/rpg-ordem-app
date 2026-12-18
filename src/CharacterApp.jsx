@@ -1,5 +1,6 @@
 import TabletopCombatDialog from "./components/TabletopCombatDialog";
 import CampaignHome from "./components/CampaignHome";
+import { CampaignInvites, RedeemCampaignInvite } from "./components/CampaignInvites";
 import MasterCharacters from "./components/MasterCharacters";
 import "./components/MasterWorkspace.css";
 import { cleanupDeletedCampaignUploads } from "./services/campaignUploads";
@@ -610,7 +611,7 @@ function TabGlyph({ tab, active }) {
   );
 }
 
-export default function AppContent() {
+export default function AppContent({ campaignInvite = "", onCloseCampaignInvite } = {}) {
   const { signOut, role, user } = useAuth();
   const normalizedRole = normalizeRole(role);
   const isAdmin = normalizedRole === "admin";
@@ -1171,8 +1172,8 @@ export default function AppContent() {
     return data;
   }
 
-  async function loadRemoteCampaignData() {
-    setRemoteCharactersReady(false);
+  async function loadRemoteCampaignData({ keepCurrent = false } = {}) {
+    if (!keepCurrent) setRemoteCharactersReady(false);
     try {
       const [campaignResult, characterResult, roleResult] = await Promise.all([
         supabase.from("missions").select(campaignFieldsWithCombat).order("created_at", { ascending: true }),
@@ -1199,9 +1200,11 @@ export default function AppContent() {
       setRemoteCharactersReady(true);
       setCampaignError("");
       if (!saveQueue.hasPending()) setSyncStatus({ state: "saved", message: "Suas fichas estão sincronizadas." });
+      return true;
     } catch {
       setCampaignError("Não foi possível carregar suas campanhas e fichas. Confira a conexão e tente novamente.");
       setSyncStatus({ state: "error", message: "Carregamento não concluído." });
+      return false;
     }
   }
 
@@ -1331,7 +1334,7 @@ export default function AppContent() {
 
     setAdminCharacters(previous => previous.map(item => item.id === character.id ? { ...item, owner_id: nextOwnerId } : item));
     setTransferDestinations(previous => ({ ...previous, [character.id]: "" }));
-    setAdminNotice(`Ficha de ${character.name} transferida para ${destination.email || destination.nome_personagem || "a conta selecionada"}.`);
+    setAdminNotice(`Ficha de ${character.name} transferida para ${destination.email || "a conta selecionada"}.`);
     await loadAdminPanelData();
     if (character.owner_id === user.id || nextOwnerId === user.id) await loadRemoteCampaignData();
   }
@@ -1396,7 +1399,7 @@ export default function AppContent() {
     setAdminLoading(true);
     try {
       const [profiles, characters, members] = await Promise.all([
-        supabase.from("profiles").select("id, email, role, nome_personagem").order("email"),
+        supabase.from("profiles").select("id, email, role").order("email"),
         supabase.from("characters")
           .select("id, owner_id, name, mission_id, revision, nex:sheet_json->nex, classe:sheet_json->>classe, trilha:sheet_json->>trilha, power_details:sheet_json->powerDetails, powers:sheet_json->selectedPowers, paranormal_powers:sheet_json->selectedParanormalPowers, versatility:sheet_json->versatility")
           .order("updated_at", { ascending: false }),
@@ -3278,6 +3281,18 @@ export default function AppContent() {
     setMasterWorkspace(true);
   }
 
+  if (campaignInvite) {
+    return <RedeemCampaignInvite key={campaignInvite} token={campaignInvite}
+      characters={playerCharacters} ready={remoteCharactersReady} createCharacter={createRemoteCharacter}
+      beforeRedeem={() => saveQueue.flush()} onClose={onCloseCampaignInvite}
+      onJoined={async missionId => {
+        if (!(await loadRemoteCampaignData({ keepCurrent: true }))) throw new Error("Falha ao consultar a campanha");
+        setSelectedMission(missionId);
+        setHomeSection("campaigns");
+        onCloseCampaignInvite();
+      }} />;
+  }
+
   if (!preMissionReady && !inMasterWorkspace) {
     const administration = homeAdminOpen && canUseAdminPanel ? (
           <div style={styles.container}>
@@ -3314,9 +3329,6 @@ export default function AppContent() {
                   return (
                     <div key={profile.id} style={styles.summaryCard}>
                       <div style={{ color: "#fff", fontWeight: "bold", marginBottom: "6px" }}>
-                        {(profile.nome_personagem || profile.email || "Sem nome").toUpperCase()}
-                      </div>
-                      <div style={{ color: colors.muted, fontSize: "12px", marginBottom: "10px" }}>
                         {profile.email || profile.id}
                       </div>
                       {isAdmin && <label style={{ display: "grid", gap: "6px", marginBottom: "12px" }}>
@@ -3418,7 +3430,7 @@ export default function AppContent() {
                                       }}>
                                       <option value="">Selecione a conta de destino</option>
                                       {destinations.map(owner => (
-                                        <option key={owner.id} value={owner.id}>{owner.email || owner.nome_personagem || owner.id}</option>
+                                        <option key={owner.id} value={owner.id}>{owner.email || owner.id}</option>
                                       ))}
                                     </select>
                                   </label>
@@ -8229,11 +8241,14 @@ export default function AppContent() {
             renderCombatDirection={renderCombatDirection} workspace exitLabel="Voltar à campanha" onExitWorkspace={leave} />
         </React.Suspense>
       </main> : <main>
-        {masterTab === "characters" && <MasterCharacters key={selectedMission} missionId={selectedMission}
+        {masterTab === "characters" && <>
+          <CampaignInvites key={selectedMission} missionId={selectedMission} />
+          <MasterCharacters key={selectedMission} missionId={selectedMission}
           contentPack={contentPack} chromeScene={chromeScene}
           ritualScene={missionCombat.state?.reset_at} round={rodadaAtual} recentLogId={missionCombat.logs[0]?.id}
           combatScene={usesCombatTurns && turnOrder.length > 0 ? chromeScene : ""}
-          ownTurn={usesCombatTurns ? (currentActor && !turnDoneBy.includes(currentActor) ? currentActor : "") : undefined} />}
+          ownTurn={usesCombatTurns ? (currentActor && !turnDoneBy.includes(currentActor) ? currentActor : "") : undefined} />
+        </>}
         {masterTab === "materials" && <div className="master-content"><MissionLibrary key={selectedMission} missionId={selectedMission}
           missionName={selectedCampaign.name} manager contentPack={contentPack} /></div>}
         {masterTab === "bestiary" && <div className="master-content">{renderMissionBestiary()}</div>}
