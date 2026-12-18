@@ -88,7 +88,7 @@ export function readSheet(sheet, contentPack, detailed = false, combatScene = ""
       Math.max(buffs.allSkills, buffs.skills[skill.nome] || 0) +
       [...passive, ...(chrome ? chromeSkillBonuses(gear, skill.nome) : [])].reduce((total, effect) => total + effect.value, 0) -
       (penalized ? loadPenalty : 0);
-    return { ...skill, grade, bonus, swimmingBonus: skill.nome === "Atletismo" ? bonus - loadPenalty : undefined };
+    return { ...skill, grade, bonus };
   };
   const defenseSkills = ["Reflexos", "Fortitude", "Luta"].map(name =>
     describeSkill(skillsCatalog.find(skill => skill.nome === name)));
@@ -224,7 +224,6 @@ function CharacterDetails({ row, data, chromeScene, combatScene, ownTurn, saveCh
         <tbody>{data.skills.map(skill => <tr key={skill.nome}>
           <th scope="row">{skill.nome} <small>({skill.attr})</small></th>
           <td>{TRAINING_LABEL[skill.grade]}</td><td>{skill.bonus >= 0 ? "+" : ""}{skill.bonus}
-            {skill.swimmingBonus != null && <small> · Natação {skill.swimmingBonus >= 0 ? "+" : ""}{skill.swimmingBonus}</small>}
           </td>
         </tr>)}</tbody>
       </table>
