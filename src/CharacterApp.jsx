@@ -638,7 +638,6 @@ export default function AppContent({ campaignInvite = "", onCloseCampaignInvite 
   const [pvAtual, setPvAtual] = useState(STARTING_RESOURCES.pvAtual);
   const [peAtual, setPeAtual] = useState(STARTING_RESOURCES.peAtual);
   const [gear,setGear] = useState({installed:[], origin:"", chips:0});
-  const [swimming, setSwimming] = useState(false);
   const [chromeSkillContext, setChromeSkillContext] = useState({});
   const [chromeCheck, setChromeCheck] = useState({ skill: "", result: "" });
   const [{ current: sanAtual, permanentLoss: sanPermanentLoss, checks: paranormalChecks }, setSanity] =
@@ -1086,7 +1085,6 @@ export default function AppContent({ campaignInvite = "", onCloseCampaignInvite 
     if (typeof data.pvAtual === "number") setPvAtual(data.pvAtual);
     if (typeof data.peAtual === "number") setPeAtual(data.peAtual);
     setGear(normalizeChromeGear(data.gear));
-    setSwimming(false);
     setChromeSkillContext({});
     setChromeCheck({ skill: "", result: "" });
     setSanity({
@@ -2480,7 +2478,7 @@ export default function AppContent({ campaignInvite = "", onCloseCampaignInvite 
     const outros = skill?.outros || 0;
     const fromEquipment = equipment.skills[skillName] || 0;
     const ignorePenalty = skillName === "Furtividade" && equipment.ignoreStealthPenalty;
-    const sofreCarga = skillName === "Atletismo" ? swimming : !ignorePenalty && skillsCatalog.find(known => known.nome === skillName)?.carga;
+    const sofreCarga = !ignorePenalty && skillsCatalog.find(known => known.nome === skillName)?.carga;
     const armorPenalty = equipment.heavyArmor && sofreCarga ? 5 : 0;
     const loadPenalty = sobrecarregado && sofreCarga ? 5 : 0;
     const powerBonuses = passiveSkillBonuses(skillName, activeParanormalNames,
@@ -2519,8 +2517,6 @@ export default function AppContent({ campaignInvite = "", onCloseCampaignInvite 
         <option value="">Selecione a perícia</option>
         {available.map(entry => <option key={entry.nome}>{entry.nome}</option>)}
       </select></label>
-      {skill?.nome === "Atletismo" && <label><input type="checkbox" checked={swimming}
-        onChange={event => setSwimming(event.target.checked)} /> Natação (aplica carga)</label>}
       {context && <label><input type="checkbox" checked={Boolean(chromeSkillContext[skill.nome])}
         onChange={event => setChromeSkillContext(previous => ({ ...previous, [skill.nome]: event.target.checked }))} /> {context.context}</label>}
       {dice && <label>Resultado do d20 na mesa
@@ -2532,7 +2528,7 @@ export default function AppContent({ campaignInvite = "", onCloseCampaignInvite 
         if (!validRoll) return;
         const effects = chromeSkillBonuses(gear, skill.nome, chromeSkillContext[skill.nome]);
         const detail = effects.map(effect => `+${effect.value} ${effect.name}`).join(", ");
-        const result = `${skill.nome === "Atletismo" && swimming ? "Atletismo (Natação)" : skill.nome} · d20 informado ${chosen} ${stats.bonus < 0 ? "−" : "+"} ${Math.abs(stats.bonus)} = ${chosen + stats.bonus}${detail ? ` (${detail})` : ""}.`;
+        const result = `${skill.nome} · d20 informado ${chosen} ${stats.bonus < 0 ? "−" : "+"} ${Math.abs(stats.bonus)} = ${chosen + stats.bonus}${detail ? ` (${detail})` : ""}.`;
         const logged = await appendCombatLog([{ personagem: getActiveCharacterName(), acao: result, rodada: rodadaAtual }]);
         if (!logged.error) setChromeCheck(previous => previous.skill === skill.nome ? { skill: skill.nome, result } : previous);
       }}>Registrar resultado</button>
@@ -6402,12 +6398,8 @@ export default function AppContent({ campaignInvite = "", onCloseCampaignInvite 
                               </span>
                               <span>
                                 {skill.nome}
-                                {skill.carga || (skill.nome === "Atletismo" && swimming) ? "+" : ""}
+                                {skill.carga ? "+" : ""}
                                 {skill.trainedOnly ? "*" : ""}
-                                {skill.nome === "Atletismo" && <label style={{ display: "block" }}>
-                                  <input type="checkbox" checked={swimming} onChange={event => setSwimming(event.target.checked)} />
-                                  <small>Natação (aplica carga)</small>
-                                </label>}
                                 {contexts.map(effect => <label key={effect.name} title={effect.context} style={{ display: "block" }}>
                                   <input type="checkbox" checked={Boolean(chromeSkillContext[skill.nome])}
                                     onChange={event => setChromeSkillContext({ ...chromeSkillContext, [skill.nome]: event.target.checked })} />
