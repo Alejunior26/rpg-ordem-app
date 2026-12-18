@@ -173,3 +173,13 @@ it("Sangue Vivo heals only at turn start, stops above half and resets in a new s
   const next=livingBlood(end.state,"b",0,4,21,true);
   expect(livingBlood(next.state,"b",1,4,21,true).amount).toBe(5);
 });
+it("limits NPC damage to players in initiative",async()=>{
+ const action=vi.fn(async()=>true);
+ render(<TurnDock manager pick={vi.fn()} controls={{}} combat={{state:{turn_order:["npc","p"]},action}} activeToken={{id:"t",kind:"enemy",name:"Drone"}} view={{currentId:"npc",participants:[{userId:"p",characterId:"c",nome:"AMD"},{userId:"absent",characterId:"x",nome:"Ausente"}]}}/>);
+ fireEvent.click(screen.getByText("Atacar"));
+ expect(screen.queryByText("Ausente")).toBeNull();
+ fireEvent.change(screen.getByRole("combobox"),{target:{value:"c"}});
+ fireEvent.change(screen.getByRole("spinbutton"),{target:{value:"7"}});
+ fireEvent.click(screen.getByText("Aplicar dano"));
+ await waitFor(()=>expect(action).toHaveBeenCalledWith("NPC_DAMAGE",{tokenId:"t",characterId:"c",amount:7}));
+});

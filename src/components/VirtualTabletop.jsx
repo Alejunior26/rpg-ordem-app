@@ -138,10 +138,19 @@ export function TabletopView({
     canSelectToken(token, userId, manager, preview) && (master || tokenIsVisible(token, scene, tokens)));
   const visibleEnemies = tokens.filter(token => token.kind === "enemy" && tokenIsVisible(token, scene, tokens))
     .sort((left, right) => left.y - right.y || left.x - right.x || left.id.localeCompare(right.id));
+  const [targets,setTargets]=useState(null);
+  const battle=combat?.state;
+  const targetKey=JSON.stringify([missionId,scene?.id,battle?.reset_at,battle?.version,master,visibleEnemies.map(t=>t.id)]);
+  useEffect(()=>{
+    if(!battle?.initiative_session || master || !missionId || !supabase.rpc)return;
+    let active=true;
+    supabase.rpc("asa_visible_combat_targets",{p_mission_id:missionId}).then(({data,error})=>{if(active&&!error&&Array.isArray(data))setTargets({key:targetKey,ids:data})}).catch(()=>{});
+    return ()=>{active=false};
+  },[targetKey,battle?.initiative_session]);
   const ritualTargets = visibleEnemies.map((token, index) => ({
     value: `enemy:${token.id}`,
     label: master ? token.name : `Inimigo ${index + 1} · coluna ${token.x + 1}, linha ${token.y + 1}`,
-  }));
+  })).filter(t=>!battle?.initiative_session || (master ? battle.participants.some(p=>p.tokenId===t.value.slice(6)) : targets?.key===targetKey && targets.ids.includes(t.value.slice(6))));
   const renderSession = combatControls.renderCharacterPanel && (tab => ritualTargets.length
     ? combatControls.renderCharacterPanel(tab, ritualTargets) : combatControls.renderCharacterPanel(tab));
   const enemyMarkers = master ? {} : Object.fromEntries(visibleEnemies.map((token, index) => [token.id, index + 1]));

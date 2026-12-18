@@ -681,7 +681,7 @@ export default function AppContent() {
   const [selectedParanormalPowers, setSelectedParanormalPowers] = useState([]);
   const [nexPopup, setNexPopup] = useState(null);
 
-  const [aliadosCampanha, setAliadosCampanha] = useState([]);
+  const [campaignAllies, setAliadosCampanha] = useState([]);
 
   const [customBestiary, setCustomBestiary] = useState([]);
   const [customBestiaryReady, setCustomBestiaryReady] = useState("");
@@ -757,6 +757,10 @@ export default function AppContent() {
   const missionCombat = useMissionCombat(isUuid(selectedMission) ? selectedMission : null);
   const rodadaAtual = missionCombat.state?.rodada || 1;
   const combatParticipants = missionCombat.state?.participants || EMPTY_COMBAT_LIST;
+  const [attempt,setAttempt]=useState(null);
+  const confirmedCast=useRef(null);
+  const castKey=[selectedMission,selectedCharacterId,missionCombat.state?.reset_at,rodadaAtual,missionCombat.state?.turn_index].join("/");
+  useEffect(()=>setAttempt(null),[castKey]);
   const turnOrder = missionCombat.state?.turn_order || EMPTY_COMBAT_LIST;
   const endedCombat = combatHasEnded(missionCombat.state);
   const turnIndex = missionCombat.state?.turn_index || 0;
@@ -806,7 +810,7 @@ export default function AppContent() {
   const [ritualHealingRolls, setRitualHealingRolls] = useState({});
   const [ritualEffectDrafts, setRitualEffectDrafts] = useState({});
   const [quickenedRitualRound, setQuickenedRitualRound] = useState("");
-  const [ritualAllies, setRitualAllies] = useState([]);
+  const [allRitualAllies, setRitualAllies] = useState([]);
   const [localRitualEffects, setLocalRitualEffects] = useState([]);
   const [ritualDamageType, setRitualDamageType] = useState("balístico");
   const [applyingRitualDamage, setApplyingRitualDamage] = useState(false);
@@ -2074,6 +2078,9 @@ export default function AppContent() {
   const movementLocked = activeRitualEffects.some(({ rule }) => rule.movementLocked);
   const effectiveMovement = movementLocked ? 0 : Math.max(0, deslocamento + equipment.movement - (sobrecarregado ? 3 : 0));
   const usesCombatTurns = combatSettingsAvailable && Boolean(selectedCampaign) && combatTurnsEnabled;
+  const inBattle = ally => !missionCombat.state?.initiative_session && !turnOrder.length || combatParticipants.some(p=>String(p.characterId)===String(ally.id) && (!turnOrder.length || turnOrder.includes(p.userId)));
+  const aliadosCampanha = campaignAllies.filter(inBattle);
+  const ritualAllies = allRitualAllies.filter(inBattle);
   const tracksTurnEffort = usesCombatTurns && characterInMission && turnOrder.length > 0;
   const currentActor = turnOrder[turnIndex];
   const effortTurn = !currentActor || turnDoneBy.includes(currentActor) ? "waiting"
@@ -2137,14 +2144,14 @@ export default function AppContent() {
         const pending = await supabase.rpc("asa_pending_ritual_heal", { p_character_id: id });
         if (disposed || pending.data !== true || saveQueue.isSyncing(id)) return;
         let restored = 0, recoveredHealth;
-        const applyRecovery = current => Math.min(maxPVCalculado, current + restored);
+        const applyRecovery = current => Math.max(0,Math.min(maxPVCalculado, current + restored));
         const row = await saveQueue.transact(id, async revision => {
           const { data, error } = await supabase.rpc("asa_apply_ritual_heals", {
             p_character_id: id, p_revision: revision, p_max_pv: maxPVCalculado,
           });
           if (error || !data?.sheet_json) throw error || new Error("Cura processada em outra sessão.");
           recoveredHealth = data.sheet_json.health;
-          restored = Math.max(0, data.sheet_json.pvAtual - currentPv.current);
+          restored = data.sheet_json.pvAtual - currentPv.current;
           return data;
         }, snapshot => ({ ...snapshot, health: recoveredHealth || snapshot.health, pvAtual: applyRecovery(snapshot.pvAtual) }));
         if (row && !disposed && prevCharacterIdRef.current === id && (restored || recoveredHealth)) {
@@ -2349,7 +2356,7 @@ export default function AppContent() {
       if (melee && ritualBuffs.melee) extras.push(["Rituais ativos", ritualBuffs.melee]);
       if ((melee || item.grupo === "Armas de Disparo") && powers.has("Ninja Urbano")) extras.push(["Ninja Urbano", 2]);
       const hands = requiredHands(itemsByName.get(item.nome) || item, luta.currentTraining);
-      const handError = handsUsed(inventario) + hands > 2 ? `Libere espaço para empunhar este item (${hands} mão(s)).` : "";
+      const handError = handsUsed(inventario.filter(entry=>entry.id!==item.id)) + hands > 2 ? `${item.nome} precisa de ${hands} mão(s). Guarde o que ocupa suas mãos: ${heldItems(inventario).filter(entry=>entry.id!==item.id).map(entry=>entry.nome).join(", ")}.` : "";
       return { id: String(item.id), name: item.nome, formula: item.dano, melee, gun, extras, handError,
         extraDie: melee && powers.has("Golpe Pesado") };
     });
@@ -4024,6 +4031,25 @@ export default function AppContent() {
     );
   }
 
+  function prepareCast(ritual,form,context,execute) {
+    const {cost,element}=context;
+    const risk=context.source?.kind==="seal" ? ritual.custoBase+(ritual[form]?.custoExtra||0) : cost||ritual.custoBase;
+    setAttempt({key:castKey,name:ritual.nome,cost:risk,element,execute});
+  }
+  async function decideCast(result) {
+    if(!attempt||attempt.key!==castKey||confirmedCast.current)return;
+    const {cost,element,name,execute}=attempt;
+    const burn=result==="burn" ? findRitualComponent(element) : null;
+    if(result==="burn"&&!burn)return;
+    setAttempt(null);
+    if(result==="failure"||result==="extreme"){
+      setSanity(prev=>applyParanormalSanityLoss(prev,cost,Number(result==="extreme"),unscarredSanCap));
+      setParanormalNotice(name+" · falha, sem conjuração. −"+cost+" SAN"+(result==="extreme"?" e −1 SAN permanente":""));
+      return;
+    }
+    confirmedCast.current={burn};
+    try{await execute()}finally{confirmedCast.current=null}
+  }
   function registerParanormalCost(ritual, form, element, paidCost, source) {
     // A seal pays for the basic casting in PE, while still carrying the ritual's risk.
     const cost = source?.kind === "seal" ? ritual.custoBase + (ritual[form]?.custoExtra || 0) : paidCost;
@@ -4032,6 +4058,12 @@ export default function AppContent() {
       const permanentLoss = form === "verdadeiro" ? 3 : form === "discente" ? 2 : 1;
       setSanity(previous => applyParanormalSanityLoss(previous, cost, permanentLoss, unscarredSanCap));
       setParanormalNotice(`${ritual.nome} · Medo · −${cost} SAN e −${permanentLoss} SAN permanente.`);
+      return;
+    }
+    if(confirmedCast.current){
+      const {burn}=confirmedCast.current;
+      if(burn)setInventario(prev=>prev.filter(item=>item.id!==burn.id));
+      setParanormalNotice(ritual.nome+(burn?" · componente queimado":" · sucesso")+" · sem perda de SAN.");
       return;
     }
     const check = { id: crypto.randomUUID(), name: ritual.nome, cost, element };
@@ -4766,7 +4798,9 @@ export default function AppContent() {
   }
 
   function castItemRitual(...args) {
-    return turn.own ? turn.run(() => performItemRitual(...args)) : performItemRitual(...args);
+    const [item,ritual,form,,roll]=args;
+    const context=itemRitualContext(ritual,item);
+    return prepareCast(ritual,form,{...context,...itemRitualAvailability(item,ritual,form,context,roll)},()=>turn.own ? turn.run(() => performItemRitual(...args)) : performItemRitual(...args));
   }
   async function performItemRitual(item, ritual, form, target, roll = null, weapon = "", enemies, healing, clearHealingRoll, buff, draft) {
     if (castingRitual.current || missionCombat.busy || item.curseRitual !== ritual.nome) return;
@@ -4902,7 +4936,8 @@ export default function AppContent() {
   }
 
   function castRitual(...args) {
-    return turn.own ? turn.run(() => performRitual(...args)) : performRitual(...args);
+    const [ritual,form,context]=args;
+    return prepareCast(ritual,form,{...context,...ritualCastingRules(ritual,form,context)},()=>turn.own ? turn.run(() => performRitual(...args)) : performRitual(...args));
   }
   async function performRitual(ritual, form, context, target, weapon, enemies, healing, clearHealingRoll, buff, draft) {
     if (context.item) return performItemRitual(context.item, ritual, form, target, null, weapon, enemies, healing, clearHealingRoll, buff, draft);
@@ -8221,6 +8256,19 @@ export default function AppContent() {
 
   return (
     <div className={`with-sync campaign-background${tabletopMode ? " asa-tabletop-active" : ""}`} style={styles.body}>
+      {attempt && attempt.key===castKey && <dialog aria-labelledby="cast-confirm-title" ref={node=>{if(node&&!node.open){if(node.showModal)node.showModal();else node.open=true}}} onCancel={()=>setAttempt(null)}
+        style={{background:"#101520",color:"#eefaff",border:"1px solid #56819b",borderRadius:12,padding:20,maxWidth:"min(420px,90vw)"}}>
+        <strong id="cast-confirm-title">{attempt.name} · {attempt.element==="Medo"?"Custo de Medo":"Ocultismo DT "+(20+attempt.cost)}</strong>
+        <div style={{display:"grid",gap:10,marginTop:14}}>
+        <button type="button" style={styles.btnStep} onClick={()=>decideCast("success")}>{attempt.element==="Medo"?"Confirmar conjuração com perda de SAN":"Sucesso · conjurar"}</button>
+        {attempt.element!=="Medo"&&<>
+        <button type="button" style={styles.btnStep} onClick={()=>decideCast("failure")}>Falha por até 4 · −{attempt.cost} SAN</button>
+        <button type="button" style={styles.btnStep} onClick={()=>decideCast("extreme")}>Falha extrema · −{attempt.cost} SAN e −1 SAN permanente</button>
+        {findRitualComponent(attempt.element)&&<button type="button" style={styles.btnStep} onClick={()=>decideCast("burn")}>Queimar componente de {attempt.element} · conjurar</button>}
+        </>}
+        <button type="button" style={styles.btnStep} onClick={()=>setAttempt(null)}>Cancelar</button>
+        </div>
+      </dialog>}
       {!tabletopMode && <>
       <button
         onClick={signOut}

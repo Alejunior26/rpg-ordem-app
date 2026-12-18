@@ -71,6 +71,7 @@ export function useMissionCombat(missionId) {
       const scopeParams = { p_mission_id: missionId, p_expected_version: scope.state.version };
       const { data, error } = event === 'END'
         ? await supabase.rpc('asa_end_combat', scopeParams)
+        : event === 'NPC_DAMAGE' ? await supabase.rpc('asa_npc_damage', { ...scopeParams, p_payload:payload })
         : event === 'DAMAGE'
         ? await supabase.rpc('asa_apply_turn_damage', { ...scopeParams, p_payload: payload })
         : await supabase.rpc('asa_combat_action', { ...scopeParams, p_event: event, p_payload: payload });
