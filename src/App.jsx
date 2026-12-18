@@ -4,11 +4,31 @@ import LoginPage from "./LoginPage";
 import PasswordResetPage from "./PasswordResetPage";
 import { readRecoveryLink } from "./auth/recovery";
 import { colors } from "./data/theme";
+const inviteKey = "asa:campaign-invite";
 const AppContent = lazy(() => import("./CharacterApp"));
 
 export default function App() {
   const { user, loading, passwordRecovery, recoveryFailed, dismissPasswordRecovery } = useAuth();
   const [authFeedback, setAuthFeedback] = useState(null);
+  const [invite, setInvite] = useState(() => {
+    const candidate = new URLSearchParams(window.location.search).get("convite") ?? sessionStorage.getItem(inviteKey);
+    return /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(candidate ?? "") ? candidate : "";
+  });
+
+  useEffect(() => {
+    if (!invite) return;
+    sessionStorage.setItem(inviteKey, invite);
+    const url = new URL(window.location.href);
+    if (url.searchParams.has("convite")) {
+      url.searchParams.delete("convite");
+      window.history.replaceState(window.history.state, "", url);
+    }
+  }, [invite]);
+
+  function closeInvite() {
+    sessionStorage.removeItem(inviteKey);
+    setInvite("");
+  }
 
   useEffect(() => {
     if (readRecoveryLink(window.location.href)) return;
@@ -131,7 +151,7 @@ export default function App() {
 
   if (!user) return <LoginPage />;
 
-  return <Suspense fallback={<p role="status">Carregando sua campanha…</p>}><AppContent key={user.id} /></Suspense>;
+  return <Suspense fallback={<p role="status">Carregando sua campanha…</p>}><AppContent key={user.id} campaignInvite={invite} onCloseCampaignInvite={closeInvite} /></Suspense>;
 }
 
 

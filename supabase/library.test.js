@@ -496,3 +496,42 @@ it('starts a scene with hidden enemies, skips bystanders and keeps enemy initiat
   await expect(damage(next.version)).rejects.toThrow(/combat changed/);
   expect(await as(gm,'select hp from asa_tabletop_monsters where token_id=$1',[enemy])).toEqual([{hp:8}]);
 });
+it('redeems an expiring and revocable campaign invite for one owned sheet', async () => {
+  const [campaign] = await as(gm, "insert into missions(name) values('Invite campaign') returning id");
+  const [foreignCampaign] = await as(gm, "insert into missions(name) values('Other campaign') returning id");
+  await db.query("insert into asa_mission_members(mission_id,user_id) values($1,$2)", [foreignCampaign.id, a]);
+  const [sheet] = await as(a, "insert into characters(name) values('Available sheet') returning id");
+  const [otherSheet] = await as(b, "insert into characters(name) values('Other player sheet') returning id");
+  const [linkedSheet] = await as(a, "insert into characters(name,mission_id) values('Linked sheet',$1) returning id", [foreignCampaign.id]);
+  const manage = (user, action, token = null) => as(user, "select * from asa_manage_campaign_invites($1,$2,$3)", [campaign.id, action, token]);
+  const info = (user, token) => as(user, "select * from asa_campaign_invite_info($1)", [token]);
+  const redeem = (user, token, id) => as(user, "select asa_redeem_campaign_invite($1,$2) as mission_id", [token, id]);
+
+  await expect(manage(a, "create")).rejects.toThrow(/manager required/);
+  const [invite] = await manage(gm, "create");
+  const { rows: [duration] } = await db.query("select extract(epoch from expires_at - created_at)::int as seconds from asa_campaign_invites where token=$1", [invite.token]);
+  expect(duration.seconds).toBe(86400);
+  await expect(info(null, invite.token)).rejects.toThrow(/permission denied/);
+  await expect(as(a, "select token from asa_campaign_invites")).rejects.toThrow(/permission denied/);
+  expect(await info(a, invite.token)).toEqual([{ mission_id: campaign.id, mission_name: "Invite campaign", character_id: null }]);
+  await expect(redeem(a, invite.token, otherSheet.id)).rejects.toThrow(/own character/);
+  await expect(redeem(a, invite.token, linkedSheet.id)).rejects.toThrow(/already linked/);
+  expect(await redeem(a, invite.token, sheet.id)).toEqual([{ mission_id: campaign.id }]);
+  expect(await redeem(a, invite.token, sheet.id)).toEqual([{ mission_id: campaign.id }]);
+  await expect(redeem(b, invite.token, otherSheet.id)).rejects.toThrow(/invite unavailable/);
+  expect(await info(b, invite.token)).toEqual([]);
+  expect(await as(a, "select role from asa_mission_members where mission_id=$1", [campaign.id])).toEqual([{ role: "player" }]);
+  expect(await as(a, "select mission_id, revision from characters where id=$1", [sheet.id]))
+    .toEqual([{ mission_id: campaign.id, revision: 1 }]);
+
+  const [revoked] = await manage(gm, "create");
+  expect(await manage(gm, "revoke", revoked.token)).toEqual([]);
+  await expect(redeem(b, revoked.token, otherSheet.id)).rejects.toThrow(/invite unavailable/);
+  const [expired] = await manage(gm, "create");
+  await db.query("update asa_campaign_invites set expires_at=now()-interval '1 day' where token=$1", [expired.token]);
+  await expect(redeem(b, expired.token, otherSheet.id)).rejects.toThrow(/invite unavailable/);
+  expect(await manage(gm, "list")).toEqual([]);
+  await as(gm, "select asa_delete_campaign($1)", [campaign.id]);
+  await as(gm, "select asa_delete_campaign($1)", [foreignCampaign.id]);
+  await db.query("delete from characters where id = any($1::uuid[])", [[sheet.id, otherSheet.id, linkedSheet.id]]);
+});
