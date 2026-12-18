@@ -161,7 +161,10 @@ export default function TurnDock({ commandRequest, combat, view, manager, charac
   const own = joined && view.currentId === userId && !done.includes(userId);
   const ended = order.every(id => done.includes(id));
   const directing = manager && !own;
-  const monster = directing && activeToken?.kind === "enemy";
+  const monster = directing && ["enemy","npc"].includes(activeToken?.kind);
+  const [victim,chooseVictim]=useState("");
+  const [hit,setHit]=useState("");
+  const players=view.participants.filter(p=>p.characterId && order.includes(p.userId));
   const busy = combat.busy || combat.logBusy || character?.turn?.busy;
   React.useEffect(()=>{ if (commandRequest && own) { collapse(false); setTab(""); } },[commandRequest,own]);
   if (!manager && !joined) return null;
@@ -175,7 +178,7 @@ export default function TurnDock({ commandRequest, combat, view, manager, charac
     {expanded && tab && <div hidden={picking} className="turn-tray vt-session" key={tab}>
       <div className="turn-tray-title">
         <strong>{menu.find(x => x[0] === tab)?.[1]}</strong>
-        {(tab === "armas" || tab === "rituais") &&
+        {own && (tab === "armas" || tab === "rituais") &&
           <button type="button" onClick={() => pick(true)}>{target?.label || "Escolher alvo no mapa"}</button>}
         <button type="button" onClick={close}>Voltar ao mapa</button>
       </div>
@@ -188,10 +191,16 @@ export default function TurnDock({ commandRequest, combat, view, manager, charac
           {option.error && <small>{option.error}</small>}
         </div>)}
       {own && (tab === "armas" || (tab === "rituais" && target)) && <Damage key={tab} ritual={tab==="rituais"} combat={combat} character={character} weapons={tab==="armas" ? character.weapons || [] : []} target={target} />}
-      <Target.Provider value={target}>
+      {monster && tab==="armas" && <fieldset className="turn-damage" disabled={busy || spent["Padrão"]}>
+        <legend>Ataque de {activeToken.name}</legend>
+        <label>Alvo <select value={victim} onChange={e=>chooseVictim(e.target.value)}><option value="">Escolher jogador</option>{players.map(p=><option key={p.characterId} value={p.characterId}>{p.nome}</option>)}</select></label>
+        <label>Dano final após resistência <input type="number" min="1" max="9999" value={hit} onChange={e=>setHit(e.target.value)}/></label>
+        <button type="button" disabled={!players.some(p=>p.characterId===victim)||!/^[1-9]\d{0,3}$/.test(hit)} onClick={async()=>{if(await combat.action("NPC_DAMAGE",{tokenId:activeToken.id,characterId:victim,amount:Number(hit)})){mark(prev=>({...prev,"Padrão":true}));setHit("");}}}>Aplicar dano</button>
+      </fieldset>}
+      {!monster && <Target.Provider value={target}>
         {tab === "classe" && controls.turnEffortControls}
         <div className="vt-action-content">{renderPanel?.(tab)}</div>
-      </Target.Provider>
+      </Target.Provider>}
     </div>}
     <div className="turn-line">
       {joined && c && <AgentHud character={character} open={()=>{collapse(false);toggle("status");}}/>}
@@ -204,7 +213,7 @@ export default function TurnDock({ commandRequest, combat, view, manager, charac
           const {available,check,commit,busy} = character.turn;
           const action = check(label.toLowerCase());
           const count = i ? available.move : available.standard;
-          return <button key={label} type="button" disabled={busy || !count}
+          return <button key={label} type="button" aria-pressed={!count} disabled={busy || !count}
             title="Gastar ação resolvida verbalmente na mesa"
             aria-label={label+" "+count} data-short={i ? "Mov. "+count : "Padrão "+count}
             onClick={()=>commit({used:action.used},label + " usado na mesa")}>{label} {count}</button>;
@@ -225,6 +234,7 @@ export default function TurnDock({ commandRequest, combat, view, manager, charac
             aria-pressed={tab === key} onClick={() => toggle(key)}>{label}</button>)}
           {own && <button type="button" disabled={!canMove} title={!canMove ? "Movimento indisponível" : undefined}
             onClick={() => { close(); move(); }}>Mover token</button>}
+          {monster && !ended && <button type="button" onClick={()=>toggle("armas")}>Atacar</button>}
           {monster && <button type="button" onClick={() => inspect(activeToken)}>Ações e ficha da ameaça</button>}
           {directing && <button type="button" onClick={controls.manage}>Gerenciar combate</button>}
           {ended ? manager && <button className="turn-end" type="button" disabled={busy} onClick={controls.onAdvanceRound}>Próxima rodada</button>

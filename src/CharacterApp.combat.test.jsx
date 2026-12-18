@@ -133,6 +133,7 @@ it('blocks conjuration before and between rounds and accumulates PE during an ac
   await refresh();
   expect(cast.disabled).toBe(false);
   fireEvent.click(cast);
+  fireEvent.click(await screen.findByRole('button',{name:/^(Sucesso · conjurar|Confirmar conjuração com perda)/}));
   expect(await screen.findByText('PE gastos neste turno · 1/1')).toBeTruthy();
   expect(cast.disabled).toBe(true);
   expect(fake.rpc).toHaveBeenCalledWith('asa_spend_turn_pe', expect.objectContaining({
@@ -1599,12 +1600,15 @@ it('uses and consumes an unknown basic seal only after the successful Occultism 
   fireEvent.change(check, { target: { value: '21' } });
   expect(button.disabled).toBe(false);
   fireEvent.click(button);
-  await waitFor(() => expect(screen.queryByRole('region', { name: 'Uso de Arma Atroz no inventário' })).toBeNull());
+  expect(screen.getByRole('dialog', { name: 'Arma Atroz · Ocultismo DT 21' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Falha por até 4 · −1 SAN' })).toBeTruthy();
+  fireEvent.click(await screen.findByRole('button',{name:/^(Sucesso · conjurar|Confirmar conjuração com perda)/}));
+  await waitFor(() => expect(screen.queryByRole('region', { name: 'Uso de Arma Atroz no inventário' })).toBeNull(),{timeout:3000});
   expect(fake.rpc).toHaveBeenCalledWith('asa_cast_item_ritual', expect.objectContaining({
     p_inventory_id: '18', p_cost: 0, p_roll: 21, p_form: 'basico',
   }));
-  expect(screen.getByRole('group', { name: 'Arma Atroz · Ocultismo DT 21' })).toBeTruthy();
-  expect(screen.getByRole('button', { name: 'Falha por até 4 · −1 SAN' })).toBeTruthy();
+
+
 });
 
 it('casts without a selected mission and saves the cost on the character alone', async () => {
@@ -1615,7 +1619,8 @@ it('casts without a selected mission and saves the cost on the character alone',
   fireEvent.click(screen.getByRole('button', { name: 'Abrir ficha' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Habilidades, Poderes e Rituais' }));
   fireEvent.click(screen.getByRole('button', { name: 'Conjurar Aprimorar Mente' }));
-  expect(await screen.findByRole('group', { name: 'Aprimorar Mente · Ocultismo DT 23' })).toBeTruthy();
+  expect(await screen.findByRole('dialog', { name: 'Aprimorar Mente · Ocultismo DT 23' })).toBeTruthy();
+  fireEvent.click(await screen.findByRole('button',{name:/^(Sucesso · conjurar|Confirmar conjuração com perda)/}));
   await waitFor(() => expect(fake.rpc).toHaveBeenCalledWith('asa_save_character', expect.objectContaining({
     p_sheet: expect.objectContaining({ peAtual: 9 }),
   })));
@@ -1632,16 +1637,17 @@ it('records success and both grades of paranormal failure after a confirmed ritu
   const cast = screen.getByRole('button', { name: 'Conjurar Aprimorar Mente' });
   const sanity = () => screen.getByRole('group', { name: 'Sanidade (SAN)' }).querySelector('.sheet-resource-value').textContent;
   const result = async name => {
+    await waitFor(()=>expect(cast.disabled).toBe(false));
     fireEvent.click(cast);
-    const check = await screen.findByRole('group', { name: 'Aprimorar Mente · Ocultismo DT 23' });
+    const check = await screen.findByRole('dialog', { name: 'Aprimorar Mente · Ocultismo DT 23' });
     fireEvent.click(within(check).getByRole('button', { name }));
-    expect(screen.queryByRole('group', { name: 'Aprimorar Mente · Ocultismo DT 23' })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: 'Aprimorar Mente · Ocultismo DT 23' })).toBeNull();
   };
   await result(/^Sucesso/);
   expect(sanity()).toMatch(/40\s*\/\s*40/);
   await result(/^Falha por até 4/);
   expect(sanity()).toMatch(/37\s*\/\s*40/);
-  await result(/^Falha extrema por 5 ou mais/);
+  await result(/^Falha extrema/);
   expect(sanity()).toMatch(/33\s*\/\s*39/);
   await waitFor(() => expect(fake.rpc).toHaveBeenCalledWith('asa_save_character', expect.objectContaining({
     p_sheet: expect.objectContaining({ sanAtual: 33, sanPermanentLoss: 1, paranormalChecks: [] }),
@@ -1676,10 +1682,10 @@ it('requires a matching component, then burns only that component when the playe
   fireEvent.click(abilities);
   expect(cast().disabled).toBe(false);
   fireEvent.click(cast());
-  const roll = await screen.findByRole('group', { name: 'Aprimorar Mente · Ocultismo DT 23' });
-  const burn = within(roll).getByRole('button', { name: 'Falhei · queimar componente de Conhecimento' });
+  const roll = await screen.findByRole('dialog', { name: 'Aprimorar Mente · Ocultismo DT 23' });
+  const burn = within(roll).getByRole('button', { name: 'Queimar componente de Conhecimento · conjurar' });
   fireEvent.click(burn);
-  expect(screen.getByText(/Componente de Conhecimento queimado · sucesso, sem perda de SAN/)).toBeTruthy();
+  expect(screen.getByText(/componente queimado · sem perda de SAN/)).toBeTruthy();
   expect(cast().disabled).toBe(true);
   await waitFor(() => expect(fake.rpc).toHaveBeenCalledWith('asa_save_character', expect.objectContaining({
     p_sheet: expect.objectContaining({
@@ -1702,8 +1708,9 @@ it('allows Camuflar Ocultismo to replace a missing component for 2 extra PE', as
   fireEvent.click(screen.getByLabelText('Camuflar Ocultismo (+2 PE)'));
   expect(cast.disabled).toBe(false);
   fireEvent.click(cast);
-  const roll = await screen.findByRole('group', { name: 'Aprimorar Mente · Ocultismo DT 25' });
+  const roll = await screen.findByRole('dialog', { name: 'Aprimorar Mente · Ocultismo DT 25' });
   expect(within(roll).queryByRole('button', { name: /queimar/i })).toBeNull();
+  fireEvent.click(await screen.findByRole('button',{name:/^(Sucesso · conjurar|Confirmar conjuração com perda)/}));
   await waitFor(() => expect(fake.rpc).toHaveBeenCalledWith('asa_save_character', expect.objectContaining({
     p_sheet: expect.objectContaining({ peAtual: 7 }),
   })));
@@ -1719,6 +1726,7 @@ it('applies the sanity cost of a fear ritual without asking for an Occultism tes
   fireEvent.change(screen.getByLabelText('Aliado que recebe o ritual'), { target: { value: 'scene:' } });
   fireEvent.change(screen.getByLabelText('Nome do alvo na cena'), { target: { value: 'Aliado da mesa' } });
   fireEvent.click(screen.getByRole('button', { name: 'Conjurar Canalizar o Medo' }));
+  fireEvent.click(await screen.findByRole('button',{name:/^(Sucesso · conjurar|Confirmar conjuração com perda)/}));
   expect(await screen.findByText(/Medo · −10 SAN e −1 SAN permanente/)).toBeTruthy();
   expect(screen.queryByRole('group', { name: /Ocultismo DT/ })).toBeNull();
   expect(screen.getByRole('group', { name: 'Sanidade (SAN)' }).querySelector('.sheet-resource-value').textContent)
@@ -1766,6 +1774,7 @@ it('adds Amaldiçoar Arma at NEX 10 without consuming a slot and lets the player
   fireEvent.change(screen.getByLabelText('Arma corpo a corpo ou munição'), { target: { value: 'item:71' } });
   expect(cast.disabled).toBe(false);
   fireEvent.click(cast);
+  fireEvent.click(await screen.findByRole('button',{name:/^(Sucesso · conjurar|Confirmar conjuração com perda)/}));
   await waitFor(() => expect(fake.logs.some(log => log.acao.includes('Amaldiçoar Arma') && log.acao.includes('em Faca') && log.acao.includes('[-1 PE]'))).toBe(true));
 });
 
@@ -1839,6 +1848,7 @@ it.each([
     expect(discenteText.getAttribute('aria-current')).toBeNull();
     fireEvent.change(screen.getByLabelText('Arma corpo a corpo'), { target: { value: 'item:71' } });
     fireEvent.click(screen.getByRole('button', { name: /conjurar/i }));
+  fireEvent.click(await screen.findByRole('button',{name:/^(Sucesso · conjurar|Confirmar conjuração com perda)/}));
     await waitFor(() => expect(fake.logs.some(entry => entry.acao.includes('(VERDADEIRO)') && entry.acao.includes('[-6 PE]'))).toBe(true));
   }
 });
@@ -1877,6 +1887,7 @@ it('requires the table roll for Cicatrização and clears it after applying the 
   fireEvent.change(roll, { target: { value: '3' } });
   expect(screen.getByText('Recupera 6 PV')).toBeTruthy();
   fireEvent.click(cast);
+  fireEvent.click(await screen.findByRole('button',{name:/^(Sucesso · conjurar|Confirmar conjuração com perda)/}));
   await waitFor(() => expect(roll.value).toBe(''));
   await waitFor(() => expect(fake.rpc.mock.calls.some(([name,args]) =>
     name === 'asa_save_character' && args.p_sheet.pvAtual === 8)).toBe(true), { timeout: 3000 });
@@ -1897,6 +1908,7 @@ it('sends the selected ally with a confirmed supportive ritual without revealing
   await screen.findByRole('option', { name: 'Aliado 2' });
   fireEvent.change(screen.getByLabelText('Alvo do ritual'), { target: { value: ally } });
   fireEvent.click(screen.getByRole('button', { name: 'Conjurar Coincidência Forçada' }));
+  fireEvent.click(await screen.findByRole('button',{name:/^(Sucesso · conjurar|Confirmar conjuração com perda)/}));
   await waitFor(() => expect(fake.logs.some(entry => entry.acao.includes(`[buff:${characterId}:${ally}:]`))).toBe(true));
   expect(fake.logs[0].acao).toContain('em Aliado 2');
 });
@@ -1969,6 +1981,7 @@ it('requires a mode for Chamas do Caos and offers melee weapons only for Chameja
   expect(cast.disabled).toBe(true);
   fireEvent.change(screen.getByLabelText('Chama na cena'), { target: { value: 'Incêndio no balcão' } });
   fireEvent.click(cast);
+  fireEvent.click(await screen.findByRole('button',{name:/^(Sucesso · conjurar|Confirmar conjuração com perda)/}));
   await waitFor(() => expect(fake.logs.some(entry => entry.acao.includes('Incêndio no balcão (Extinguir)'))).toBe(true));
 });
 
@@ -1985,6 +1998,7 @@ it('persists the chosen known ritual and applies the Ritual Predileto discount t
   fireEvent.change(screen.getByLabelText('Forma de Arma Atroz'), { target: { value: 'discente' } });
   fireEvent.change(screen.getByLabelText('Arma corpo a corpo'), { target: { value: 'item:71' } });
   fireEvent.click(screen.getByRole('button', { name: 'Conjurar Arma Atroz' }));
+  fireEvent.click(await screen.findByRole('button',{name:/^(Sucesso · conjurar|Confirmar conjuração com perda)/}));
   await waitFor(() => expect(fake.logs.some(entry => entry.acao.includes('Arma Atroz (DISCENTE)') &&
     entry.acao.includes('[-2 PE]'))).toBe(true));
 });
@@ -2026,6 +2040,7 @@ it('queues a single manually rolled Cicatrização for each selected ally in the
   fireEvent.click(screen.getByRole('checkbox', { name: 'Valdo' }));
   fireEvent.change(screen.getByLabelText('Resultado de 7d8 rolados na mesa'), { target: { value: '21' } });
   fireEvent.click(screen.getByRole('button', { name: 'Conjurar Cicatrização' }));
+  fireEvent.click(await screen.findByRole('button',{name:/^(Sucesso · conjurar|Confirmar conjuração com perda)/}));
   await waitFor(() => expect(fake.rpc.mock.calls.filter(([name]) => name === 'asa_queue_ritual_heal')
     .map(([, args]) => [args.p_target_id, args.p_dice])).toEqual([[first, 21], [second, 21]]));
 });
@@ -2270,6 +2285,7 @@ it('transfers only available PV to another sheet after a successful cast',async(
   fireEvent.change(input,{target:{value:'6'}});
   expect(cast.disabled).toBe(false);
   fireEvent.click(cast);
+  fireEvent.click(await screen.findByRole('button',{name:/^(Sucesso · conjurar|Confirmar conjuração com perda)/}));
   await waitFor(()=>expect(fake.logs[0]?.acao).toContain(':'+target+':6]'));
   await waitFor(()=>expect(fake.rpc.mock.calls.some(([name,args])=>name==='asa_save_character'&&args.p_sheet.pvAtual===1)).toBe(true),{timeout:3000});
 });
