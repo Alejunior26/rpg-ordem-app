@@ -2309,6 +2309,10 @@ export default function AppContent({ campaignInvite = "", onCloseCampaignInvite 
     ...(versatilityAbility ? [{ ...versatilityAbility, nex: 50, tipo: "versatilidade" }] : []),
     ...habilidadesTrilhaAtuais.map((h) => ({ ...h, tipo: "trilha" })),
   ].sort((a, b) => a.nex - b.nex);
+  const originAbility = originPowerName[origin] ? {
+    nome: originPowerName[origin], desc: originPowerDesc[origin], tipo: "origem",
+  } : null;
+  const displayedAbilities = originAbility ? [originAbility, ...habilidadesAtuais] : habilidadesAtuais;
   const turn = useTurnActions({
     client:supabase, missionId:selectedMission, resetAt:missionCombat.state?.reset_at,
     scene: combatScene || selectedMission, id: selectedCharacterId, round: rodadaAtual,
@@ -5786,12 +5790,6 @@ export default function AppContent({ campaignInvite = "", onCloseCampaignInvite 
                 {renderActionChoices(powerDetails.origin?.name, abilityChoices[powerDetails.origin?.name], enemies)}
               </section>}
               </>)}
-              {abilityChoices[originPowerName[origin]] && <section className="sheet-rule-panel" aria-label="Poder de origem">
-                <h4>{originPowerName[origin]}</h4>
-                <p>{originPowerDesc[origin]}</p>
-                {renderActionChoices(originPowerName[origin], abilityChoices[originPowerName[origin]], enemies)}
-              </section>}
-
               {section !== "profile" && (<>
               <div
                 style={{
@@ -5813,9 +5811,9 @@ export default function AppContent({ campaignInvite = "", onCloseCampaignInvite 
                 </span>
               </div>
 
-              {habilidadesAtuais.length > 0 ? (
-                habilidadesAtuais.map((h, idx) => (
-                  <div key={`${h.nome}-${h.nex}-${idx}`} style={styles.habCard}>
+              {displayedAbilities.length > 0 ? (
+                displayedAbilities.map((h, idx) => (
+                  <article key={`${h.nome}-${h.nex}-${idx}`} aria-label={h.nome} style={styles.habCard}>
                     <div
                       style={{
                         display: "flex",
@@ -5849,10 +5847,10 @@ export default function AppContent({ campaignInvite = "", onCloseCampaignInvite 
                             borderRadius: "4px",
                           }}
                         >
-                          {(h.tipo || "trilha").toUpperCase()}
+                          {h.tipo === "origem" ? `ORIGEM · ${origin}` : (h.tipo || "trilha").toUpperCase()}
                         </span>
 
-                        {!guidedClassAbilities.has(h.nome) && h.nome !== "Segurar o Gatilho" && <button
+                        {h.tipo !== "origem" && !guidedClassAbilities.has(h.nome) && h.nome !== "Segurar o Gatilho" && <button
                           onClick={async () => {
                             const pNome =
                               nomePersonagem || user.email.split("@")[0];
@@ -5880,7 +5878,7 @@ export default function AppContent({ campaignInvite = "", onCloseCampaignInvite 
                           ENVIAR PRO LOG
                         </button>}
                       </div>
-                      <span
+                      {h.nex != null && <span
                         style={{
                           fontSize: "10px",
                           color: colors.pe,
@@ -5891,7 +5889,7 @@ export default function AppContent({ campaignInvite = "", onCloseCampaignInvite 
                         }}
                       >
                         NEX {h.nex}%
-                      </span>
+                      </span>}
                     </div>
                     <p
                       style={{
@@ -5906,7 +5904,7 @@ export default function AppContent({ campaignInvite = "", onCloseCampaignInvite 
                     </p>
                     {h.nome === "A Favorita" && renderFavoriteWeaponControl()}
                     {h.nome === "Segurar o Gatilho" && renderFollowUpAttack(enemies)}
-                    {habilidadesAtuais.findLast(ability => ability.nome === h.nome) === h &&
+                    {displayedAbilities.findLast(ability => ability.nome === h.nome) === h &&
                       renderActionChoices(h.nome, abilityChoices[h.nome], enemies)}
                     {(h.nome === "Improvisar" || h.nome === "Remendão") && <EquipmentAbilityUse
                       key={`${selectedCharacterId}:${h.nome}`}
@@ -5949,7 +5947,7 @@ export default function AppContent({ campaignInvite = "", onCloseCampaignInvite 
                         ] : undefined}
                         targets={enemies}
                       />}
-                  </div>
+                  </article>
                 ))
               ) : (
                 <div

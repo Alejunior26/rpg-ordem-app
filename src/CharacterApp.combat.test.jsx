@@ -2353,6 +2353,8 @@ it('shows Motor de Busca as an available power of the T.I. origin', async () => 
   await screen.findByRole('heading', { name: 'Agent A' }, { timeout: 3500 });
   fireEvent.click(screen.getByText('Abrir ficha'));
   fireEvent.click(await screen.findByRole('button', { name: 'Habilidades, Poderes e Rituais' }));
-  const origin = screen.getByRole('region', { name: 'Poder de origem' });
+  const origin = screen.getByRole('article', { name: 'Motor de Busca' });
+  expect(within(origin).getByText('ORIGEM · T.I.')).toBeTruthy();
+  expect(screen.getByRole('article', { name: 'Mente Sã' }).parentElement).toBe(origin.parentElement);
   expect(within(origin).getByRole('combobox', { name: 'Perícia que será substituída' })).toBeTruthy();
 });
