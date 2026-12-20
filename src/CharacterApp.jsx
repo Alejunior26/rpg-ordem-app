@@ -5785,8 +5785,12 @@ export default function AppContent({ campaignInvite = "", onCloseCampaignInvite 
                 {renderPowerConfiguration("origin")}
                 {renderActionChoices(powerDetails.origin?.name, abilityChoices[powerDetails.origin?.name], enemies)}
               </section>}
-              {renderActionChoices(originPowerName[origin], abilityChoices[originPowerName[origin]], enemies)}
               </>)}
+              {abilityChoices[originPowerName[origin]] && <section className="sheet-rule-panel" aria-label="Poder de origem">
+                <h4>{originPowerName[origin]}</h4>
+                <p>{originPowerDesc[origin]}</p>
+                {renderActionChoices(originPowerName[origin], abilityChoices[originPowerName[origin]], enemies)}
+              </section>}
 
               {section !== "profile" && (<>
               <div

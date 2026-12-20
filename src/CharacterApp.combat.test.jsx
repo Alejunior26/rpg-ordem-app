@@ -2346,3 +2346,13 @@ it('Paramédico queues a 3d10 ally heal for 3 PE without consuming the kit',asyn
   await waitFor(()=>expect(fake.logs[0]?.acao).toContain(':'+target+':17]'));
   await waitFor(()=>expect(fake.rpc.mock.calls.some(([name,args])=>name==='asa_save_character'&&args.p_sheet.peAtual===7&&args.p_sheet.inventario[0]?.kitSkill==='Medicina')).toBe(true),{timeout:3000});
 });
+
+it('shows Motor de Busca as an available power of the T.I. origin', async () => {
+  fake.sheet = { origin: 'T.I.', classe: 'Ocultista', trilha: 'Intuitivo', nex: 10 };
+  render(<App />);
+  await screen.findByRole('heading', { name: 'Agent A' }, { timeout: 3500 });
+  fireEvent.click(screen.getByText('Abrir ficha'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Habilidades, Poderes e Rituais' }));
+  const origin = screen.getByRole('region', { name: 'Poder de origem' });
+  expect(within(origin).getByRole('combobox', { name: 'Perícia que será substituída' })).toBeTruthy();
+});
