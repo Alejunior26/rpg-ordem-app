@@ -1401,6 +1401,21 @@ it('edits a saved weapon in place, using its base stats and the current A Favori
   expect(weapon.getByText('1d12', { exact: false })).toBeTruthy();
 });
 
+it('shows both critical values on unmodified weapons', async () => {
+  fake.sheet = { inventario: [
+    { ...ritualKnife, dano: '1d4', critico: '19', acquisition: 'campo' },
+    { id: 72, nome: 'Bastão', cat: 0, espacos: 1, dano: '1d6', critico: 'x2', acquisition: 'campo' },
+  ] };
+  render(<App />);
+  await screen.findByRole('heading', { name: 'Agent A' }, { timeout: 5000 });
+  fireEvent.click(screen.getByText('Abrir ficha'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Inventário' }));
+  for (const [name, crit] of [['Faca', '19/x2'], ['Bastão', '20/x2']]) {
+    const card = within(screen.getByRole('article', { name }));
+    expect(card.getByText('CRÍTICO:').parentElement.textContent).toContain(crit);
+  }
+});
+
 it('links an edited ammo pack to one compatible weapon and keeps its bonuses out of the saved weapon stats', async () => {
   const shortAmmo = 'Balas Curtas (Pacote)';
   fake.sheet = {
@@ -1452,7 +1467,7 @@ it('links an edited ammo pack to one compatible weapon and keeps its bonuses out
   fireEvent.click(ammoPack.getByTitle('Descartar Item'));
   expect(ammoSelect.value).toBe('');
   expect(pistol.getByText('DANO:').parentElement.textContent).toMatch(/1d12$/);
-  expect(pistol.getByText('CRÍTICO:').parentElement.textContent).toMatch(/18$/);
+  expect(pistol.getByText('CRÍTICO:').parentElement.textContent).toMatch(/18\/x2$/);
 });
 
 it('shows the sworn round as a conditional attack with a separate damage and critical preview', async () => {
