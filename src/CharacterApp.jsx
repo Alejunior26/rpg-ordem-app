@@ -76,7 +76,6 @@ import {
   applyItemCurses,
   applyItemModifications,
   applyWorkWeapon,
-  formatCrit,
   parseCrit,
   canChooseAmmoCaliber,
   getAllowedCursesForItem,
@@ -193,10 +192,16 @@ function itemCategoryAndSpace(item) {
   return `Categoria ${category} · ${item.espacos} ${item.espacos === 1 ? "espaço" : "espaços"}`;
 }
 
+function displayCrit(raw, effect) {
+  const { margin, mult } = parseCrit(raw);
+  if (!margin || !mult) return raw;
+  return `${margin - (effect?.margin ?? 0)}/x${mult + (effect?.multiplier ?? 0)}`;
+}
+
 function itemCombatDetails(item) {
   return [
     item.dano && `Dano ${item.dano}`,
-    item.critico && `Crítico ${item.critico}`,
+    item.critico && `Crítico ${displayCrit(item.critico)}`,
     item.alcance && `Alcance ${item.alcance}`,
     item.tipo && `Tipo ${item.tipo}`,
   ].filter(Boolean).join(" · ");
@@ -2675,7 +2680,7 @@ export default function AppContent({ campaignInvite = "", onCloseCampaignInvite 
           weapon.modificacoes?.includes("Calibre Grosso") ? " de calibre grosso" : ""}.</small>}
         {swornAttack && <details className="sheet-weapon-attack">
           <summary>Disparo contra o alvo jurado</summary>
-          <p>{["Ataque +10", swornAttack.critico && `Crítico ${swornAttack.critico}`, swornAttack.dano && `Dano ${swornAttack.dano}`].filter(Boolean).join(" · ")}</p>
+          <p>{["Ataque +10", swornAttack.critico && `Crítico ${displayCrit(swornAttack.critico)}`, swornAttack.dano && `Dano ${swornAttack.dano}`].filter(Boolean).join(" · ")}</p>
           <small>{itemsByName.get(linkedAmmo.nome).desc} Os dados extras não são multiplicados no crítico.</small>
         </details>}
         {linkedAmmo?.modificacoes?.includes("Explosiva") && <small>Os +2d6 extras da munição Explosiva não são multiplicados no crítico.</small>}
@@ -7462,7 +7467,7 @@ export default function AppContent({ campaignInvite = "", onCloseCampaignInvite 
                     </h3>
                     <p>{[effectivePreview.elemento, itemCategoryAndSpace(effectivePreview)].filter(Boolean).join(" · ")}</p>
                     {itemCombatDetails(effectivePreview) && <p>{itemCombatDetails(effectivePreview)}</p>}
-                    {coronhadaDamage(effectivePreview) && <p>Coronhada · {coronhadaDamage(effectivePreview)} de impacto · crítico ×2</p>}
+                    {coronhadaDamage(effectivePreview) && <p>Coronhada · {coronhadaDamage(effectivePreview)} de impacto · crítico 20/x2</p>}
                     {!effectivePreview.custom && effectivePreview.desc && <p>{effectivePreview.desc}</p>}
                     {draftKitSkill && (
                       <div className="sheet-rule-fields sheet-item-skill-choices">
@@ -7774,10 +7779,7 @@ export default function AppContent({ campaignInvite = "", onCloseCampaignInvite 
                   const itemEffects = activeRitualEffects.filter(({ row, rule }) => rule.target === "item" &&
                     row.choice.split("|")[0] === `item:${item.id}`);
                   const atroz = itemEffects.find(({ rule }) => rule.attack)?.rule;
-                  const itemCrit = parseCrit(item.critico);
-                  const shownCrit = atroz && itemCrit.margin ? formatCrit({
-                    margin: itemCrit.margin - atroz.margin, mult: itemCrit.mult + atroz.multiplier,
-                  }, item.critico) : item.critico;
+                  const shownCrit = displayCrit(item.critico, atroz);
                   const ritualDamage = activeRitualEffects.filter(({ row, rule }) => rule.damageDice &&
                     [item.id, linkedAmmo?.id].some(id => row.choice.split("|")[0] === `item:${id}`));
                   const linkedWeapon = inventario.find(weapon => String(weapon.ammoId) === String(item.id) && ammoFitsWeapon(weapon, item));
@@ -7968,7 +7970,7 @@ export default function AppContent({ campaignInvite = "", onCloseCampaignInvite 
                     {coronhadaDamage(item) && (
                       <details className="sheet-weapon-attack">
                         <summary>Coronhada</summary>
-                        <p>Corpo a corpo · Luta (Força) · {coronhadaDamage(item)} + FOR de impacto · crítico ×2</p>
+                        <p>Corpo a corpo · Luta (Força) · {coronhadaDamage(item)} + FOR de impacto · crítico 20/x2</p>
                       </details>
                     )}
                     {/* Exibe o Painel de Detalhes de Combate/Uso se a arma/item tiver informações preenchidas */}
