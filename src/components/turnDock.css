@@ -34,7 +34,6 @@
 
 .turn-invite,.turn-roster{display:flex;align-items:center;flex-wrap:wrap;gap:10px;background:#10212c;padding:8px 12px;color:#e5faff}
 .turn-roster strong{margin-right:auto}
-.turn-invite input{width:6em}
 .turn-invite strong,.turn-rail button[aria-current]{color:#ffc480;border-color:#e49140}
 .vt-map-workspace .vt-map-panel{position:relative}
 .turn-commands{white-space:normal}
