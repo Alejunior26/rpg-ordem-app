@@ -301,7 +301,11 @@ it("locks movement during initiative, other turns and after finishing, then rele
   const move = () => fireEvent.keyDown(within(screen.getByRole("application")).getByRole("button",{name:/^Agente/}),{key:"ArrowRight"});
   move();
   rerender(show({turn_order:[],initiative_session:"new"})); move();
+  expect(screen.getByText(/Aguardando o mestre definir a iniciativa/)).toBeTruthy();
+  expect(screen.queryByLabelText(/Sua iniciativa/)).toBeNull();
+  expect(screen.queryByRole("button", {name:"Enviar total"})).toBeNull();
   rerender(show({turn_done_by:["p"]})); move();
+  expect(screen.queryByText(/Aguardando o mestre definir a iniciativa/)).toBeNull();
   expect(table.updateToken).not.toHaveBeenCalled();
   rerender(show({})); move();
   rerender(show({turn_order:[],participants:[]})); move();

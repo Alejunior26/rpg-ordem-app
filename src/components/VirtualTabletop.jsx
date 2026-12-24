@@ -170,10 +170,8 @@ export function TabletopView({
     combatView?.currentId === userId && character?.id && activeToken?.character_id === character.id &&
     (!turnState.combat_scene || turnState.combat_scene === scene?.id) ? activeToken.id : null;
   const canMove = token => canMoveToken(token, scene, userId, manager, preview, moveTokenId);
-  const [initiativeRoll, setInitiativeRoll] = useState("");
-  useEffect(() => setInitiativeRoll(""), [turnState?.initiative_session, character?.id]);
-  const invited = !preview && turnState?.initiative_session && !turnState.turn_order.length &&
-    turnState.participants.some(p => p.userId === userId && p.characterId === character?.id && p.initiative == null);
+  const waitingForInitiative = !master && !preview && combatControls.combatTurnsEnabled !== false && turnState?.initiative_session && !turnState.turn_order.length &&
+    turnState.participants.some(p => p.userId === userId && p.characterId === character?.id);
   const [excluded, setExcluded] = useState([]);
   useEffect(() => setExcluded([]), [scene?.id]);
   const [commandRequest,setCommandRequest] = useState(0);
@@ -534,16 +532,9 @@ export function TabletopView({
               {!preview && workspaceActions}
               </div>
             </div>
-            {invited && <form className="turn-invite" onSubmit={async event => {
-              event.preventDefault();
-              if (initiativeRoll.trim()) await combat.action("ROLL_INITIATIVE", {session:turnState.initiative_session, characterId:character.id, total:Number(initiativeRoll)});
-            }}>
-              <strong role="status">Combate iniciado · {character.name}</strong>
-              <label> Sua iniciativa <input required type="number" min="-2147483647" max="2147483647" value={initiativeRoll}
-                onChange={e=>setInitiativeRoll(e.target.value)} /></label>
-              <button disabled={combat.busy}>Enviar total</button>
-              {combat.error && <span role="alert">{combat.error}</span>}
-            </form>}
+            {waitingForInitiative && <div className="turn-invite" role="status">
+              <strong>Combate iniciado</strong> Aguardando o mestre definir a iniciativa.
+            </div>}
             {showDock && <InitiativeRail view={combatView} scene={scene} tokens={tokens} manager={master}
               round={turnState.rodada} done={turnState.turn_done_by || []} focus={focusToken} />}
             <TabletopViewport

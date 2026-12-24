@@ -464,10 +464,12 @@ it('starts a scene with hidden enemies, skips bystanders and keeps enemy initiat
   const move = (user,x) => as(user,'update asa_tabletop_tokens set x=$2 where character_id=$1 returning x',[hero,x]);
   await expect(move(a,1)).rejects.toThrow(/Aguarde seu turno/);
   expect(start.participants).toHaveLength(2);
-  const roll=await act(a,'ROLL_INITIATIVE',{characterId:hero,total:9},start.version);
-  expect(roll.participants).toMatchObject([{nome:'Hero',initiative:9}]);
+  await expect(act(a,'ROLL_INITIATIVE',{session:start.initiative_session,characterId:hero,total:19},start.version)).rejects.toThrow(/manager required/);
   const monster='monster:'+enemy;
-  await act(gm,'SET_ORDER',{order:[monster,a],initiative:{[monster]:15,[a]:9}},roll.version);
+  const order={order:[monster,a],initiative:{[monster]:15,[a]:9}};
+  await expect(act(a,'SET_ORDER',order,start.version)).rejects.toThrow(/manager required/);
+  await act(gm,'SET_ORDER',order,start.version);
+  expect((await act(a,'READ')).participants).toMatchObject([{nome:'Hero',initiative:9}]);
   const view=await act(a,'READ');
   expect(view.turn_order).toEqual([a,'master']);
   expect(JSON.stringify(view)).not.toContain(enemy);
